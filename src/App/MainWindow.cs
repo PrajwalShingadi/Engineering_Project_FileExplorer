@@ -16,7 +16,7 @@ public sealed class MainWindow : Window
     private readonly TextBlock _status;
 
     // Top bar
-    private readonly ComboBox _projects = new() { Width = 260, Height = 36, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly ComboBox _projects = new() { Height = 36 };
     private readonly TextBox _query = new() { Height = 36 };
     private readonly ComboBox _scope = new() { Width = 128, Height = 36, Margin = new Thickness(6, 0, 0, 0) };
     private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(300) };
@@ -69,6 +69,8 @@ public sealed class MainWindow : Window
         _tasksTab = Tab("Tasks", new TasksView(_session), 640, 530);
         _progressTab = Tab("Progress", new ProgressView(_session), 640, 500);
         _timelineTab = Tab("Timeline", _timeline, 640, 440);
+        // Chosen here: left to itself the tab strip picks it while the window is being laid out.
+        _tabs.SelectedItem = _mapTab;
 
         _bannerButton = Ui.Button("", () => _bannerAction(), "Primary");
         _bannerButton.Margin = new Thickness(12, 0, 0, 0);
@@ -102,7 +104,7 @@ public sealed class MainWindow : Window
         content.Children.Add(_welcome);
 
         var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340), MinWidth = 280, MaxWidth = 560 });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320), MinWidth = 280, MaxWidth = 560 });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var left = LeftPanel();
@@ -224,7 +226,12 @@ public sealed class MainWindow : Window
         var bar = new DockPanel { Margin = new Thickness(14, 12, 14, 4) };
         Ui.Dock(bar, _scope, Dock.Right);
         Ui.Dock(bar, search, Dock.Right);
-        bar.Children.Add(_projects);
+        // Up to 260 wide, narrower when the window is small.
+        var box = new Grid();
+        box.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1000, GridUnitType.Star), MaxWidth = 260 });
+        box.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        box.Children.Add(_projects);
+        bar.Children.Add(box);
         return bar;
     }
 

@@ -44,7 +44,7 @@ public sealed class OverviewView : DockPanel, IProjectView, ISelects
         Grid.SetRow(noteCard, 1);
         right.Children.Add(dateCard);
         right.Children.Add(noteCard);
-        Children.Add(Ui.Split(Ui.Card(_general), right, 1, 1.4));
+        Children.Add(Ui.Split(Ui.Card(_general), right, 1, 1.6));
 
         _dates.SelectionChanged += (_, _) => { if (!_loading) Ui.Try(ShowDateNotes); };
     }
