@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -118,12 +119,16 @@ public static class DiskReader
             using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             // Read in pieces, so that closing the app does not have to wait for a very large file.
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[1 << 20];
-            for (int count; (count = stream.Read(buffer, 0, buffer.Length)) > 0;)
+            var buffer = ArrayPool<byte>.Shared.Rent(1 << 17);
+            try
             {
-                stop.ThrowIfCancellationRequested();
-                sha.AppendData(buffer, 0, count);
+                for (int count; (count = stream.Read(buffer, 0, buffer.Length)) > 0;)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    sha.AppendData(buffer, 0, count);
+                }
             }
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
             var hash = Convert.ToHexString(sha.GetHashAndReset());
             var after = new FileInfo(item.Path);
             return after.Exists && after.Length == item.Size && after.LastWriteTimeUtc == item.ModifiedUtc ? hash : null;

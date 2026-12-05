@@ -18,13 +18,15 @@ internal static class Freeze
 {
     private const int LimitMilliseconds = 1500;
     private static long _worst;
+    private static readonly Stopwatch Since = Stopwatch.StartNew();
 
     public static void Run(Application app, string work, List<string> problems)
     {
         using var tracker = new Tracker(Path.Combine(work, "db", "tracker.db"));
         var small = tracker.Projects.Create("Small project", Path.Combine(work, "Small project"));
         using var watch = new WatchService(tracker);
-        var since = Stopwatch.StartNew();
+        var since = Since;
+        tracker.Scans.BeforeApply = id => Console.WriteLine($"         {Since.Elapsed.TotalSeconds,6:0.0}s saving results of project {id}");
         watch.Scanned += (id, r) => Console.WriteLine($"         {since.Elapsed.TotalSeconds,6:0.0}s checked project {id}: changed {r.Changed}, retry {r.Retry}");
         watch.Failed += (id, e) => Console.WriteLine($"PROBLEM  check of project {id} failed: {e.Message}");
         Ui.ErrorHook = e => { Console.WriteLine("PROBLEM  " + e); problems.Add(e.Message); };
@@ -75,6 +77,9 @@ internal static class Freeze
             NewFolder(app, window, large.RootPath, "While checking this one");
             Console.WriteLine($"         in the large project: {clock.ElapsedMilliseconds} ms");
             Program.Pump(25000); // let the check finish while the window is being watched
+            clock.Restart();
+            Program.Call(window, "RefreshView");
+            Console.WriteLine($"         redrawing the large project: {clock.ElapsedMilliseconds} ms");
         });
 
         // Everything made above must end up recorded once, and nothing marked Missing.
@@ -192,6 +197,8 @@ internal static class Freeze
                         Environment.Exit(2);
                     }
                     Longest(clock.ElapsedMilliseconds);
+                    if (clock.ElapsedMilliseconds > 300)
+                        Console.WriteLine($"         {Since.Elapsed.TotalSeconds,6:0.0}s the window answered after {clock.ElapsedMilliseconds} ms (full memory clean-ups so far: {GC.CollectionCount(2)})");
                     Thread.Sleep(100);
                 }
             }) { IsBackground = true }.Start();
