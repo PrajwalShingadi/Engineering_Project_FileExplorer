@@ -30,6 +30,8 @@ public static class Program
         Directory.CreateDirectory(_output);
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // The app runs inside Application.Run, where work that waits comes back to the window's thread. Do the same here.
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         app.Resources = (ResourceDictionary)Application.LoadComponent(
             new Uri("/ProjectFileTracker;component/Theme.xaml", UriKind.Relative));
         app.DispatcherUnhandledException += (_, e) => { Problems.Add(e.Exception.ToString()); e.Handled = true; };
