@@ -286,6 +286,7 @@ public static class Program
         map.DeleteSelected();
         Idle("delete a folder");
         Expect(!Directory.Exists(P("Notes/Mail copy")) && t.Files.Folder(copy).Status == ItemStatus.Missing, "delete a folder to the Recycle Bin");
+        Expect(InRecycleBin(P("Notes/Meeting.docx")) && InRecycleBin(P("Notes/Mail copy")), "both are really in the Recycle Bin");
         Save(window, "28 after using the tools");
 
         var wide = Find<ScrollViewer>(map).First().ViewportWidth;
@@ -299,6 +300,27 @@ public static class Program
         foreach (var info in infos) Problems.Add("Unexpected message: " + info);
         Ui.InfoHook = null;
         Ui.AskHook = null;
+    }
+
+    /// <summary>Looks in the Windows Recycle Bin itself: each "$I" file there remembers where its item came from.</summary>
+    private static bool InRecycleBin(string path)
+    {
+        var tail = path[path.IndexOf("pft-screens-", StringComparison.Ordinal)..];
+        foreach (var user in Directory.GetDirectories(Path.Combine(Path.GetPathRoot(path)!, "$Recycle.Bin")))
+        {
+            try
+            {
+                foreach (var info in Directory.GetFiles(user, "$I*"))
+                {
+                    var bytes = File.ReadAllBytes(info);
+                    if (bytes.Length > 28 && System.Text.Encoding.Unicode.GetString(bytes, 28, bytes.Length - 28)
+                            .TrimEnd('\0').EndsWith(tail, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch (UnauthorizedAccessException) { } // another account's bin
+        }
+        return false;
     }
 
     /// <summary>Opens a window that asks for a name, types one and presses the button.</summary>
