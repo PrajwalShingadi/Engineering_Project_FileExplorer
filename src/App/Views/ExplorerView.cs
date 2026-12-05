@@ -138,7 +138,7 @@ public sealed class ExplorerView : DockPanel, IProjectView
         _grid.Columns.Add(new DataGridTemplateColumn
         {
             Header = "Name", SortMemberPath = nameof(SortColumn.Name), CellTemplate = Ui.Template("NameCell"),
-            Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 180, SortDirection = ListSortDirection.Ascending
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 230, SortDirection = ListSortDirection.Ascending
         });
         var modified = Ui.Column("Date modified", "Modified", 132, "CellMuted");
         modified.SortMemberPath = nameof(SortColumn.Modified);

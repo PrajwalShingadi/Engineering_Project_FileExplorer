@@ -40,8 +40,11 @@ public sealed class SearchView : DockPanel
             Header = "Name", CellTemplate = Ui.Template("NameCell"), SortMemberPath = "Name",
             Width = new DataGridLength(2, DataGridLengthUnitType.Star), MinWidth = 200
         });
-        _grid.Columns.Add(Ui.Column("Project", "Project", 180, "CellMuted"));
-        _grid.Columns.Add(Ui.Column("Where", "Where", 190, "CellMuted"));
+        var project = Ui.Column("Project", "Project", 180, "CellMuted");
+        var where = Ui.Column("Where", "Where", 190, "CellMuted");
+        project.MinWidth = where.MinWidth = 110;
+        _grid.Columns.Add(project);
+        _grid.Columns.Add(where);
         var found = Ui.Column("Found in", "Match", 0, "CellMuted");
         found.CellStyle = new Style(typeof(DataGridCell), Ui.Look(typeof(DataGridCell)))
         {

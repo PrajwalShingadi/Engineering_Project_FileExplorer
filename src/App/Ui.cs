@@ -137,6 +137,26 @@ public static class Ui
         return element;
     }
 
+    /// <summary>Fills the space it is given, and scrolls when that is smaller than the screen needs.</summary>
+    public static ScrollViewer Roomy(UIElement content, double width, double height)
+    {
+        var holder = new Border { Child = content };
+        var scroll = new ScrollViewer
+        {
+            Content = holder, Focusable = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        void Fit()
+        {
+            if (scroll.ViewportWidth <= 0) return;
+            holder.Width = Math.Max(width, scroll.ViewportWidth);
+            holder.Height = Math.Max(height, scroll.ViewportHeight);
+        }
+        scroll.SizeChanged += (_, _) => Fit();
+        scroll.ScrollChanged += (_, e) => { if (e.ViewportWidthChange != 0 || e.ViewportHeightChange != 0) Fit(); };
+        return scroll;
+    }
+
     /// <summary>Two resizable areas side by side.</summary>
     public static Grid Split(UIElement left, UIElement right, double leftWeight = 2, double rightWeight = 1)
     {
@@ -173,7 +193,8 @@ public static class Ui
         Header = header,
         Binding = new Binding(property) { Mode = BindingMode.OneWay },
         Width = width > 0 ? new DataGridLength(width) : new DataGridLength(1, DataGridLengthUnitType.Star),
-        MinWidth = 60,
+        // Columns keep their width in a small window; the table scrolls sideways instead of squeezing them.
+        MinWidth = width > 0 ? width : 150,
         ElementStyle = Look(look)
     };
 

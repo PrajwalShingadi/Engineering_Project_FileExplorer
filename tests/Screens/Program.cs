@@ -140,7 +140,9 @@ public static class Program
             tabs.SelectedIndex = i + 1;
             Save(window, $"{17 + i} smallest {names[i][3..]}");
         }
-        Dialog(app, window, "22 new project window again", () => Call(window, "NewProject"));
+        Field<TextBox>(window, "_query").Text = "cable";
+        Call(window, "RunSearch");
+        Save(window, "22 smallest search");
         window.Close();
     }
 
@@ -228,6 +230,9 @@ public static class Program
     /// <summary>Reports controls and text that do not fit: cut off, shortened with dots, or outside the window.</summary>
     private static IEnumerable<string> Layout(FrameworkElement root)
     {
+        foreach (var scroll in Find<ScrollViewer>(root))
+            if (scroll.IsVisible && scroll.ComputedHorizontalScrollBarVisibility == Visibility.Visible)
+                yield return $"SIDEWAYS {scroll.TemplatedParent?.GetType().Name ?? "area"} needs {scroll.ExtentWidth:0}, shows {scroll.ViewportWidth:0}";
         foreach (var element in Find<FrameworkElement>(root))
         {
             if (element is not (TextBlock or ButtonBase or ComboBox or DatePicker or TextBox or DataGrid or ProgressBar)) continue;

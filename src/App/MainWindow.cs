@@ -80,11 +80,11 @@ public sealed class MainWindow : Window
         _results = new SearchView(_session, Reveal) { Visibility = Visibility.Collapsed };
         _timeline = new TimelineView(_session);
         _filesTab = Tab("Files", _explorer);
-        _overviewTab = Tab("Overview", new OverviewView(_session));
-        _emailsTab = Tab("Emails", new EmailsView(_session));
-        _tasksTab = Tab("Tasks", new TasksView(_session));
-        _progressTab = Tab("Progress", new ProgressView(_session));
-        _timelineTab = Tab("Timeline", _timeline);
+        _overviewTab = Tab("Overview", new OverviewView(_session), 920, 600);
+        _emailsTab = Tab("Emails", new EmailsView(_session), 760, 560);
+        _tasksTab = Tab("Tasks", new TasksView(_session), 860, 530);
+        _progressTab = Tab("Progress", new ProgressView(_session), 860, 500);
+        _timelineTab = Tab("Timeline", _timeline, 760, 440);
 
         _bannerButton = Ui.Button("", () => _bannerAction(), "Primary");
         _bannerButton.Margin = new Thickness(12, 0, 0, 0);
@@ -265,9 +265,10 @@ public sealed class MainWindow : Window
         return bar;
     }
 
-    private TabItem Tab(string title, UIElement view)
+    /// <param name="width">The room the screen needs; with less it scrolls. 0 means it adapts by itself.</param>
+    private TabItem Tab(string title, UIElement view, double width = 0, double height = 0)
     {
-        var tab = new TabItem { Header = title, Content = view };
+        var tab = new TabItem { Header = title, Content = width > 0 ? Ui.Roomy(view, width, height) : view, Tag = view };
         _tabs.Items.Add(tab);
         return tab;
     }
@@ -480,14 +481,14 @@ public sealed class MainWindow : Window
         Go(project, null, false);
         Switch(tab);
         ReloadTab();
-        if (id is { } record && tab.Content is ISelects view) view.Select(record);
+        if (id is { } record && tab.Tag is ISelects view) view.Select(record);
     }
 
     // ---- keeping the window up to date ----
 
     private void ReloadTab()
     {
-        if (Selected is { } p && (_tabs.SelectedItem as TabItem)?.Content is IProjectView view) view.Reload(p);
+        if (Selected is { } p && (_tabs.SelectedItem as TabItem)?.Tag is IProjectView view) view.Reload(p);
     }
 
     /// <summary>Reads everything again, staying where the user is.</summary>

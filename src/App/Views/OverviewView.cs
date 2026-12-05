@@ -8,8 +8,8 @@ public sealed class OverviewView : DockPanel, IProjectView, ISelects
     private readonly TextBox _info = Ui.ReadOnly();
     private readonly NotesPanel _general;
     private readonly NotesPanel _dateNotes;
-    private readonly DataGrid _dates = Ui.Table(("Entered date", "Date", 100), ("What", "What", 0), ("File", "File", 120),
-        ("", "State", 90), ("Recorded at", "Recorded", 125));
+    private readonly DataGrid _dates = Ui.Table(("Entered date", "Date", 96), ("What", "What", 0), ("File", "File", 110),
+        ("", "State", 84), ("Recorded at", "Recorded", 124));
     private Project? _project;
     private bool _loading;
 
