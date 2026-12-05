@@ -80,11 +80,11 @@ public sealed class MainWindow : Window
         _results = new SearchView(_session, Reveal) { Visibility = Visibility.Collapsed };
         _timeline = new TimelineView(_session);
         _filesTab = Tab("Files", _explorer);
-        _overviewTab = Tab("Overview", new OverviewView(_session), 920, 600);
-        _emailsTab = Tab("Emails", new EmailsView(_session), 760, 560);
-        _tasksTab = Tab("Tasks", new TasksView(_session), 860, 530);
-        _progressTab = Tab("Progress", new ProgressView(_session), 860, 500);
-        _timelineTab = Tab("Timeline", _timeline, 760, 440);
+        _overviewTab = Tab("Overview", new OverviewView(_session), 640, 600);
+        _emailsTab = Tab("Emails", new EmailsView(_session), 640, 560);
+        _tasksTab = Tab("Tasks", new TasksView(_session), 640, 530);
+        _progressTab = Tab("Progress", new ProgressView(_session), 640, 500);
+        _timelineTab = Tab("Timeline", _timeline, 640, 440);
 
         _bannerButton = Ui.Button("", () => _bannerAction(), "Primary");
         _bannerButton.Margin = new Thickness(12, 0, 0, 0);

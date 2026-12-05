@@ -12,7 +12,7 @@ public sealed class TimelineView : DockPanel, IProjectView
     private readonly DatePicker _to = new() { Width = 130, Margin = new Thickness(0, 0, 8, 8) };
     private readonly TextBox _search = new() { Width = 170, Margin = new Thickness(0, 0, 8, 8) };
     private readonly TextBlock _itemText = new() { Margin = new Thickness(6, 7, 0, 8), FontWeight = FontWeights.SemiBold };
-    private readonly DataGrid _grid = Ui.Table(("Time", "Time", 136), ("Time label", "Label", 90), ("Kind", "Kind", 130),
+    private readonly DataGrid _grid = Ui.Table(("Time", "Time", 136), ("Time label", "Label", 96), ("Kind", "Kind", 130),
         ("Item", "Item", 200), ("Summary", "Summary", 0));
     private readonly TextBox _detail = Ui.ReadOnly();
     private (TargetType Type, long Id, string Name)? _item;
