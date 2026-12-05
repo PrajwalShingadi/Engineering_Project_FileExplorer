@@ -118,7 +118,7 @@ public sealed class MainWindow : Window
         content.Children.Add(_welcome);
 
         var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(272), MinWidth = 210, MaxWidth = 520 });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(284), MinWidth = 210, MaxWidth = 520 });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var sidebar = Sidebar();

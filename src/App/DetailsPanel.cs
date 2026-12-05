@@ -8,6 +8,7 @@ public sealed record DetailItem(long ProjectId, KindInfo Kind, string Name, stri
 /// <summary>The panel beside the file list: facts, notes and history of the selected item.</summary>
 public sealed class DetailsPanel : DockPanel
 {
+    private const double NotesHeight = 270; // the Notes/History switch and the room below it
     private readonly Session _session;
     private readonly Image _icon = new() { Width = 38, Height = 44, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
     private readonly TextBox _name = new() { FontSize = 15, FontWeight = FontWeights.SemiBold };
@@ -65,16 +66,21 @@ public sealed class DetailsPanel : DockPanel
             Padding = new Thickness(3), Margin = new Thickness(0, 0, 0, 12)
         };
 
-        Ui.Dock(this, header, System.Windows.Controls.Dock.Top);
-        Ui.Dock(this, _problem, System.Windows.Controls.Dock.Top);
-        Ui.Dock(this, actions, System.Windows.Controls.Dock.Top);
-        Ui.Dock(this, _facts, System.Windows.Controls.Dock.Top);
+        var about = new StackPanel();
+        about.Children.Add(header);
+        about.Children.Add(_problem);
+        about.Children.Add(actions);
+        about.Children.Add(_facts);
+        var top = new ScrollViewer { Content = about, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Ui.Dock(this, top, System.Windows.Controls.Dock.Top);
         Ui.Dock(this, segment, System.Windows.Controls.Dock.Top);
         _historyScroll.Content = _history;
-        var body = new Grid { MinHeight = 190 };
+        var body = new Grid();
         body.Children.Add(_notes);
         body.Children.Add(_historyScroll);
         Children.Add(body);
+        // In a short window the facts scroll, so that the notes and their button always fit.
+        SizeChanged += (_, e) => top.MaxHeight = Math.Max(90, e.NewSize.Height - NotesHeight);
 
         _notesChoice.Checked += (_, _) => Switch();
         _historyChoice.Checked += (_, _) => Switch();

@@ -131,6 +131,16 @@ public static class Program
         window.Height = 640;
         Call(window, "Go", emails, register, true);
         Save(window, "15 small window");
+
+        window.Width = window.MinWidth;
+        window.Height = window.MinHeight;
+        Save(window, "16 smallest window");
+        for (var i = 0; i < names.Length; i++)
+        {
+            tabs.SelectedIndex = i + 1;
+            Save(window, $"{17 + i} smallest {names[i][3..]}");
+        }
+        Dialog(app, window, "22 new project window again", () => Call(window, "NewProject"));
         window.Close();
     }
 

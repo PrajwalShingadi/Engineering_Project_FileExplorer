@@ -36,12 +36,16 @@ public sealed class MatchDialog : Window
         buttons.Margin = new Thickness(0, 8, 0, 0);
         Ui.Dock(panel, buttons, Dock.Bottom);
         panel.Children.Add(Ui.Card(_candidates, 6));
+        _old.TextWrapping = TextWrapping.Wrap;
         Content = panel;
         _missing.SelectionChanged += (_, _) => Ui.Try(ShowCandidates);
         Loaded += (_, _) => Ui.Try(LoadMissing);
     }
 
     private (bool IsFolder, long Id)? Chosen => (_missing.SelectedItem as Choice<(bool, long)>)?.Value;
+
+    /// <summary>Paths are shown from the project folder down, which is short enough to read.</summary>
+    private string Short(string path) => Path.GetRelativePath(_session.Tracker.Projects.Get(_projectId).RootPath, path);
 
     private void LoadMissing()
     {
@@ -52,7 +56,7 @@ public sealed class MatchDialog : Window
         {
             var path = g.Key.IsFolder ? _session.Tracker.Files.Folder(g.Key.MissingId).CurrentPath
                 : _session.Tracker.Files.File(g.Key.MissingId).CurrentPath;
-            _missing.Items.Add(new Choice<(bool, long)>((g.Key.IsFolder, g.Key.MissingId), (g.Key.IsFolder ? "Folder: " : "File: ") + path));
+            _missing.Items.Add(new Choice<(bool, long)>((g.Key.IsFolder, g.Key.MissingId), (g.Key.IsFolder ? "Folder: " : "File: ") + Short(path)));
         }
         _missing.SelectedIndex = 0;
     }
@@ -78,7 +82,7 @@ public sealed class MatchDialog : Window
                 var info = new FileInfo(p.CandidatePath);
                 var isFile = info.Exists;
                 var there = isFile || Directory.Exists(p.CandidatePath);
-                return new CandidateRow(p.Id, p.CandidatePath, isFile ? Ui.Size(info.Length) : "",
+                return new CandidateRow(p.Id, Short(p.CandidatePath), isFile ? Ui.Size(info.Length) : "",
                     there ? Time.Show(File.GetLastWriteTimeUtc(p.CandidatePath)) : "not found", p.Reason);
             }).ToList();
         _candidates.ItemsSource = rows;

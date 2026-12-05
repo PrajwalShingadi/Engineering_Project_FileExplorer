@@ -91,6 +91,13 @@ public sealed class ExplorerView : DockPanel, IProjectView
         layout.ColumnDefinitions[2].MinWidth = 270;
         Children.Add(layout);
 
+        // A narrow window drops the less important columns instead of squeezing them all.
+        _grid.SizeChanged += (_, e) => FitColumns(e.NewSize.Width);
+        SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) layout.ColumnDefinitions[2].Width = new GridLength(Math.Clamp(e.NewSize.Width * 0.31, 270, 340));
+        };
+
         _grid.SelectionChanged += (_, _) =>
         {
             if (_loading) return;
@@ -131,7 +138,7 @@ public sealed class ExplorerView : DockPanel, IProjectView
         _grid.Columns.Add(new DataGridTemplateColumn
         {
             Header = "Name", SortMemberPath = nameof(SortColumn.Name), CellTemplate = Ui.Template("NameCell"),
-            Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 200, SortDirection = ListSortDirection.Ascending
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 180, SortDirection = ListSortDirection.Ascending
         });
         var modified = Ui.Column("Date modified", "Modified", 132, "CellMuted");
         modified.SortMemberPath = nameof(SortColumn.Modified);
@@ -147,6 +154,17 @@ public sealed class ExplorerView : DockPanel, IProjectView
             Header = "Notes", SortMemberPath = nameof(SortColumn.Notes), CellTemplate = Ui.Template("CountCell"),
             Width = new DataGridLength(68), MinWidth = 60
         });
+    }
+
+    private void FitColumns(double width)
+    {
+        const double room = 16; // the scroll bar
+        var used = _grid.Columns[0].MinWidth + _grid.Columns[^1].Width.Value + room;
+        foreach (var column in new[] { _grid.Columns[1], _grid.Columns[3], _grid.Columns[2] }) // date, then size, then type
+        {
+            used += column.Width.Value;
+            column.Visibility = used <= width ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     /// <summary>Moves to a folder. <paramref name="select"/> is the full path of an item to highlight.</summary>

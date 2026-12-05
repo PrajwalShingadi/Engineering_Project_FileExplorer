@@ -5,7 +5,7 @@ namespace ProjectFileTracker.Desktop;
 /// <summary>A simple input window. If saving fails, the message is shown and the window stays open.</summary>
 public sealed class FormDialog : Window
 {
-    private readonly StackPanel _fields = new() { Margin = new Thickness(20) };
+    private readonly StackPanel _fields = new() { Margin = new Thickness(20, 20, 20, 0) };
 
     public FormDialog(string title, double width = 480)
     {
@@ -13,7 +13,7 @@ public sealed class FormDialog : Window
         Title = title;
         Width = width;
         SizeToContent = SizeToContent.Height;
-        MaxHeight = 700;
+        MaxHeight = Math.Min(860, SystemParameters.WorkArea.Height);
         ResizeMode = ResizeMode.CanResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
@@ -114,11 +114,14 @@ public sealed class FormDialog : Window
             try { save(); DialogResult = true; }
             catch (Exception e) { Ui.Error(e); }
         };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 8, 20, 20) };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
-        _fields.Children.Add(buttons);
-        Content = new ScrollViewer { Content = _fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // The buttons stay at the bottom; only the fields scroll when the screen is short.
+        var layout = new DockPanel();
+        Ui.Dock(layout, buttons, System.Windows.Controls.Dock.Bottom);
+        layout.Children.Add(new ScrollViewer { Content = _fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Content = layout;
         return ShowDialog() == true;
     }
 }
