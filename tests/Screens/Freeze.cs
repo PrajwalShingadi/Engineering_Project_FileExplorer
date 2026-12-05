@@ -98,7 +98,8 @@ internal static class Freeze
         if (tracker.Files.Folders(small.Id).All(f => f.Name != "While checking another")) problems.Add("The new folder was not recorded.");
         if (tracker.Files.Folders(large.Id).All(f => f.Name != "While checking this one")) problems.Add("The new folder was not recorded.");
 
-        Measure("answering a match question", problems, () => AnswerMatch(app, window, tracker, small, problems));
+        if (PrepareMatch(tracker, small, problems))
+            Measure("answering a match question", problems, () => AnswerMatch(app, window, tracker, small, problems));
 
         foreach (var file in Directory.GetFiles(root, "*.zip"))
             File.SetLastWriteTimeUtc(file, DateTime.UtcNow); // so that the next check has to read them again
@@ -111,7 +112,7 @@ internal static class Freeze
         if (closing.ElapsedMilliseconds > 3000) problems.Add("Closing waited for the check to finish.");
     }
 
-    private static void AnswerMatch(Application app, Window main, Tracker tracker, Project project, List<string> problems)
+    private static bool PrepareMatch(Tracker tracker, Project project, List<string> problems)
     {
         var first = Path.Combine(project.RootPath, "Inputs", "original.txt");
         File.WriteAllText(first, "the same content");
@@ -119,7 +120,13 @@ internal static class Freeze
         File.Copy(first, Path.Combine(project.RootPath, "Inputs", "copy.txt"));
         File.Delete(first);
         tracker.Scans.Scan(project.Id);
-        if (tracker.Matches.Pending(project.Id).Count != 1) { problems.Add("No match question to answer."); return; }
+        if (tracker.Matches.Pending(project.Id).Count == 1) return true;
+        problems.Add("No match question to answer.");
+        return false;
+    }
+
+    private static void AnswerMatch(Application app, Window main, Tracker tracker, Project project, List<string> problems)
+    {
         main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
             Program.Pump(700);
@@ -137,6 +144,7 @@ internal static class Freeze
 
     private static void Measure(string name, List<string> problems, Action action)
     {
+        Program.Pump(500); // so that the test's own preparation is not counted
         Interlocked.Exchange(ref _worst, 0);
         action();
         Program.Pump(500);
