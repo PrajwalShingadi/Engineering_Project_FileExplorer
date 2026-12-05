@@ -216,7 +216,7 @@ public sealed class MainWindow : Window
     private UIElement TopBar()
     {
         var search = Ui.Hinted(_query, "Search names and notes (Ctrl+F)");
-        search.Width = 250;
+        search.Width = 236;
         search.Margin = new Thickness(10, 0, 0, 0);
         _scope.Items.Add(new Choice<bool>(true, "All projects"));
         _scope.Items.Add(new Choice<bool>(false, "This project"));
