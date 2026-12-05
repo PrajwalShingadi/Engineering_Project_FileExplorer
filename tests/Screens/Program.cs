@@ -39,7 +39,11 @@ public static class Program
 
         var work = Path.Combine(Path.GetTempPath(), "pft-screens-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
-        try { Run(app, work); }
+        try
+        {
+            if (args.Length > 1 && args[1] == "freeze") Freeze.Run(app, work, Problems);
+            else Run(app, work);
+        }
         catch (Exception e) { Problems.Add(e.ToString()); }
 
         foreach (var warning in BindingWarnings.Distinct().Take(20)) Console.WriteLine("BINDING  " + warning);
@@ -194,7 +198,7 @@ public static class Program
         return (p, template);
     }
 
-    private static void Pump(int milliseconds = 450)
+    internal static void Pump(int milliseconds = 450)
     {
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
@@ -293,13 +297,13 @@ public static class Program
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
-    private static T Field<T>(object owner, string name) =>
+    internal static T Field<T>(object owner, string name) =>
         (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
 
-    private static void Call(object owner, string name, params object?[] arguments) =>
+    internal static void Call(object owner, string name, params object?[] arguments) =>
         owner.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(owner, arguments);
 
-    private static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
+    internal static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {

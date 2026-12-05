@@ -1,0 +1,158 @@
+// Creates folders through the real window on Windows, with file watching on, and measures how long
+// the window stops answering. Run with:  dotnet run --project tests/Screens -- out freeze
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
+using ProjectFileTracker.Core;
+using ProjectFileTracker.Core.Services;
+using ProjectFileTracker.Desktop;
+
+internal static class Freeze
+{
+    private const int LimitMilliseconds = 1500;
+    private static long _worst;
+
+    public static void Run(Application app, string work, List<string> problems)
+    {
+        using var tracker = new Tracker(Path.Combine(work, "db", "tracker.db"));
+        var small = tracker.Projects.Create("Small project", Path.Combine(work, "Small project"));
+        using var watch = new WatchService(tracker);
+        var window = new MainWindow(tracker, watch, null) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window.Show();
+        Program.Pump(3000);
+        using var heartbeat = new Heartbeat(window.Dispatcher);
+
+        Measure("three folders one after another", problems, () =>
+        {
+            for (var i = 1; i <= 3; i++) NewFolder(app, window, small.RootPath, "In app " + i);
+            Program.Pump(5000);
+        });
+
+        Measure("folder made and renamed outside the app", problems, () =>
+        {
+            var made = Path.Combine(small.RootPath, "New folder");
+            Directory.CreateDirectory(made);
+            Program.Pump(2500);
+            Directory.Move(made, Path.Combine(small.RootPath, "Renamed outside"));
+            Program.Pump(5000);
+        });
+
+        // A project like a real one: many files and a few very large ones.
+        var root = Path.Combine(work, "Large project");
+        for (var d = 0; d < 40; d++)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, "Area " + d, "Drawings")).FullName;
+            for (var f = 0; f < 100; f++) File.WriteAllText(Path.Combine(folder, $"Document {f}.pdf"), $"{d} {f}");
+        }
+        for (var i = 0; i < 3; i++)
+        {
+            using var big = File.Create(Path.Combine(root, $"Backup {i}.zip"));
+            big.SetLength(1_500_000_000);
+        }
+        var large = tracker.Projects.Create("Large project", root);
+
+        Measure("new folder while a large project is being checked", problems, () =>
+        {
+            Program.Call(window, "RefreshAll"); // starts watching the large project and checks it
+            Program.Pump(1500);
+            var clock = Stopwatch.StartNew();
+            NewFolder(app, window, small.RootPath, "While checking another");
+            Console.WriteLine($"         in another project: {clock.ElapsedMilliseconds} ms");
+            clock.Restart();
+            NewFolder(app, window, large.RootPath, "While checking this one");
+            Console.WriteLine($"         in the large project: {clock.ElapsedMilliseconds} ms");
+        });
+
+        // Everything made above must end up recorded once, and nothing marked Missing.
+        var done = Stopwatch.StartNew();
+        tracker.Scans.Scan(large.Id);
+        tracker.Scans.Scan(small.Id);
+        Console.WriteLine($"         full check afterwards: {done.ElapsedMilliseconds} ms");
+        foreach (var project in new[] { small, large })
+        {
+            var folders = tracker.Files.Folders(project.Id);
+            foreach (var twice in folders.GroupBy(f => f.CurrentPath, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+                problems.Add("Folder recorded more than once: " + twice.Key);
+            foreach (var lost in folders.Where(f => f.Status == ItemStatus.Missing))
+                problems.Add("Folder wrongly Missing: " + lost.CurrentPath);
+        }
+        if (tracker.Files.Folders(small.Id).All(f => f.Name != "While checking another")) problems.Add("The new folder was not recorded.");
+        if (tracker.Files.Folders(large.Id).All(f => f.Name != "While checking this one")) problems.Add("The new folder was not recorded.");
+
+        var closing = Stopwatch.StartNew();
+        Program.Call(window, "CheckNow", large.Id);
+        Program.Pump(300);
+        window.Close();
+        watch.Dispose();
+        Console.WriteLine($"         closing during a check: {closing.ElapsedMilliseconds} ms");
+    }
+
+    private static void Measure(string name, List<string> problems, Action action)
+    {
+        Interlocked.Exchange(ref _worst, 0);
+        action();
+        Program.Pump(500);
+        var worst = Interlocked.Read(ref _worst);
+        Console.WriteLine($"STALL    {name}: longest pause {worst} ms");
+        if (worst > LimitMilliseconds) problems.Add($"The window stopped answering for {worst} ms: {name}");
+    }
+
+    /// <summary>Does what the user does: opens "New folder", types a name and presses Create.</summary>
+    private static void NewFolder(Application app, Window main, string parent, string name)
+    {
+        var pressed = false;
+        main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            Program.Pump(200);
+            var dialog = app.Windows.OfType<Window>().Last(w => w != main && w.IsVisible);
+            Program.Find<TextBox>(dialog).First().Text = name;
+            pressed = true;
+            Program.Find<Button>(dialog).First(b => b.Content as string == "Create").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        }));
+        var explorer = Program.Find<ExplorerView>(main).First();
+        Program.Call(explorer, "NewFolder", parent);
+        if (!pressed) throw new InvalidOperationException("The New folder window did not open.");
+        Program.Pump(300);
+    }
+
+    /// <summary>Asks the window to answer ten times a second, from another thread, and keeps the longest wait.</summary>
+    private sealed class Heartbeat : IDisposable
+    {
+        private volatile bool _stop;
+
+        public Heartbeat(Dispatcher window)
+        {
+            new Thread(() =>
+            {
+                while (!_stop)
+                {
+                    var clock = Stopwatch.StartNew();
+                    var answered = window.BeginInvoke(DispatcherPriority.Input, new Action(() => { }));
+                    while (answered.Wait(TimeSpan.FromMilliseconds(100)) != DispatcherOperationStatus.Completed && !_stop)
+                    {
+                        Longest(clock.ElapsedMilliseconds);
+                        if (clock.ElapsedMilliseconds < 90_000) continue;
+                        Console.WriteLine("PROBLEM  The window has not answered for 90 seconds.");
+                        Environment.Exit(2);
+                    }
+                    Longest(clock.ElapsedMilliseconds);
+                    Thread.Sleep(100);
+                }
+            }) { IsBackground = true }.Start();
+        }
+
+        private static void Longest(long value)
+        {
+            if (value > Interlocked.Read(ref _worst)) Interlocked.Exchange(ref _worst, value);
+        }
+
+        public void Dispose() => _stop = true;
+    }
+}
