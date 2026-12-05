@@ -53,8 +53,19 @@ public sealed class SqliteConnection : IDisposable
     /// <summary>All access goes through this lock, so background scans and the screen can share one connection.</summary>
     public object Gate { get; } = new();
 
-    /// <summary>Held while a project is scanned or its folder records are changed, so the two never overlap. Take this before Gate.</summary>
+    /// <summary>
+    /// Held only while file and folder records are being changed. Reading the disk happens outside it,
+    /// so the screen never waits for a long check. Take this before Gate.
+    /// </summary>
     public object FileGate { get; } = new();
+
+    private readonly Dictionary<long, long> _fileChanges = new();
+
+    /// <summary>How often a project's file records were changed by the user. Use only while holding FileGate.</summary>
+    internal long FileChanges(long projectId) => _fileChanges.GetValueOrDefault(projectId);
+
+    /// <summary>Tells a running scan of this project that what it read is out of date. Use only while holding FileGate.</summary>
+    internal void NoteFileChange(long projectId) => _fileChanges[projectId] = FileChanges(projectId) + 1;
 
     public SqliteConnection(string file)
     {

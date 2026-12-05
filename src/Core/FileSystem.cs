@@ -57,7 +57,7 @@ public static class DiskReader
     private const FileAttributes RecallOnOpen = (FileAttributes)0x40000;
     private const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000;
 
-    public static DiskSnapshot Scan(string root)
+    public static DiskSnapshot Scan(string root, CancellationToken stop = default)
     {
         var items = new List<DiskItem>();
         var unreadable = new List<(string, string)>();
@@ -65,6 +65,7 @@ public static class DiskReader
         pending.Push(root);
         while (pending.Count > 0)
         {
+            stop.ThrowIfCancellationRequested();
             var folder = pending.Pop();
             List<FileSystemInfo> entries;
             try
@@ -109,13 +110,21 @@ public static class DiskReader
     }
 
     /// <summary>SHA-256 of the file, or null if the file is locked or still being written.</summary>
-    public static string? TryHash(DiskItem item)
+    public static string? TryHash(DiskItem item, CancellationToken stop = default)
     {
         if (item.IsFolder || item.CloudOnly) return null; // never trigger a cloud download
         try
         {
             using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var hash = Convert.ToHexString(SHA256.HashData(stream));
+            // Read in pieces, so that closing the app does not have to wait for a very large file.
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[1 << 20];
+            for (int count; (count = stream.Read(buffer, 0, buffer.Length)) > 0;)
+            {
+                stop.ThrowIfCancellationRequested();
+                sha.AppendData(buffer, 0, count);
+            }
+            var hash = Convert.ToHexString(sha.GetHashAndReset());
             var after = new FileInfo(item.Path);
             return after.Exists && after.Length == item.Size && after.LastWriteTimeUtc == item.ModifiedUtc ? hash : null;
         }

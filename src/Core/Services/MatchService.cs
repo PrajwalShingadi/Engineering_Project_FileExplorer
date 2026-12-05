@@ -10,8 +10,9 @@ public sealed class MatchService(SqliteConnection db, TimelineService timeline, 
     public void Confirm(long promptId)
     {
         var projectId = db.Query("SELECT ProjectId FROM MatchPrompt WHERE Id=?", r => r.Long("ProjectId"), promptId).Single();
-        lock (scans.ScanGate)
+        lock (db.FileGate)
         {
+            db.NoteFileChange(projectId);
             var prompt = Pending(projectId).FirstOrDefault(p => p.Id == promptId)
                 ?? throw new InvalidOperationException("This question has already been answered or is out of date.");
             var disk = DiskReader.Read(prompt.CandidatePath);
@@ -34,15 +35,16 @@ public sealed class MatchService(SqliteConnection db, TimelineService timeline, 
                 timeline.Recorded(projectId, prompt.IsFolder ? TargetType.Folder : TargetType.File, prompt.MissingId, EventKind.MatchConfirmed,
                     Path.GetFileName(prompt.CandidatePath), "Match confirmed", $"Old path: {oldPath}\nNew path: {prompt.CandidatePath}");
             });
-            scans.Scan(projectId);
         }
+        scans.Scan(projectId);
     }
 
     /// <summary>"Not the same, keep Missing". Applies to every candidate listed for that missing item.</summary>
     public void Reject(long projectId, bool isFolder, long missingId)
     {
-        lock (scans.ScanGate)
+        lock (db.FileGate)
         {
+            db.NoteFileChange(projectId);
             var rows = Pending(projectId).Where(p => p.IsFolder == isFolder && p.MissingId == missingId).ToList();
             if (rows.Count == 0) return;
             var oldPath = isFolder ? files.Folder(missingId).CurrentPath : files.File(missingId).CurrentPath;
@@ -53,7 +55,7 @@ public sealed class MatchService(SqliteConnection db, TimelineService timeline, 
                 timeline.Recorded(projectId, isFolder ? TargetType.Folder : TargetType.File, missingId, EventKind.MatchRejected,
                     Path.GetFileName(oldPath), "Match rejected", string.Join("\n", rows.Select(p => p.CandidatePath)));
             });
-            scans.Scan(projectId);
         }
+        scans.Scan(projectId);
     }
 }

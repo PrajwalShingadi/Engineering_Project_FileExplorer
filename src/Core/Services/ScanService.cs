@@ -6,47 +6,84 @@ public sealed record ScanResult(bool RootMissing, bool Changed, bool Retry);
 
 public sealed class ScanService(SqliteConnection db, TimelineService timeline, ProjectService projects, FileService files, EmailService emails)
 {
-    /// <summary>Only one scan (or match answer) runs at a time.</summary>
-    internal object ScanGate => db.FileGate;
+    private readonly object _oneAtATime = new();
+    private volatile CancellationTokenSource _stopping = new();
+
+    /// <summary>Called after the disk has been read and before records are changed. Used by the tests.</summary>
+    public Action<long>? BeforeApply { get; set; }
 
     public ScanResult Scan(long projectId)
     {
-        lock (ScanGate)
+        lock (_oneAtATime)
         {
-            var project = projects.Get(projectId);
-            var root = project.RootPath;
-            if (!Directory.Exists(root)) return new ScanResult(true, false, false);
-            var snapshot = DiskReader.Scan(root);
-            // If the root itself cannot be listed, change nothing.
-            if (snapshot.Unreadable.Any(u => PathUtil.Same(u.Path, root)))
+            // Files already read are not read again if the scan has to start over.
+            var read = new Dictionary<DiskItem, string>();
+            while (true)
+                if (Attempt(projectId, read, _stopping.Token) is { } result) return result;
+        }
+    }
+
+    /// <summary>Ends a running scan without changing anything, and returns when it has ended. Used when the app closes.</summary>
+    public void CancelAndWait()
+    {
+        _stopping.Cancel();
+        lock (_oneAtATime) _stopping = new CancellationTokenSource();
+    }
+
+    /// <summary>Returns null if the user changed the records while the disk was being read, so the scan must start again.</summary>
+    private ScanResult? Attempt(long projectId, Dictionary<DiskItem, string> read, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        long changesBefore;
+        lock (db.FileGate) changesBefore = db.FileChanges(projectId);
+        var project = projects.Get(projectId);
+        var root = project.RootPath;
+        if (!Directory.Exists(root)) return new ScanResult(true, false, false);
+        var snapshot = DiskReader.Scan(root, stop);
+        // If the root itself cannot be listed, change nothing.
+        if (snapshot.Unreadable.Any(u => PathUtil.Same(u.Path, root)))
+        {
+            Warn(projectId, project.Name, "The project folder could not be read");
+            return new ScanResult(false, false, true);
+        }
+
+        bool Hidden(string path) => snapshot.Unreadable.Any(u => PathUtil.Same(path, u.Path) || PathUtil.IsUnder(path, u.Path));
+        var stored = files.Folders(projectId)
+            .Select(f => new StoredItem(f.Id, true, f.CurrentPath, new FileIdentity(f.VolumeSerial, f.FileId), 0, default, null, f.Status == ItemStatus.Present))
+            .Concat(files.Files(projectId)
+            .Select(f => new StoredItem(f.Id, false, f.CurrentPath, new FileIdentity(f.VolumeSerial, f.FileId), f.SizeBytes, f.WindowsModifiedUtc, f.Sha256, f.Status == ItemStatus.Present)))
+            .Where(s => !Hidden(s.Path))
+            // Present records first, so they get the first claim on a match.
+            .OrderByDescending(s => s.Present).ThenBy(s => s.Id)
+            .ToList();
+        var prompts = Prompts(projectId);
+
+        var hashes = new Dictionary<DiskItem, string?>(ReferenceEqualityComparer.Instance);
+        string? Hash(DiskItem d)
+        {
+            if (hashes.TryGetValue(d, out var h)) return h;
+            if (!read.TryGetValue(d, out var known))
             {
-                Warn(projectId, project.Name, "The project folder could not be read");
-                return new ScanResult(false, false, true);
+                known = DiskReader.TryHash(d, stop);
+                if (known is not null) read[d] = known;
             }
+            return hashes[d] = known;
+        }
 
-            bool Hidden(string path) => snapshot.Unreadable.Any(u => PathUtil.Same(path, u.Path) || PathUtil.IsUnder(path, u.Path));
-            var stored = files.Folders(projectId)
-                .Select(f => new StoredItem(f.Id, true, f.CurrentPath, new FileIdentity(f.VolumeSerial, f.FileId), 0, default, null, f.Status == ItemStatus.Present))
-                .Concat(files.Files(projectId)
-                .Select(f => new StoredItem(f.Id, false, f.CurrentPath, new FileIdentity(f.VolumeSerial, f.FileId), f.SizeBytes, f.WindowsModifiedUtc, f.Sha256, f.Status == ItemStatus.Present)))
-                .Where(s => !Hidden(s.Path))
-                // Present records first, so they get the first claim on a match.
-                .OrderByDescending(s => s.Present).ThenBy(s => s.Id)
-                .ToList();
-            var prompts = Prompts(projectId);
+        var plan = Matcher.Plan(stored, snapshot.Items, prompts, Hash);
 
-            var hashes = new Dictionary<DiskItem, string?>(ReferenceEqualityComparer.Instance);
-            string? Hash(DiskItem d) => hashes.TryGetValue(d, out var h) ? h : hashes[d] = DiskReader.TryHash(d);
+        // Read file contents before opening the database transaction.
+        foreach (var (s, d) in plan.Links) if (!s.IsFolder && NeedsHash(s, d)) Hash(d);
+        foreach (var d in plan.New) if (!d.IsFolder) Hash(d);
+        foreach (var (_, c) in plan.Prompts) foreach (var x in c) if (!x.Item.IsFolder) Hash(x.Item);
 
-            var plan = Matcher.Plan(stored, snapshot.Items, prompts, Hash);
-
-            // Read file contents before opening the database transaction.
-            foreach (var (s, d) in plan.Links) if (!s.IsFolder && NeedsHash(s, d)) Hash(d);
-            foreach (var d in plan.New) if (!d.IsFolder) Hash(d);
-            foreach (var (_, c) in plan.Prompts) foreach (var x in c) if (!x.Item.IsFolder) Hash(x.Item);
-
-            var changed = false;
-            var retry = false;
+        BeforeApply?.Invoke(projectId);
+        var changed = false;
+        var retry = false;
+        lock (db.FileGate)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (db.FileChanges(projectId) != changesBefore) return null;
             db.Transaction(() =>
             {
                 foreach (var (path, problem) in snapshot.Unreadable)
@@ -170,8 +207,8 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
                 files.TouchSeen(projectId, snapshot.Items);
                 changed |= emails.Discover(projectId);
             });
-            return new ScanResult(false, changed, retry);
         }
+        return new ScanResult(false, changed, retry);
     }
 
     private static bool NeedsHash(StoredItem s, DiskItem d) =>

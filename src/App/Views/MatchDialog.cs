@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+
 namespace ProjectFileTracker.Desktop;
 
 /// <summary>Asks the user whether a missing item and a found item are the same.</summary>
@@ -92,24 +94,38 @@ public sealed class MatchDialog : Window
     private void Confirm()
     {
         if (_candidates.SelectedItem is not CandidateRow row) { Ui.Info("Select the item that is the same one."); return; }
-        try { _session.Tracker.Matches.Confirm(row.PromptId); }
-        catch
+        Answer(() =>
         {
-            _session.Tracker.Scans.Scan(_projectId); // bring the list up to date before showing the message
-            throw;
-        }
-        finally
-        {
-            _session.Refresh();
-            LoadMissing();
-        }
+            try { _session.Tracker.Matches.Confirm(row.PromptId); }
+            catch
+            {
+                _session.Tracker.Scans.Scan(_projectId); // bring the list up to date before showing the message
+                throw;
+            }
+        });
     }
 
     private void Reject()
     {
         if (Chosen is not { } chosen) return;
-        _session.Tracker.Matches.Reject(_projectId, chosen.IsFolder, chosen.Id);
-        _session.Refresh();
-        LoadMissing();
+        Answer(() => _session.Tracker.Matches.Reject(_projectId, chosen.IsFolder, chosen.Id));
+    }
+
+    /// <summary>An answer is followed by a check of the files, which can take a while, so both run in the background.</summary>
+    private async void Answer(Action work)
+    {
+        IsEnabled = false;
+        Title = "Confirm matches (checking files…)";
+        Exception? problem = null;
+        try { await Task.Run(work); }
+        catch (Exception e) { problem = e; }
+        IsEnabled = true;
+        Title = "Confirm matches";
+        Ui.Try(() =>
+        {
+            _session.Refresh();
+            if (IsVisible) LoadMissing();
+        });
+        if (problem is not null and not OperationCanceledException) Ui.Error(problem);
     }
 }

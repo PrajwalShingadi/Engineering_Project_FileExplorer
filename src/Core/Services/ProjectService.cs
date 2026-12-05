@@ -130,7 +130,11 @@ public sealed class ProjectService(SqliteConnection db, TimelineService timeline
     /// <summary>Adds a folder in the app, which also creates it on disk.</summary>
     public Folder AddFolder(long projectId, string parentPath, string name)
     {
-        lock (db.FileGate) return AddFolderLocked(projectId, parentPath, name);
+        lock (db.FileGate)
+        {
+            db.NoteFileChange(projectId);
+            return AddFolderLocked(projectId, parentPath, name);
+        }
     }
 
     private Folder AddFolderLocked(long projectId, string parentPath, string name)
@@ -171,7 +175,11 @@ public sealed class ProjectService(SqliteConnection db, TimelineService timeline
     /// <summary>Points the app at the project folder after it was moved or its drive letter changed.</summary>
     public void LocateRoot(long projectId, string newRoot)
     {
-        lock (db.FileGate) LocateRootLocked(projectId, newRoot);
+        lock (db.FileGate)
+        {
+            db.NoteFileChange(projectId);
+            LocateRootLocked(projectId, newRoot);
+        }
     }
 
     private void LocateRootLocked(long projectId, string newRoot)

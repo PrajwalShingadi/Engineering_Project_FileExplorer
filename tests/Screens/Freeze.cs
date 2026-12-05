@@ -69,9 +69,12 @@ internal static class Freeze
             var clock = Stopwatch.StartNew();
             NewFolder(app, window, small.RootPath, "While checking another");
             Console.WriteLine($"         in another project: {clock.ElapsedMilliseconds} ms");
+            Program.Call(window, "Go", new Location(large.Id, null), null, true);
+            Program.Pump(200);
             clock.Restart();
             NewFolder(app, window, large.RootPath, "While checking this one");
             Console.WriteLine($"         in the large project: {clock.ElapsedMilliseconds} ms");
+            Program.Pump(25000); // let the check finish while the window is being watched
         });
 
         // Everything made above must end up recorded once, and nothing marked Missing.
@@ -90,12 +93,41 @@ internal static class Freeze
         if (tracker.Files.Folders(small.Id).All(f => f.Name != "While checking another")) problems.Add("The new folder was not recorded.");
         if (tracker.Files.Folders(large.Id).All(f => f.Name != "While checking this one")) problems.Add("The new folder was not recorded.");
 
-        var closing = Stopwatch.StartNew();
+        Measure("answering a match question", problems, () => AnswerMatch(app, window, tracker, small, problems));
+
+        foreach (var file in Directory.GetFiles(root, "*.zip"))
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow); // so that the next check has to read them again
         Program.Call(window, "CheckNow", large.Id);
-        Program.Pump(300);
+        Program.Pump(1500);
+        var closing = Stopwatch.StartNew();
         window.Close();
         watch.Dispose();
         Console.WriteLine($"         closing during a check: {closing.ElapsedMilliseconds} ms");
+        if (closing.ElapsedMilliseconds > 3000) problems.Add("Closing waited for the check to finish.");
+    }
+
+    private static void AnswerMatch(Application app, Window main, Tracker tracker, Project project, List<string> problems)
+    {
+        var first = Path.Combine(project.RootPath, "Inputs", "original.txt");
+        File.WriteAllText(first, "the same content");
+        tracker.Scans.Scan(project.Id);
+        File.Copy(first, Path.Combine(project.RootPath, "Inputs", "copy.txt"));
+        File.Delete(first);
+        tracker.Scans.Scan(project.Id);
+        if (tracker.Matches.Pending(project.Id).Count != 1) { problems.Add("No match question to answer."); return; }
+        main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            Program.Pump(700);
+            var dialog = app.Windows.OfType<Window>().Last(w => w != main && w.IsVisible);
+            Program.Find<Button>(dialog).First(b => b.Content as string == "Same file, link it")
+                .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Program.Pump(5000);
+            if (!dialog.IsVisible) return;
+            problems.Add("The match window did not close after the answer.");
+            dialog.Close();
+        }));
+        new MatchDialog(Program.Field<Session>(main, "_session"), project.Id).ShowDialog();
+        if (tracker.Matches.Pending(project.Id).Count != 0) problems.Add("The match answer was not saved.");
     }
 
     private static void Measure(string name, List<string> problems, Action action)

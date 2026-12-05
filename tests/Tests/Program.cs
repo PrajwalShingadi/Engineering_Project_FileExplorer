@@ -28,6 +28,61 @@ var tests = new List<(string Name, Action<World> Body)>
         w.Write("Inputs/live.txt", "hello");
         Check.Eventually(() => w.T.Files.Files(w.Id).Any(f => f.FileName == "live.txt"));
     }),
+    ("R01 A new folder does not wait for a running check, and is recorded once", w =>
+    {
+        w.Write("Inputs/a.txt", "one");
+        using var paused = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var passes = 0;
+        w.T.Scans.BeforeApply = _ => { if (Interlocked.Increment(ref passes) == 1) { paused.Set(); release.Wait(10000); } };
+        var scan = Task.Run(() => w.Scan());
+        Check.True(paused.Wait(5000), "the check started");
+        var add = Task.Run(() => w.T.Projects.AddFolder(w.Id, w.Root, "While checking"));
+        var quick = add.Wait(3000);
+        release.Set();
+        Check.True(quick, "the new folder did not wait for the check");
+        Check.True(scan.Wait(10000), "the check finished");
+        Check.Equal(2, passes); // it started over with the new folder known
+        Check.Equal(ItemStatus.Present, w.Folder("While checking").Status);
+        Check.Equal(1, w.Events(EventKind.FolderAdded).Count);
+        Check.Equal(0, w.Events(EventKind.FolderMissing).Count);
+        Check.True(w.File("a.txt").Sha256 is not null);
+    }),
+    ("R02 A match answer given during a check is saved at once and not undone", w =>
+    {
+        w.Write("Inputs/a.txt", "same content"); w.Scan();
+        var id = w.File("a.txt").Id;
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/copy.txt"));
+        System.IO.File.Delete(w.P("Inputs/a.txt")); w.Scan();
+        var prompt = w.T.Matches.Pending(w.Id).Single();
+        using var paused = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var passes = 0;
+        w.T.Scans.BeforeApply = _ => { if (Interlocked.Increment(ref passes) == 1) { paused.Set(); release.Wait(10000); } };
+        var scan = Task.Run(() => w.Scan());
+        Check.True(paused.Wait(5000), "the check started");
+        var answer = Task.Run(() => w.T.Matches.Confirm(prompt.Id));
+        Check.Eventually(() => w.T.Matches.Pending(w.Id).Count == 0);
+        release.Set();
+        Check.True(Task.WaitAll(new[] { scan, answer }, 10000), "both finished");
+        Check.Equal(id, w.File("copy.txt").Id);
+        Check.Equal(ItemStatus.Present, w.File("copy.txt").Status);
+        Check.Equal(1, w.T.Files.Files(w.Id).Count);
+    }),
+    ("R03 Closing stops a running check without changing records", w =>
+    {
+        w.Write("Inputs/a.txt", "one");
+        using var paused = new ManualResetEventSlim();
+        w.T.Scans.BeforeApply = _ => { paused.Set(); Thread.Sleep(500); };
+        var scan = Task.Run(() => w.Scan());
+        Check.True(paused.Wait(5000), "the check started");
+        w.T.Scans.CancelAndWait();
+        Check.Throws(() => scan.GetAwaiter().GetResult());
+        Check.Equal(0, w.T.Files.Files(w.Id).Count);
+        w.T.Scans.BeforeApply = null;
+        w.Scan();
+        Check.Equal(1, w.T.Files.Files(w.Id).Count);
+    }),
     ("A03 Rename while closed keeps notes and logs Renamed, Detected at", w =>
     {
         w.Write("Inputs/a.txt", "one"); w.Scan();

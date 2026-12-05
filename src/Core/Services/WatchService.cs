@@ -74,6 +74,8 @@ public sealed class WatchService : IDisposable
     private void Run(long projectId, Watch watch)
     {
         if (_disposed) return;
+        // A check of this project is still running: come back shortly instead of queuing up behind it.
+        if (Interlocked.Exchange(ref watch.Busy, 1) == 1) { Request(projectId); return; }
         try
         {
             var result = _tracker.Scans.Scan(projectId);
@@ -88,19 +90,21 @@ public sealed class WatchService : IDisposable
             Failed?.Invoke(projectId, e);
             Request(projectId, _retry);
         }
+        finally { Interlocked.Exchange(ref watch.Busy, 0); }
     }
 
     public void Dispose()
     {
         _disposed = true;
         foreach (var id in _watches.Keys.ToList()) Stop(id);
-        // Wait for a running scan to finish before the database is closed.
-        lock (_tracker.Scans.ScanGate) { }
+        // Stop a running scan and wait for it to end before the database is closed.
+        _tracker.Scans.CancelAndWait();
     }
 
     private sealed class Watch
     {
         public string Root = "";
+        public int Busy;
         public Timer? Timer;
         public FileSystemWatcher? Watcher;
         public void Close() { Watcher?.Dispose(); Timer?.Dispose(); }
