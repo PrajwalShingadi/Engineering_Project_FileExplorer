@@ -2,10 +2,12 @@ namespace ProjectFileTracker.Desktop;
 
 /// <param name="Type">What notes and history belong to, or null when the item has no record yet.</param>
 /// <param name="Problem">A warning to show, or empty.</param>
+/// <param name="More">Further buttons that make sense for this item.</param>
 public sealed record DetailItem(long ProjectId, KindInfo Kind, string Name, string Subtitle, string Path,
-    TargetType? Type, long Id, List<(string Label, string Value)> Facts, string Problem, bool CanOpen, string NotesTitle);
+    TargetType? Type, long Id, List<(string Label, string Value)> Facts, string Problem, bool CanOpen, string NotesTitle,
+    List<(string Label, Action Run)> More);
 
-/// <summary>The panel beside the file list: facts, notes and history of the selected item.</summary>
+/// <summary>The panel on the left: facts, notes and history of what is selected on the map.</summary>
 public sealed class DetailsPanel : DockPanel
 {
     private const double NotesHeight = 270; // the Notes/History switch and the room below it
@@ -17,6 +19,8 @@ public sealed class DetailsPanel : DockPanel
     private readonly Border _problem;
     private readonly Button _open;
     private readonly Button _show;
+    private readonly Button _copy;
+    private readonly WrapPanel _actions = Ui.Bar();
     private readonly Grid _facts = new() { Margin = new Thickness(0, 4, 0, 12) };
     private readonly RadioButton _notesChoice = new() { Content = "Notes", IsChecked = true, GroupName = "details" };
     private readonly RadioButton _historyChoice = new() { Content = "History", GroupName = "details" };
@@ -48,7 +52,7 @@ public sealed class DetailsPanel : DockPanel
 
         _open = Ui.Button("Open", () => Ui.Open(Current.Path), "Primary");
         _show = Ui.Button("Show in Explorer", () => Ui.ShowInExplorer(Current.Path));
-        var actions = Ui.Bar(_open, _show, Ui.Button("Copy path", () => Ui.Copy(Current.Path)));
+        _copy = Ui.Button("Copy path", () => Ui.Copy(Current.Path));
 
         _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
         _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -69,7 +73,7 @@ public sealed class DetailsPanel : DockPanel
         var about = new StackPanel();
         about.Children.Add(header);
         about.Children.Add(_problem);
-        about.Children.Add(actions);
+        about.Children.Add(_actions);
         about.Children.Add(_facts);
         var top = new ScrollViewer { Content = about, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Ui.Dock(this, top, System.Windows.Controls.Dock.Top);
@@ -97,6 +101,11 @@ public sealed class DetailsPanel : DockPanel
         _problemText.Text = item.Problem;
         _problem.Visibility = item.Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _open.IsEnabled = _show.IsEnabled = item.CanOpen;
+        _actions.Children.Clear();
+        _actions.Children.Add(_open);
+        _actions.Children.Add(_show);
+        _actions.Children.Add(_copy);
+        foreach (var (label, run) in item.More) _actions.Children.Add(Ui.Button(label, run));
         FillFacts(item.Facts);
 
         if (item.Type is { } type)

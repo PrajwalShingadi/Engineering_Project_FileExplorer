@@ -36,7 +36,7 @@ public sealed class Tracker : IDisposable
         Tasks = new TaskService(Db, Timeline);
         Milestones = new MilestoneService(Db, Timeline, Tasks);
         Dates = new DatedEventService(Db, Timeline);
-        Browse = new BrowseService(Projects, Files, Notes, Matches);
+        Browse = new BrowseService(Files, Notes, Matches);
         Search = new SearchService(Db, Projects, Files, Emails, Tasks, Milestones, Dates);
     }
 

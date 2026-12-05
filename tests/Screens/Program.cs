@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -65,34 +66,61 @@ public static class Program
         window.Show();
         Pump(2500);
 
-        Folder Folder(string name) => tracker.Files.Folders(project.Id).First(f => f.Name == name);
-        var emails = new Location(project.Id, Folder("Emails").Id);
-        var register = Path.Combine(project.RootPath, "Emails", "Correspondence register.xlsx");
+        var register = tracker.Files.Files(project.Id).First(f => f.FileName == "Correspondence register.xlsx");
+        var emails = tracker.Files.Folders(project.Id).First(f => f.Name == "Emails");
+        var file = new MapKey(project.Id, TargetType.File, register.Id);
+        var map = Find<MapView>(window).First();
+        var canvas = Find<MapCanvas>(window).First();
 
-        Save(window, "01 project folder");
-        Call(window, "Go", emails, register, true);
-        Save(window, "02 folder with a file selected");
+        Save(window, "01 map");
+        CheckMap(tracker, canvas, "at start");
+        map.Select(file);
+        Save(window, "02 map with a file selected");
+        InSight(canvas, "selected file");
         Find<RadioButton>(window).First(r => r.Content as string == "History").IsChecked = true;
         Save(window, "03 file history");
         Find<RadioButton>(window).First(r => r.Content?.ToString()?.StartsWith("Notes") == true).IsChecked = true;
+        map.Select(new MapKey(project.Id, TargetType.Folder, emails.Id));
 
-        var grid = Find<DataGrid>(window).First();
-        var explorer = Find<ExplorerView>(window).First();
-        Call(explorer, "FillMenu");
-        grid.ContextMenu!.PlacementTarget = grid;
-        grid.ContextMenu.IsOpen = true;
+        Call(map, "FillMenu");
+        canvas.ContextMenu!.PlacementTarget = canvas;
+        canvas.ContextMenu.IsOpen = true;
         Pump();
-        SaveElement(grid.ContextMenu, "04 right-click menu", Brushes.White);
-        grid.ContextMenu.IsOpen = false;
+        SaveElement(canvas.ContextMenu, "04 right-click menu", Brushes.White);
+        canvas.ContextMenu.IsOpen = false;
 
-        Call(window, "GoBack");
+        // Only projects open and close: by clicking a closed one, and by clicking the selected open one.
+        var other = tracker.Projects.List().First(p => p.Id != project.Id);
+        int At(long id) => canvas.Map.IndexOf(new MapKey(id, TargetType.Project, id));
+        void Expect(bool open, long id, string after)
+        {
+            Pump(200);
+            if (canvas.Map.Nodes[At(id)].Branch.Open != open) Problems.Add($"The project should be {(open ? "open" : "closed")} {after}.");
+        }
+        Expect(false, other.Id, "at start");
+        Call(map, "Click", At(other.Id), 1, false);
+        Expect(true, other.Id, "after clicking it");
+        Call(map, "Click", At(other.Id), 2, false);
+        Expect(true, other.Id, "after the second half of a double click");
+        Call(map, "Click", At(other.Id), 1, false);
+        Expect(false, other.Id, "after clicking it again");
+        Call(map, "Click", At(project.Id), 1, false);
+        Expect(true, project.Id, "after only selecting it");
+        Call(map, "Click", At(project.Id), 1, true);
+        Expect(false, project.Id, "after clicking its arrow");
+        Save(window, "04b all projects closed");
+        Call(map, "Press", Key.Space, ModifierKeys.None);
+        Expect(true, project.Id, "after the space bar");
+        foreach (var key in new[] { Key.Right, Key.Down, Key.Down, Key.Right, Key.Left, Key.Up })
+            Call(map, "Press", key, ModifierKeys.None);
         Pump();
-        Call(window, "GoForward");
-        Call(window, "GoUp");
-        Pump();
-        Call(window, "EditAddress");
-        Pump();
-        Call(window, "EndAddress");
+        InSight(canvas, "after the arrow keys");
+        CheckMap(tracker, canvas, "after opening and closing");
+
+        map.Select(file);
+        Call(map, "Zoom", 0.6, new Point(300, 200));
+        Save(window, "04c zoomed out");
+        Call(map, "Zoom", 1.0, new Point());
 
         var tabs = Field<TabControl>(window, "_tabs");
         var names = new[] { "05 overview", "06 emails", "07 tasks", "08 progress", "09 timeline" };
@@ -121,7 +149,10 @@ public static class Program
         foreach (var hit in tracker.Search.Search("cable").Hits)
         {
             Call(window, "Reveal", hit);
-            Pump(200);
+            Pump(300);
+            if (hit.Type is not (TargetType.File or TargetType.Folder)) continue;
+            if (map.Selected?.Entry.Id != hit.Id) Problems.Add("Search did not select " + hit.Name + " on the map.");
+            InSight(canvas, "search result " + hit.Name);
         }
 
         Dialog(app, window, "12 new project window", () => Call(window, "NewProject"));
@@ -133,8 +164,10 @@ public static class Program
         // A smaller window, to see that nothing important is cut off.
         window.Width = 1000;
         window.Height = 640;
-        Call(window, "Go", emails, register, true);
+        tabs.SelectedIndex = 0;
+        map.Select(file);
         Save(window, "15 small window");
+        InSight(canvas, "selected file in a small window");
 
         window.Width = window.MinWidth;
         window.Height = window.MinHeight;
@@ -148,6 +181,48 @@ public static class Program
         Call(window, "RunSearch");
         Save(window, "22 smallest search");
         window.Close();
+
+        using var empty = new Tracker(Path.Combine(work, "empty", "tracker.db"));
+        using var none = new WatchService(empty);
+        var window2 = new MainWindow(empty, none, null) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window2.Show();
+        Save(window2, "23 first start");
+        window2.Close();
+    }
+
+    /// <summary>Every folder and file of an open project is on the map, once, and no two overlap.</summary>
+    private static void CheckMap(Tracker t, MapCanvas canvas, string when)
+    {
+        var map = canvas.Map;
+        foreach (var node in map.Nodes.Where(n => n.Branch.IsProject && n.Branch.Open))
+        {
+            var id = node.Branch.ProjectId;
+            foreach (var f in t.Files.Folders(id))
+                if (map.IndexOf(new MapKey(id, TargetType.Folder, f.Id)) < 0) Problems.Add($"Folder not on the map {when}: {f.CurrentPath}");
+            foreach (var f in t.Files.Files(id))
+                if (map.IndexOf(new MapKey(id, TargetType.File, f.Id)) < 0) Problems.Add($"File not on the map {when}: {f.CurrentPath}");
+        }
+        for (var i = 0; i < map.Nodes.Count; i++)
+        {
+            var here = canvas.Place(i);
+            if (canvas.NodeAt(new Point(here.X + here.Width / 2, here.Y + here.Height / 2)) != i)
+                Problems.Add($"Clicking the middle of {map.Nodes[i].Branch.Entry.Name} would not pick it {when}.");
+            for (var j = i + 1; j < map.Nodes.Count; j++)
+                if (here.IntersectsWith(canvas.Place(j)))
+                    Problems.Add($"Overlap {when}: {map.Nodes[i].Branch.Entry.Name} and {map.Nodes[j].Branch.Entry.Name}");
+        }
+        Console.WriteLine($"MAP      {when}: {map.Nodes.Count} items in {map.Rows} rows and {map.Columns} columns, size {canvas.ActualWidth:0}x{canvas.ActualHeight:0}");
+    }
+
+    /// <summary>The selected item can be seen.</summary>
+    private static void InSight(MapCanvas canvas, string what)
+    {
+        Pump(200);
+        if (canvas.Selected < 0) { Problems.Add("Nothing is selected: " + what); return; }
+        var place = canvas.Place(canvas.Selected);
+        var seen = canvas.InSight;
+        if (place.Left < seen.Left - 1 || place.Top < seen.Top - 1 || place.Bottom > seen.Bottom + 1 || place.Left > seen.Right - 40)
+            Problems.Add($"Not in sight ({what}): at {place.Left:0},{place.Top:0}, seeing {seen.Left:0},{seen.Top:0} to {seen.Right:0},{seen.Bottom:0}");
     }
 
     private static (Project, string) Sample(Tracker t, string work)
@@ -158,7 +233,7 @@ public static class Program
 
         var root = Path.Combine(work, "Sample Substation Upgrade");
         var p = t.Projects.Create("Sample Substation Upgrade", root, "Made-up data for the screen check");
-        t.Projects.Create("Plant Control Retrofit", Path.Combine(work, "Plant Control Retrofit"));
+        t.Projects.Create("Valve Control Retrofit", Path.Combine(work, "Valve Control Retrofit"));
         string P(string relative) => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
         var mails = t.Emails.AddSection(p.Id, "Customer to Us");
         t.Emails.AddSection(p.Id, "Us to Customer");

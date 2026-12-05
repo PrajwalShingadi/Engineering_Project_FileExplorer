@@ -4,7 +4,7 @@ namespace ProjectFileTracker.Desktop;
 
 /// <summary>What every screen needs.</summary>
 public sealed record Session(Tracker Tracker, Action Refresh, Action<TargetType, long, string> ShowHistory,
-    Action<Location, string?> Go, Action<long> CheckNow, Action<long> ReviewMatches);
+    Action<long> CheckNow, Action<long> ReviewMatches);
 
 public interface IProjectView
 {

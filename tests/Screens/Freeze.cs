@@ -37,7 +37,7 @@ internal static class Freeze
 
         Measure("three folders one after another", problems, () =>
         {
-            for (var i = 1; i <= 3; i++) NewFolder(app, window, small.RootPath, "In app " + i);
+            for (var i = 1; i <= 3; i++) NewFolder(app, window, small, "In app " + i);
             Program.Pump(5000);
         });
 
@@ -69,17 +69,39 @@ internal static class Freeze
             Program.Call(window, "RefreshAll"); // starts watching the large project and checks it
             Program.Pump(1500);
             var clock = Stopwatch.StartNew();
-            NewFolder(app, window, small.RootPath, "While checking another");
+            NewFolder(app, window, small, "While checking another");
             Console.WriteLine($"         in another project: {clock.ElapsedMilliseconds} ms");
-            Program.Call(window, "Go", new Location(large.Id, null), null, true);
+            Program.Find<MapView>(window).First().Select(new MapKey(large.Id, TargetType.Project, large.Id), true);
             Program.Pump(200);
             clock.Restart();
-            NewFolder(app, window, large.RootPath, "While checking this one");
+            NewFolder(app, window, large, "While checking this one");
             Console.WriteLine($"         in the large project: {clock.ElapsedMilliseconds} ms");
             Program.Pump(25000); // let the check finish while the window is being watched
             clock.Restart();
             Program.Call(window, "RefreshView");
             Console.WriteLine($"         redrawing the large project: {clock.ElapsedMilliseconds} ms");
+        });
+
+        Measure("moving around a large map", problems, () =>
+        {
+            var map = Program.Find<MapView>(window).First();
+            var canvas = Program.Find<MapCanvas>(window).First();
+            Console.WriteLine($"         {canvas.Map.Nodes.Count} items on the map, {canvas.ActualWidth:0}x{canvas.ActualHeight:0}");
+            if (canvas.Map.Nodes.Count < 4000) problems.Add("The large project is not fully on the map.");
+            var scroll = Program.Find<ScrollViewer>(map).First();
+            for (var step = 1; step <= 40; step++)
+            {
+                scroll.ScrollToVerticalOffset(scroll.ScrollableHeight * step / 40);
+                Program.Pump(30);
+            }
+            Program.Call(map, "Zoom", 0.5, new Point(200, 200));
+            Program.Pump(500);
+            Program.Call(map, "Zoom", 1.0, new Point());
+            var closing = Stopwatch.StartNew();
+            Program.Call(map, "Toggle", large.Id);
+            Program.Pump(200);
+            Program.Call(map, "Toggle", large.Id);
+            Console.WriteLine($"         closing and opening it: {closing.ElapsedMilliseconds - 200} ms");
         });
 
         // Everything made above must end up recorded once, and nothing marked Missing.
@@ -154,7 +176,7 @@ internal static class Freeze
     }
 
     /// <summary>Does what the user does: opens "New folder", types a name and presses Create.</summary>
-    private static void NewFolder(Application app, Window main, string parent, string name)
+    private static void NewFolder(Application app, Window main, Project project, string name)
     {
         var pressed = false;
         main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
@@ -176,8 +198,8 @@ internal static class Freeze
             Environment.Exit(3);
         };
         stuck.Start();
-        var explorer = Program.Find<ExplorerView>(main).First();
-        Program.Call(explorer, "NewFolder", parent);
+        var map = Program.Find<MapView>(main).First();
+        Program.Call(map, "NewFolder", project.Id, project.RootPath);
         stuck.Stop();
         Console.WriteLine($"         \"{name}\" returned");
         if (!pressed) throw new InvalidOperationException("The New folder window did not open.");

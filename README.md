@@ -20,25 +20,29 @@ If the build fails, send `build-log.txt`.
    **Template folders…** (bottom left) sets which folders you normally need. **Choose folders…** in the
    New project window changes it for one project. The mail folder is always created.
    Without a template you get Inputs, Outputs, Q&A, Emails and Notes.
-2. **Files**: the main screen works like File Explorer (see below). Select a folder and write a note saying what it is.
+2. **Map**: the main screen shows your projects as a mind map (see below). Select a folder and write a note saying what it is.
 3. **Emails**: add sections, save mails from Outlook into the section folder inside the mail folder, then use **Set mail details**
    (Received or Sent, date, "Reply to").
 4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
 5. **Review matches** appears at the top when the app is not sure two files are the same.
 
-## The explorer (V2)
-- Projects and folders are on the left. Double-click a folder to go in, double-click a file to open it.
-- The panel on the right shows the selected item's facts, **Notes** and **History**.
+## The mind map
+- Every project is a branch. Inside an open project, all its folders and files are shown; folders have no open or close buttons.
+- Click a closed project to open it. Click it again, or click its arrow, to close it.
+- Click a folder or file to see its details, **Notes** and **History** on the left. Double-click opens it in Windows.
 - Right-click for Open, Show in Windows Explorer, Copy path, Add note, View history and New folder.
+- Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
+- The box at the top chooses the project for the other tabs.
 - Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
 - Renaming, moving and deleting are still done in Windows File Explorer.
 
 | Key | Does |
 |---|---|
-| Alt+Left, Alt+Right, Backspace | Back, forward |
-| Alt+Up | Up one folder |
+| Arrow keys | Move along the branches |
+| Space or Enter on a project | Open or close it |
+| Enter on a file or folder | Open it |
 | Ctrl+F | Search |
-| Ctrl+L | Type or paste a path |
+| Ctrl+0 | Normal size |
 | F5 | Check files now |
 | Ctrl+Shift+C | Copy the path |
 | Ctrl+Enter | Add the note you are writing |
@@ -54,7 +58,7 @@ It is not encrypted, so do not put passwords in notes.
 
 ## Code
 - `src/Core`: logic and database. All matching rules are in `Matcher.cs`.
-- `src/App`: WPF screens.
+- `src/App`: WPF screens. The mind map is `src/App/Views/MapView.cs`; its layout is `src/Core/MindMap.cs`.
 - `src/App/Theme.xaml`: colours and the look of every control.
 - `tests/Tests`: logic tests, run with `dotnet run --project tests/Tests`.
 - `tests/Screens`: opens each screen on Windows with made-up data and saves pictures. GitHub runs both on every push to `v2`.

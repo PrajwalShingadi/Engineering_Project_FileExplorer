@@ -457,64 +457,60 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("Existing – ünïcode", w.T.Projects.Get(p.Id).Name);
         Check.Equal("", w.T.Projects.Create("empty", Path.Combine(w.Base, "empty")).Description);
     }),
-    ("B1 Browse lists direct children: folders first, numbers in natural order, Missing last", w =>
+    ("M1 The map holds a whole project: folders first, numbers in natural order, Missing last", w =>
     {
         foreach (var n in new[] { "5.10 Later", "5.2 Early" }) w.T.Projects.AddFolder(w.Id, w.P("Inputs"), n);
         w.Write("Inputs/file10.pdf", "ten"); w.Write("Inputs/file2.pdf", "two!"); w.Write("Inputs/gone.txt", "x");
         w.Write("Inputs/5.2 Early/deep.txt", "deep"); w.Scan();
         System.IO.File.Delete(w.P("Inputs/gone.txt")); w.Scan();
-        var inputs = new Location(w.Id, w.Folder("Inputs").Id);
-        var list = w.T.Browse.List(inputs);
-        Check.Equal("5.2 Early|5.10 Later|file2.pdf|file10.pdf|gone.txt", string.Join("|", list.Select(e => e.Name)));
-        Check.True(list[^1].Missing && list[0].IsFolder && list[0].ModifiedUtc is not null);
-        Check.Equal("PDF document", list[2].Kind.Label);
-        var bySize = BrowseService.Sort(list, SortColumn.Size, false);
-        Check.Equal("file2.pdf", bySize.First(e => !e.IsFolder).Name);
-        Check.True(bySize[0].IsFolder && bySize[^1].Missing, "groups kept when sorting");
-        Check.Equal(5, w.T.Browse.List(new Location(w.Id, null)).Count);
+        w.T.Notes.Add(w.Id, TargetType.Folder, w.Folder("Inputs").Id, "what this is");
+        var root = w.T.Browse.Map(w.Project, true);
+        var inputs = root.Children.Single(c => c.Entry.Name == "Inputs");
+        Check.Equal("5.2 Early|5.10 Later|file2.pdf|file10.pdf|gone.txt", string.Join("|", inputs.Children.Select(c => c.Entry.Name)));
+        Check.True(inputs.Children[^1].Entry.Missing && inputs.Entry.Notes == 1);
+        Check.Equal("deep.txt", inputs.Children[0].Children.Single().Entry.Name);
+        Check.Equal(5, root.Children.Count);
+        var closed = w.T.Browse.Map(w.Project, false);
+        Check.True(closed.Children.Count == 0 && closed.Inside == root.Inside && root.Inside == 10, $"closed project counts, {closed.Inside}");
     }),
-    ("B2 Breadcrumbs, up, typed paths and About follow a renamed folder", w =>
+    ("M2 Every record is on the map exactly once, including waiting and shared places", w =>
     {
-        var sub = w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Sub");
-        w.Write("Inputs/Sub/a.txt", "a"); w.Scan();
-        var at = new Location(w.Id, sub.Id);
-        w.T.Notes.Add(w.Id, TargetType.Folder, sub.Id, "old text");
-        w.T.Notes.Add(w.Id, TargetType.Folder, sub.Id, "what this is");
-        Directory.Move(w.P("Inputs/Sub"), w.P("Inputs/Renamed")); w.Scan();
-        Check.Equal("Demo|Inputs|Renamed", string.Join("|", w.T.Browse.Crumbs(at).Select(c => c.Name)));
-        Check.Equal("what this is", w.T.Browse.About(at));
-        var up = w.T.Browse.Parent(at)!.Value;
-        Check.Equal(w.Folder("Inputs").Id, up.FolderId!.Value);
-        Check.True(w.T.Browse.Parent(up)!.Value.FolderId is null);
-        Check.True(w.T.Browse.Parent(new Location(w.Id, null)) is null);
-        Check.Equal(at, w.T.Browse.Resolve("\"" + w.P("Inputs/Renamed") + "\"", null)!.Value.Location);
-        var file = w.T.Browse.Resolve(Path.Combine("Inputs", "Renamed", "a.txt"), w.Id)!.Value;
-        Check.True(file.Location == at && file.Select == w.P("Inputs/Renamed/a.txt"));
-        Check.True(w.T.Browse.Resolve(Path.Combine(w.Base, "elsewhere"), w.Id) is null);
-        Check.True(w.T.Browse.Resolve("..", w.Id) is null, "outside the project");
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old");
+        w.Write("Inputs/Old/a.txt", "same content"); w.Scan();
+        System.IO.File.Copy(w.P("Inputs/Old/a.txt"), w.P("Outputs/copy.txt"));
+        System.IO.File.Delete(w.P("Inputs/Old/a.txt")); w.Scan(); w.Scan();
+        Directory.Delete(w.P("Inputs/Old")); w.Scan();
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old"); w.Write("Inputs/Old/b.txt", "new one"); w.Scan();
+        var map = MapLayout.Arrange(new[] { w.T.Browse.Map(w.Project, true) });
+        var shown = map.Nodes.Select(n => n.Branch.Key).ToList();
+        Check.Equal(shown.Count, shown.Distinct().Count());
+        foreach (var f in w.T.Files.Folders(w.Id)) Check.True(map.IndexOf(new MapKey(w.Id, TargetType.Folder, f.Id)) >= 0, "folder " + f.CurrentPath);
+        foreach (var f in w.T.Files.Files(w.Id)) Check.True(map.IndexOf(new MapKey(w.Id, TargetType.File, f.Id)) >= 0, "file " + f.CurrentPath);
+        Check.True(map.Nodes.Any(n => n.Branch.Entry.Waiting && n.Branch.Entry.Name == "copy.txt" && n.Branch.Entry.Id is null));
+        var added = map.Nodes.Single(n => n.Branch.Entry.Name == "b.txt");
+        Check.True(!map.Nodes[added.Parent].Branch.Entry.Missing, "new contents sit under the folder that is there");
     }),
-    ("B3 Items waiting for a match are listed without a record", w =>
+    ("M3 Branches share the first row, stack below, and can be walked with the arrows", w =>
     {
-        w.Write("Inputs/a.txt", "same content"); w.Scan();
-        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Outputs/copy.txt"));
-        System.IO.File.Delete(w.P("Inputs/a.txt")); w.Scan(); w.Scan();
-        var entry = w.T.Browse.List(new Location(w.Id, w.Folder("Outputs").Id)).Single();
-        Check.True(entry.Waiting && entry.Id is null && entry.Name == "copy.txt");
-    }),
-    ("H1 Back and forward behave like File Explorer and skip removed places", w =>
-    {
-        var h = new NavigationHistory();
-        Location A = new(1, null), B = new(1, 5), C = new(2, null);
-        h.Go(A); h.Go(A); Check.True(!h.CanBack);
-        h.Go(B); h.Go(C);
-        Check.Equal(B, h.Back()!.Value);
-        Check.Equal(C, h.Forward()!.Value);
-        h.Back(); h.Go(A);
-        Check.True(!h.CanForward, "new place clears forward");
-        h.Keep(x => x != B);
-        Check.True(h.Current == A && !h.CanBack, "equal neighbours are merged");
-        h.Keep(_ => false);
-        Check.True(h.Current is null);
+        MapBranch B(long id, params MapBranch[] inside)
+        {
+            var b = new MapBranch(1, new BrowseEntry(true, id, "n" + id, "/p/" + id, null, null, null, FileKinds.Folder, 0, "", false, false), id == 1 || id == 9);
+            b.Children.AddRange(inside);
+            return b;
+        }
+        // 1 -> (2 -> (3, 4), 5 -> (6 -> 7), 8), then a second project 9
+        var map = MapLayout.Arrange(new[] { B(1, B(2, B(3), B(4)), B(5, B(6, B(7))), B(8)), B(9) });
+        Check.Equal("1:0,0 2:1,0 3:2,0 4:2,1 5:1,2 6:2,2 7:3,2 8:1,3 9:0,5",
+            string.Join(" ", map.Nodes.Select(n => $"{n.Branch.Entry.Id}:{n.Column},{n.Row}")));
+        Check.True(map.Rows == 6 && map.Columns == 4);
+        Check.True(map.Nodes[0].LastChild == 7 && map.Nodes[1].LastChild == 3 && map.Nodes[2].LastChild == -1);
+        Check.Equal((4, 7), map.InRows(2, 2));
+        Check.Equal("1", string.Join(",", map.Above(3).Where(i => i == 0).Select(i => map.Nodes[i].Branch.Entry.Id)));
+        Check.Equal(4, map.Down(1)); Check.Equal(1, map.Up(4)); Check.Equal(2, map.Right(1)); Check.Equal(0, map.Left(4));
+        Check.Equal(8, map.Down(0)); Check.Equal(0, map.Left(0));
+        var starts = map.ColumnStarts(n => 10 * (n.Column + 1), 5);
+        Check.Equal("0|15|40|75", string.Join("|", starts));
+        for (var i = 1; i < map.Nodes.Count; i++) Check.True(map.Nodes[i].Row >= map.Nodes[i - 1].Row, "rows never go back up");
     }),
     ("F1 Search finds names, notes and tasks across projects, all words", w =>
     {

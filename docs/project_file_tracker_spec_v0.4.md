@@ -402,3 +402,15 @@ Build choices [PROPOSED]:
 - Right-click offers open, show in Windows Explorer, copy path or name, notes, history, new folder and match review.
 - V2 only browses. Section 16 is unchanged: the app does not rename, move or delete user files. Doing so in the app is a later stage (V3) and needs the user's decision.
 - The database is unchanged from V1.
+
+## 25. The mind map (0.6)
+
+Requested by the user, with a picture of a tree drawn as branches: simpler than File Explorer; the file explorer as a mind map with branches; no "+" buttons; only the main project opens and closes; all files and folders visible; a left panel with all details and notes. [CONFIRMED]
+
+Build choices [PROPOSED]:
+- The mind map replaces the file list of section 24. Back, forward, up, the address bar and the project tree are removed.
+- Projects are stacked in name order. The first is open at start; the others are closed and show how many items they hold.
+- Inside an open project every folder and file is on the map, folders first. Missing items are faded and listed last.
+- The left panel shows the selected item: details, actions, notes and history.
+- A box above the tabs chooses the project for Overview, Emails, Tasks, Progress and Timeline.
+- The database is unchanged. Section 16 is unchanged.

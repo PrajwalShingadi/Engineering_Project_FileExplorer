@@ -1,0 +1,573 @@
+using System.Globalization;
+using System.Windows.Input;
+using ProjectFileTracker.Core.Services;
+
+namespace ProjectFileTracker.Desktop;
+
+/// <summary>Draws the mind map. Only what is in sight is drawn, so that large projects stay quick.</summary>
+public sealed class MapCanvas : FrameworkElement
+{
+    private const double Edge = 24, TopSpace = 24, RowHeight = 32, NodeHeight = 28, LineSpace = 54, TextLimit = 280, Bend = 7;
+
+    private MapLayout _layout = MapLayout.Arrange(Array.Empty<MapBranch>());
+    private double[] _columns = Array.Empty<double>();
+    private double[] _widths = Array.Empty<double>();
+    private Size _size;
+    private readonly Dictionary<(string Text, int Style), double> _measured = new();
+    private Rect _inSight;
+    private int _selected = -1, _hovered = -1;
+
+    private const int FileText = 0, FolderText = 1, ProjectText = 2, BadgeText = 3;
+
+    public MapCanvas()
+    {
+        Focusable = true;
+        FocusVisualStyle = null;
+    }
+
+    public MapLayout Map => _layout;
+
+    /// <summary>The part that can be seen, in the map's own measure.</summary>
+    public Rect InSight { get => _inSight; set { _inSight = value; InvalidateVisual(); } }
+    public int Selected { get => _selected; set { _selected = value; InvalidateVisual(); } }
+    public int Hovered { get => _hovered; set { if (_hovered != value) { _hovered = value; InvalidateVisual(); } } }
+
+    public void Show(MapLayout layout)
+    {
+        _layout = layout;
+        _selected = _hovered = -1;
+        _widths = layout.Nodes.Select(n => NodeWidth(n.Branch)).ToArray();
+        _columns = layout.ColumnStarts(n => _widths[layout.IndexOf(n.Branch.Key)], LineSpace);
+        var right = 0.0;
+        for (var i = 0; i < _widths.Length; i++) right = Math.Max(right, _columns[layout.Nodes[i].Column] + _widths[i]);
+        _size = new Size(right + 2 * Edge, layout.Rows * RowHeight + 2 * TopSpace);
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    /// <summary>Where a node is drawn.</summary>
+    public Rect Place(int i)
+    {
+        var node = _layout.Nodes[i];
+        return new Rect(Edge + _columns[node.Column], TopSpace + node.Row * RowHeight + (RowHeight - NodeHeight) / 2, _widths[i], NodeHeight);
+    }
+
+    public int NodeAt(Point point)
+    {
+        var row = (int)Math.Floor((point.Y - TopSpace) / RowHeight);
+        var (first, end) = _layout.InRows(row, row);
+        for (var i = first; i < end; i++)
+            if (Place(i).Contains(point)) return i;
+        return -1;
+    }
+
+    /// <summary>Whether a point is on the arrow that opens and closes a project.</summary>
+    public bool OnArrow(int i, Point point) => _layout.Nodes[i].Branch.IsProject && point.X < Place(i).X + 26;
+
+    public bool IsShortened(int i) => TextWidth(_layout.Nodes[i].Branch.Entry.Name, StyleOf(_layout.Nodes[i].Branch)) >= TextLimit - 1;
+
+    protected override Size MeasureOverride(Size availableSize) => _size;
+
+    // ---- measuring ----
+
+    private static int StyleOf(MapBranch b) => b.IsProject ? ProjectText : b.Entry.IsFolder ? FolderText : FileText;
+
+    private FormattedText Text(string text, int style, Brush brush)
+    {
+        var weight = style switch { ProjectText => FontWeights.Bold, FolderText or BadgeText => FontWeights.SemiBold, _ => FontWeights.Normal };
+        var size = style switch { ProjectText => 14.0, BadgeText => 11.0, _ => 13.0 };
+        return new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(Ui.Font("UiFont"), FontStyles.Normal, weight, FontStretches.Normal), size, brush,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip)
+        {
+            MaxTextWidth = TextLimit, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis
+        };
+    }
+
+    private double TextWidth(string text, int style)
+    {
+        if (!_measured.TryGetValue((text, style), out var width))
+            _measured[(text, style)] = width = Math.Ceiling(Text(text, style, Brushes.Black).WidthIncludingTrailingWhitespace);
+        return width;
+    }
+
+    private static IEnumerable<(string Text, string Back, string Ink)> Badges(MapBranch b)
+    {
+        if (b.IsProject)
+        {
+            yield return ($"{b.Percent:0}%", "LineSoft", "Muted");
+            if (!b.Open) yield return (b.Inside == 1 ? "1 item" : $"{b.Inside} items", "LineSoft", "Muted");
+            if (b.Questions > 0) yield return ($"{b.Questions} to confirm", "WarnSoft", "WarnInk");
+        }
+        if (b.Entry.Notes > 0) yield return (b.Entry.Notes == 1 ? "1 note" : $"{b.Entry.Notes} notes", "AccentSoft", "AccentDark");
+        if (b.Entry.Missing) yield return ("Missing", "WarnSoft", "WarnInk");
+        if (b.Entry.Waiting) yield return ("Waiting for match", "WarnSoft", "WarnInk");
+    }
+
+    private double NodeWidth(MapBranch b) =>
+        8 + (b.IsProject ? 18 : 0) + 18 + 8 + TextWidth(b.Entry.Name, StyleOf(b)) + 8
+        + Badges(b).Sum(badge => TextWidth(badge.Text, BadgeText) + 14 + 6);
+
+    // ---- drawing ----
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize)); // so that empty space can be dragged
+        if (_layout.Nodes.Count == 0) return;
+        var from = (int)Math.Floor((_inSight.Top - TopSpace) / RowHeight) - 1;
+        var to = (int)Math.Ceiling((_inSight.Bottom - TopSpace) / RowHeight) + 1;
+        var (first, end) = _layout.InRows(from, to);
+
+        var pen = new Pen(new SolidColorBrush(Color.FromRgb(0xBC, 0xC4, 0xD6)), 1.3);
+        pen.Freeze();
+        foreach (var i in _layout.Above(first)) Lines(dc, pen, i);
+        for (var i = first; i < end; i++) Lines(dc, pen, i);
+        for (var i = first; i < end; i++) Node(dc, i);
+    }
+
+    private static double Middle(Rect r) => r.Y + r.Height / 2;
+
+    /// <summary>
+    /// The lines from a node to its branches: straight across to the first one, and a trunk down to the last.
+    /// The branches between draw their own short line from the trunk.
+    /// </summary>
+    private void Lines(DrawingContext dc, Pen pen, int i)
+    {
+        var node = _layout.Nodes[i];
+        var here = Place(i);
+        if (node.Parent >= 0 && i != node.Parent + 1 && i != _layout.Nodes[node.Parent].LastChild)
+        {
+            var y = Middle(here);
+            dc.DrawLine(pen, new Point(here.X - 22, y), new Point(here.X - 5, y));
+        }
+        if (node.LastChild < 0) return;
+        var child = Place(i + 1).X;
+        var trunk = child - 22;
+        var top = Middle(here);
+        dc.DrawLine(pen, new Point(here.Right + 7, top), new Point(child - 5, top));
+        if (node.LastChild == i + 1) return;
+        var bottom = Middle(Place(node.LastChild));
+        var shape = new StreamGeometry();
+        using (var path = shape.Open())
+        {
+            path.BeginFigure(new Point(trunk, top), false, false);
+            path.LineTo(new Point(trunk, bottom - Bend), true, true);
+            path.QuadraticBezierTo(new Point(trunk, bottom), new Point(trunk + Bend, bottom), true, true);
+            path.LineTo(new Point(child - 5, bottom), true, true);
+        }
+        shape.Freeze();
+        dc.DrawGeometry(null, pen, shape);
+    }
+
+    private void Node(DrawingContext dc, int i)
+    {
+        var branch = _layout.Nodes[i].Branch;
+        var r = Place(i);
+        var y = Middle(r);
+        if (i == _selected) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 1.5), r, 8, 8);
+        else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
+        else if (branch.IsProject) dc.DrawRoundedRectangle(Ui.Colour("Canvas"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
+
+        var x = r.X + 8;
+        if (branch.IsProject)
+        {
+            var arrow = branch.Open ? Geometry.Parse("M0,3 L4.5,7.5 L9,3") : Geometry.Parse("M2,0.5 L6.5,5 L2,9.5");
+            dc.PushTransform(new TranslateTransform(x, y - 5));
+            dc.DrawGeometry(null, new Pen(Ui.Colour("Muted"), 1.7), arrow);
+            dc.Pop();
+            x += 18;
+        }
+        var faded = branch.Entry.Missing || branch.Entry.Waiting;
+        if (faded) dc.PushOpacity(0.45);
+        var icon = branch.Entry.IsFolder ? new Rect(x, y - 8.5, 18, 17) : new Rect(x + 1, y - 9.5, 16, 19);
+        dc.DrawImage(Icons.For(branch.Entry.Kind), icon);
+        x += 26;
+        var name = Text(branch.Entry.Name, StyleOf(branch), Ui.Colour("Ink"));
+        dc.DrawText(name, new Point(x, y - name.Height / 2));
+        if (faded) dc.Pop();
+        x += TextWidth(branch.Entry.Name, StyleOf(branch)) + 8;
+        foreach (var (text, back, ink) in Badges(branch))
+        {
+            var width = TextWidth(text, BadgeText) + 14;
+            dc.DrawRoundedRectangle(Ui.Colour(back), null, new Rect(x, y - 8.5, width, 17), 8.5, 8.5);
+            var label = Text(text, BadgeText, Ui.Colour(ink));
+            dc.DrawText(label, new Point(x + 7, y - label.Height / 2));
+            x += width + 6;
+        }
+    }
+}
+
+/// <summary>
+/// The main screen: every project as a mind map, with all its folders and files in sight.
+/// Only projects open and close. Details and notes of what is selected are shown in the panel on the left.
+/// </summary>
+public sealed class MapView : Grid
+{
+    private readonly Session _session;
+    private readonly MapCanvas _canvas = new();
+    private readonly ScrollViewer _scroll = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false
+    };
+    private readonly ScaleTransform _scale = new(1, 1);
+    private readonly HashSet<long> _open = new();
+    private MapKey? _selected;
+    private bool _started;
+    private (Point Mouse, double X, double Y)? _drag;
+
+    /// <summary>Something else was selected on the map.</summary>
+    public event Action? SelectionChanged;
+    /// <summary>The user asked to write a note about the selection.</summary>
+    public event Action? NoteRequested;
+
+    public MapView(Session session)
+    {
+        _session = session;
+        Margin = new Thickness(14);
+        _canvas.LayoutTransform = _scale;
+        _canvas.HorizontalAlignment = HorizontalAlignment.Left;
+        _canvas.VerticalAlignment = VerticalAlignment.Top;
+        _canvas.ContextMenu = Ui.Menu();
+        _scroll.Content = _canvas;
+        var hint = Ui.Muted("Click a project to open or close it · Double-click to open a file · Drag to move · Ctrl+wheel to zoom", 11);
+        hint.Foreground = Ui.Colour("Faint");
+        hint.TextWrapping = TextWrapping.NoWrap;
+        hint.TextTrimming = TextTrimming.CharacterEllipsis;
+        hint.Margin = new Thickness(14, 4, 14, 8);
+        var inside = new DockPanel();
+        DockPanel.SetDock(hint, Dock.Bottom);
+        inside.Children.Add(hint);
+        inside.Children.Add(_scroll);
+        Children.Add(Ui.Card(inside, 0));
+
+        _scroll.ScrollChanged += (_, _) => Look();
+        _scroll.SizeChanged += (_, _) => Look();
+        _scroll.PreviewMouseWheel += (_, e) => Wheel(e);
+        _canvas.MouseLeftButtonDown += (_, e) => Ui.Try(() => MouseDownAt(e));
+        _canvas.MouseMove += (_, e) => MouseMoved(e);
+        _canvas.MouseLeftButtonUp += (_, _) => EndDrag();
+        _canvas.LostMouseCapture += (_, _) => { _drag = null; _canvas.Cursor = null; };
+        _canvas.MouseLeave += (_, _) => _canvas.Hovered = -1;
+        _canvas.MouseRightButtonDown += (_, e) =>
+        {
+            var i = _canvas.NodeAt(e.GetPosition(_canvas));
+            _canvas.Focus();
+            if (i >= 0) Ui.Try(() => Choose(i));
+        };
+        _canvas.ContextMenuOpening += (_, e) =>
+        {
+            // From the keyboard the cursor position is -1; from the mouse the click must be on a node.
+            if (_canvas.Selected < 0 || (e.CursorLeft >= 0 && _canvas.NodeAt(Mouse.GetPosition(_canvas)) < 0)) e.Handled = true;
+            else Ui.Try(FillMenu);
+        };
+        _canvas.KeyDown += (_, e) => Ui.Try(() => { if (Press(e.Key, Keyboard.Modifiers)) e.Handled = true; });
+    }
+
+    public MapBranch? Selected => _canvas.Selected >= 0 ? _canvas.Map.Nodes[_canvas.Selected].Branch : null;
+    public long? ProjectId => _selected?.ProjectId;
+
+    // ---- what is shown ----
+
+    /// <summary>Reads the records again, keeping what is open and what is selected.</summary>
+    public void Load()
+    {
+        var t = _session.Tracker;
+        var projects = t.Projects.List();
+        if (!_started && projects.Count > 0)
+        {
+            _started = true;
+            _open.Add(_selected?.ProjectId ?? projects[0].Id);
+        }
+        var branches = projects.Select(p =>
+        {
+            var branch = t.Browse.Map(p, _open.Contains(p.Id));
+            branch.Percent = t.Milestones.Progress(p.Id).Percent;
+            branch.Questions = t.Matches.Pending(p.Id).Select(m => (m.IsFolder, m.MissingId)).Distinct().Count();
+            return branch;
+        }).ToList();
+
+        var before = Selected?.Entry.FullPath;
+        var layout = MapLayout.Arrange(branches);
+        _canvas.Show(layout);
+        var i = _selected is { } key ? layout.IndexOf(key) : -1;
+        // An item that was waiting for a match now has a record: find it where it was.
+        if (i < 0 && _selected is { Path.Length: > 0 } && before is not null)
+            i = layout.Nodes.FindIndex(n => PathUtil.Same(n.Branch.Entry.FullPath, before));
+        if (i < 0 && _selected is { } gone) i = layout.IndexOf(new MapKey(gone.ProjectId, TargetType.Project, gone.ProjectId));
+        if (i < 0 && layout.Nodes.Count > 0) i = 0;
+        _canvas.Selected = i;
+        _selected = i < 0 ? null : layout.Nodes[i].Branch.Key;
+    }
+
+    /// <summary>Selects something, opening its project if needed, and brings it into sight.</summary>
+    public void Select(MapKey key, bool open = false)
+    {
+        if (open || key.Type != TargetType.Project) _open.Add(key.ProjectId);
+        _started = true;
+        _selected = key;
+        Load();
+        BringIntoSight(_canvas.Selected);
+        SelectionChanged?.Invoke();
+    }
+
+    private void Choose(int i)
+    {
+        _canvas.Selected = i;
+        _selected = _canvas.Map.Nodes[i].Branch.Key;
+        SelectionChanged?.Invoke();
+    }
+
+    private void Toggle(long projectId)
+    {
+        if (!_open.Remove(projectId)) _open.Add(projectId);
+        _selected = new MapKey(projectId, TargetType.Project, projectId);
+        Load();
+        BringIntoSight(_canvas.Selected);
+        SelectionChanged?.Invoke();
+    }
+
+    private void BringIntoSight(int i)
+    {
+        if (i < 0) return;
+        // After the map has been measured again.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            _scroll.UpdateLayout();
+            if (i >= _canvas.Map.Nodes.Count || _scroll.ViewportHeight <= 0) return;
+            var r = _canvas.Place(i);
+            var s = _scale.ScaleX;
+            double left = r.Left * s, right = r.Right * s, top = r.Top * s, bottom = r.Bottom * s;
+            if (top < _scroll.VerticalOffset || bottom > _scroll.VerticalOffset + _scroll.ViewportHeight)
+                _scroll.ScrollToVerticalOffset(Math.Max(0, top - _scroll.ViewportHeight / 3));
+            if (left < _scroll.HorizontalOffset)
+                _scroll.ScrollToHorizontalOffset(Math.Max(0, left - 40));
+            else if (right > _scroll.HorizontalOffset + _scroll.ViewportWidth)
+                _scroll.ScrollToHorizontalOffset(Math.Max(0, Math.Min(left - 40, right - _scroll.ViewportWidth + 24)));
+        }));
+    }
+
+    private void Look()
+    {
+        var s = _scale.ScaleX;
+        _canvas.InSight = new Rect(_scroll.HorizontalOffset / s, _scroll.VerticalOffset / s,
+            Math.Max(0, _scroll.ViewportWidth / s), Math.Max(0, _scroll.ViewportHeight / s));
+    }
+
+    // ---- mouse and keyboard ----
+
+    private void MouseDownAt(MouseButtonEventArgs e)
+    {
+        _canvas.Focus();
+        var at = e.GetPosition(_canvas);
+        var i = _canvas.NodeAt(at);
+        if (i >= 0)
+        {
+            e.Handled = true;
+            Click(i, e.ClickCount, _canvas.OnArrow(i, at));
+            return;
+        }
+        _drag = (e.GetPosition(_scroll), _scroll.HorizontalOffset, _scroll.VerticalOffset);
+        _canvas.Cursor = Cursors.SizeAll;
+        _canvas.CaptureMouse();
+    }
+
+    /// <summary>
+    /// A closed project opens when clicked; clicking the selected project again closes it.
+    /// Double-clicking a file or folder opens it in Windows.
+    /// </summary>
+    private void Click(int i, int clicks, bool onArrow)
+    {
+        var branch = _canvas.Map.Nodes[i].Branch;
+        if (branch.IsProject)
+        {
+            if (clicks > 1 && !onArrow) return;
+            if (onArrow || !branch.Open || _canvas.Selected == i) Toggle(branch.ProjectId);
+            else Choose(i);
+            return;
+        }
+        Choose(i);
+        if (clicks == 2) OpenSelected();
+    }
+
+    private void MouseMoved(MouseEventArgs e)
+    {
+        if (_drag is { } from)
+        {
+            var now = e.GetPosition(_scroll);
+            _scroll.ScrollToHorizontalOffset(from.X - (now.X - from.Mouse.X));
+            _scroll.ScrollToVerticalOffset(from.Y - (now.Y - from.Mouse.Y));
+            return;
+        }
+        var i = _canvas.NodeAt(e.GetPosition(_canvas));
+        if (i == _canvas.Hovered) return;
+        _canvas.Hovered = i;
+        _canvas.Cursor = i >= 0 ? Cursors.Hand : null;
+        _canvas.ToolTip = i >= 0 && _canvas.IsShortened(i) ? _canvas.Map.Nodes[i].Branch.Entry.Name : null;
+    }
+
+    private void EndDrag()
+    {
+        if (_drag is null) return;
+        _drag = null;
+        _canvas.ReleaseMouseCapture();
+        _canvas.Cursor = null;
+    }
+
+    private void Wheel(MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            Zoom(_scale.ScaleX * (e.Delta > 0 ? 1.1 : 1 / 1.1), e.GetPosition(_scroll));
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Shift)
+        {
+            e.Handled = true;
+            _scroll.ScrollToHorizontalOffset(_scroll.HorizontalOffset - e.Delta);
+        }
+    }
+
+    /// <summary>Makes the map larger or smaller around a point, which stays where it is.</summary>
+    private void Zoom(double to, Point around)
+    {
+        to = Math.Clamp(to, 0.5, 1.6);
+        if (Math.Abs(to - 1) < 0.04) to = 1;
+        var x = (_scroll.HorizontalOffset + around.X) / _scale.ScaleX;
+        var y = (_scroll.VerticalOffset + around.Y) / _scale.ScaleY;
+        _scale.ScaleX = _scale.ScaleY = to;
+        _scroll.UpdateLayout();
+        _scroll.ScrollToHorizontalOffset(x * to - around.X);
+        _scroll.ScrollToVerticalOffset(y * to - around.Y);
+        Look();
+    }
+
+    /// <summary>Returns whether the key was used.</summary>
+    private bool Press(Key key, ModifierKeys modifiers)
+    {
+        var i = _canvas.Selected;
+        if (i < 0) return false;
+        var map = _canvas.Map;
+        var branch = map.Nodes[i].Branch;
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.C) { Ui.Copy(branch.Entry.FullPath); return true; }
+        if (modifiers == ModifierKeys.Control && key is Key.D0 or Key.NumPad0) { Zoom(1, new Point()); return true; }
+        if (modifiers != ModifierKeys.None) return false;
+        switch (key)
+        {
+            case Key.Up: Move(map.Up(i)); return true;
+            case Key.Down: Move(map.Down(i)); return true;
+            case Key.Left: Move(map.Left(i)); return true;
+            case Key.Right:
+                if (branch is { IsProject: true, Open: false }) Toggle(branch.ProjectId);
+                else Move(map.Right(i));
+                return true;
+            case Key.Space when branch.IsProject: Toggle(branch.ProjectId); return true;
+            case Key.Enter:
+                if (branch.IsProject) Toggle(branch.ProjectId);
+                else OpenSelected();
+                return true;
+            default: return false;
+        }
+    }
+
+    private void Move(int i)
+    {
+        Choose(i);
+        BringIntoSight(i);
+    }
+
+    // ---- actions ----
+
+    private void OpenSelected()
+    {
+        if (Selected is not { Entry: var e }) return;
+        if (e.Missing) Ui.Info("This item is missing on disk. Its notes and history are still shown on the left.");
+        else Ui.Open(e.FullPath);
+    }
+
+    private void FillMenu()
+    {
+        var menu = _canvas.ContextMenu!;
+        menu.Items.Clear();
+        if (Selected is not { } branch) return;
+        var e = branch.Entry;
+        var onDisk = File.Exists(e.FullPath) || Directory.Exists(e.FullPath);
+        Ui.Entry(menu, e.IsFolder ? "Open in Windows Explorer" : "Open", () => Ui.Open(e.FullPath), e.IsFolder ? "" : "Enter", onDisk);
+        Ui.Entry(menu, "Show in Windows Explorer", () => Ui.ShowInExplorer(e.FullPath), "", onDisk);
+        Ui.Entry(menu, "Copy path", () => Ui.Copy(e.FullPath), "Ctrl+Shift+C");
+        Ui.Entry(menu, "Copy name", () => Ui.Copy(e.Name));
+        Ui.Line(menu);
+        if (e.Id is not { } id)
+        {
+            Ui.Entry(menu, "Review matches", () => _session.ReviewMatches(branch.ProjectId));
+            return;
+        }
+        if (e.IsFolder && !e.Missing) Ui.Entry(menu, "New folder inside…", () => NewFolder(branch.ProjectId, e.FullPath), "", onDisk);
+        Ui.Entry(menu, "Add note", () => NoteRequested?.Invoke());
+        Ui.Entry(menu, "View history", () => _session.ShowHistory(branch.Key.Type, id, e.Name));
+        if (!branch.IsProject) return;
+        Ui.Line(menu);
+        Ui.Entry(menu, branch.Open ? "Close project" : "Open project", () => Toggle(branch.ProjectId), "Space");
+        Ui.Entry(menu, "Check files now", () => _session.CheckNow(branch.ProjectId), "F5");
+    }
+
+    private void NewFolder(long projectId, string parent)
+    {
+        var dialog = new FormDialog("New folder");
+        dialog.AddHint("The folder is created on disk inside:\n" + parent);
+        var name = dialog.AddText("Folder name");
+        var note = dialog.AddText("About this folder (optional)", "", true);
+        Folder? made = null;
+        if (!dialog.Run(() =>
+            {
+                made = _session.Tracker.Projects.AddFolder(projectId, parent, name.Text);
+                if (!string.IsNullOrWhiteSpace(note.Text)) _session.Tracker.Notes.Add(projectId, TargetType.Folder, made.Id, note.Text);
+            }, "Create"))
+            return;
+        _open.Add(projectId);
+        _selected = new MapKey(projectId, TargetType.Folder, made!.Id);
+        _session.Refresh();
+        BringIntoSight(_canvas.Selected);
+    }
+
+    // ---- the details of the selection, for the left panel ----
+
+    public DetailItem? Details()
+    {
+        if (Selected is not { } branch) return null;
+        var e = branch.Entry;
+        var t = _session.Tracker;
+        var project = t.Projects.Get(branch.ProjectId);
+        var onDisk = File.Exists(e.FullPath) || Directory.Exists(e.FullPath);
+        var facts = new List<(string, string)>();
+        var more = new List<(string, Action)>();
+        var problem = e.Waiting ? "Waiting for match. Use \"Review matches\" to answer."
+            : e.Missing ? "Missing: not found on disk. Its record, notes and history are kept." : "";
+        if (e.Waiting) more.Add(("Review matches", () => _session.ReviewMatches(project.Id)));
+        else if (e.IsFolder && onDisk && !e.Missing) more.Add(("+  New folder", () => NewFolder(project.Id, e.FullPath)));
+
+        if (branch.IsProject)
+        {
+            var progress = t.Milestones.Progress(project.Id);
+            if (project.Description.Length > 0) facts.Add(("About", project.Description));
+            facts.Add(("Type", project.ProjectType));
+            facts.Add(("Progress", $"{progress.Percent:0.#}%"));
+            facts.Add(("Full path", e.FullPath));
+            more.Add(("Check now", () => _session.CheckNow(project.Id)));
+            return new DetailItem(project.Id, e.Kind, e.Name, branch.Inside == 1 ? "Project · 1 item" : $"Project · {branch.Inside} items",
+                e.FullPath, TargetType.Project, project.Id, facts, onDisk ? "" : "The project folder was not found.", onDisk,
+                "General notes (VM details, notes, guidelines)", more);
+        }
+
+        var modified = e.ModifiedUtc ?? (e.IsFolder && onDisk ? Directory.GetLastWriteTimeUtc(e.FullPath) : null);
+        if (modified is { } m) facts.Add(("Modified", Time.Show(m)));
+        if (e.CreatedUtc is { } c) facts.Add(("Created", Time.Show(c)));
+        var above = PathUtil.Parent(e.FullPath);
+        facts.Add(("Location", PathUtil.Same(above, project.RootPath) ? "Project folder" : Path.GetRelativePath(project.RootPath, above)));
+        if (!e.IsFolder && e.Id is { } file) facts.Add(("Last seen", Time.Show(t.Files.File(file).LastSeenAt)));
+        facts.Add(("Full path", e.FullPath));
+        var subtitle = e.SizeBytes is { } size ? $"{e.Kind.Label} · {Ui.Size(size)}" : e.Kind.Label;
+        TargetType? type = e.Id is null ? null : e.IsFolder ? TargetType.Folder : TargetType.File;
+        return new DetailItem(project.Id, e.Kind, e.Name, subtitle, e.FullPath, type, e.Id ?? 0, facts, problem, onDisk,
+            e.IsFolder ? "About this folder: what it is and related info" : "File notes", more);
+    }
+}
