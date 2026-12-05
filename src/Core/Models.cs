@@ -1,0 +1,77 @@
+namespace ProjectFileTracker.Core;
+
+public enum ItemStatus { Present, Missing }
+public enum FolderRole { Default, Custom, Template, Mail }
+public enum TargetType { Project, Folder, File, Email, Task, DatedEvent, Milestone }
+public enum TimeLabel { DetectedAt, RecordedAt, EnteredDate }
+public enum EmailDirection { Sent, Received }
+public enum WorkStatus { NotStarted, InProgress, Done }
+public enum PromptStatus { Pending, Confirmed, Rejected, Expired }
+
+public enum EventKind
+{
+    ProjectCreated, ProjectRemoved, ProjectFolderLocated,
+    FolderAdded, FolderRenamed, FolderMoved, FolderMissing, FolderFound,
+    FileAdded, FileRenamed, FileMoved, FileModified, FileMissing, FileFound,
+    MatchPrompted, MatchConfirmed, MatchRejected,
+    NoteAdded, NoteCorrected,
+    SectionAdded, EmailAdded, EmailUpdated,
+    TaskCreated, TaskEdited, TaskCompleted,
+    MilestoneAdded, MilestoneEdited, MilestoneReached,
+    DateEntered, DateCorrected,
+    ScanWarning
+}
+
+public sealed record Project(long Id, string Name, string RootPath, string Description, string ProjectType, DateTime CreatedRecordedAt);
+
+public sealed record Folder(long Id, long ProjectId, string CurrentPath, string RelativePath, string VolumeSerial, string FileId,
+    FolderRole Role, ItemStatus Status, DateTime WindowsCreatedUtc, DateTime LinkedAt)
+{
+    public string Name => Path.GetFileName(CurrentPath);
+}
+
+public sealed record TrackedFile(long Id, long ProjectId, long? FolderId, string CurrentPath, string FileName, string VolumeSerial, string FileId,
+    long SizeBytes, DateTime WindowsCreatedUtc, DateTime WindowsModifiedUtc, string? Sha256, ItemStatus Status, DateTime LinkedAt, DateTime LastSeenAt);
+
+public sealed record Note(long Id, long ProjectId, TargetType TargetType, long TargetId, string Body, DateTime RecordedAtUtc, long? CorrectsNoteId);
+
+public sealed record TimelineEntry(long Id, long ProjectId, TargetType TargetType, long TargetId, EventKind Kind, TimeLabel TimeLabel,
+    DateTime? EventTimeUtc, DateOnly? EnteredDate, DateTime RecordedAtUtc, string ItemName, string Summary, string Details)
+{
+    public string LabelText => TimeLabel switch
+    {
+        TimeLabel.DetectedAt => "Detected at",
+        TimeLabel.RecordedAt => "Recorded at",
+        _ => "Entered date"
+    };
+    public string TimeText => EnteredDate is { } d ? Time.Show(d) : Time.Show(EventTimeUtc!.Value);
+    public DateTime SortKey => EnteredDate is { } d ? d.ToDateTime(new TimeOnly(23, 59, 59)) : EventTimeUtc!.Value.ToLocalTime();
+}
+
+public sealed record Section(long Id, long ProjectId, string Name, long FolderId);
+
+public sealed record Email(long Id, long ProjectId, long TrackedFileId, string Title, EmailDirection? Direction, DateOnly? MessageDate,
+    long? SectionId, long? PickedSectionId, string SectionName, long? ReplyToId, string FilePath, ItemStatus FileStatus, DateTime LinkedAt)
+{
+    public DateOnly SortDate => MessageDate ?? DateOnly.FromDateTime(LinkedAt.ToLocalTime());
+}
+
+public sealed record EmailThreadNode(Email Email, List<EmailThreadNode> Replies);
+
+public sealed record ProjectTask(long Id, long ProjectId, string Title, string Description, DateOnly? DueDate, WorkStatus Status,
+    long? MilestoneId, DateTime RecordedAtUtc)
+{
+    public bool IsOverdueOn(DateOnly today) => Status != WorkStatus.Done && DueDate is { } d && d < today;
+}
+
+public sealed record Milestone(long Id, long ProjectId, string Name, int Percent, DateOnly? TargetDate, DateOnly? ReachedDate);
+
+public sealed record MilestoneProgress(Milestone Milestone, int DoneTasks, int TotalTasks, double Earned);
+
+public sealed record Progress(double Percent, int AssignedPercent, int TasksWithoutMilestone, List<MilestoneProgress> Milestones, string Basis);
+
+public sealed record DatedEvent(long Id, long ProjectId, string Kind, DateOnly EnteredDate, DateTime RecordedAtUtc, long? TrackedFileId,
+    long? CorrectsId, bool IsCorrected);
+
+public sealed record MatchPromptRow(long Id, long ProjectId, bool IsFolder, long MissingId, string CandidatePath, string CandidateVolumeSerial,
+    string CandidateFileId, string? CandidateSha256, string Reason, PromptStatus Status);

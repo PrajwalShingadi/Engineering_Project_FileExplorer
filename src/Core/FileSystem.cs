@@ -1,0 +1,173 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
+
+namespace ProjectFileTracker.Core;
+
+public static class PathUtil
+{
+    public static StringComparer Comparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static StringComparison Comparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    public static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    public static bool Same(string a, string b) => string.Equals(a, b, Comparison);
+
+    public static bool IsUnder(string path, string folder) =>
+        path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, Comparison);
+
+    public static string Parent(string path) => Path.GetDirectoryName(path) ?? "";
+
+    /// <summary>Names the app never tracks (Office lock files, temporary files, Windows helper files).</summary>
+    public static bool IsIgnored(string name) =>
+        name.StartsWith("~$", StringComparison.Ordinal)
+        || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Returns a warning when file identity may be unreliable at this location.</summary>
+    public static string? LocationWarning(string root)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        if (root.StartsWith(@"\\", StringComparison.Ordinal)) return "This folder is on a network location. Renames and moves may not be recognised reliably.";
+        try
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(root)!);
+            if (drive.DriveType == DriveType.Network) return "This folder is on a network drive. Renames and moves may not be recognised reliably.";
+            if (!drive.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase) && !drive.DriveFormat.Equals("ReFS", StringComparison.OrdinalIgnoreCase))
+                return $"This drive uses {drive.DriveFormat}. Renames and moves may not be recognised reliably.";
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { }
+        return null;
+    }
+}
+
+public readonly record struct FileIdentity(string VolumeSerial, string FileId)
+{
+    public bool IsUsable => FileId.Length > 0 && FileId.Trim('0').Length > 0;
+}
+
+public sealed record DiskItem(string Path, bool IsFolder, FileIdentity Identity, long Size, DateTime CreatedUtc, DateTime ModifiedUtc, bool CloudOnly);
+
+public sealed record DiskSnapshot(List<DiskItem> Items, List<(string Path, string Problem)> Unreadable);
+
+/// <summary>Read-only access to the disk. Nothing here writes to user files or changes their timestamps.</summary>
+public static class DiskReader
+{
+    private const FileAttributes RecallOnOpen = (FileAttributes)0x40000;
+    private const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000;
+
+    public static DiskSnapshot Scan(string root)
+    {
+        var items = new List<DiskItem>();
+        var unreadable = new List<(string, string)>();
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            var folder = pending.Pop();
+            List<FileSystemInfo> entries;
+            try
+            {
+                var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
+                entries = new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options).ToList();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                unreadable.Add((folder, e.Message));
+                continue;
+            }
+            foreach (var entry in entries)
+            {
+                if (PathUtil.IsIgnored(entry.Name)) continue;
+                try
+                {
+                    // Shortcut-style folders (links, junctions) are not followed, to avoid loops.
+                    if (entry.LinkTarget is not null) continue;
+                    var item = Read(entry.FullName);
+                    if (item is null) continue;
+                    items.Add(item);
+                    if (item.IsFolder) pending.Push(item.Path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
+                {
+                    unreadable.Add((entry.FullName, e.Message));
+                }
+            }
+        }
+        return new DiskSnapshot(items, unreadable);
+    }
+
+    public static DiskItem? Read(string path)
+    {
+        FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+        if (!info.Exists) return null;
+        var isFolder = info is DirectoryInfo;
+        var cloudOnly = (info.Attributes & (FileAttributes.Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
+        return new DiskItem(info.FullName, isFolder, Identity(info.FullName), isFolder ? 0 : ((FileInfo)info).Length,
+            info.CreationTimeUtc, info.LastWriteTimeUtc, cloudOnly);
+    }
+
+    /// <summary>SHA-256 of the file, or null if the file is locked or still being written.</summary>
+    public static string? TryHash(DiskItem item)
+    {
+        if (item.IsFolder || item.CloudOnly) return null; // never trigger a cloud download
+        try
+        {
+            using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var hash = Convert.ToHexString(SHA256.HashData(stream));
+            var after = new FileInfo(item.Path);
+            return after.Exists && after.Length == item.Size && after.LastWriteTimeUtc == item.ModifiedUtc ? hash : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public static FileIdentity Identity(string path) => OperatingSystem.IsWindows() ? WindowsIdentity(path) : LinuxIdentity(path);
+
+    // ---- Windows (NTFS file ID) ----
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileIdInfo { public ulong VolumeSerialNumber; public ulong IdLow; public ulong IdHigh; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ByHandleInfo
+    {
+        public uint Attributes; public uint C1, C2, A1, A2, W1, W2;
+        public uint VolumeSerialNumber, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, out FileIdInfo info, uint size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleInfo info);
+
+    private static FileIdentity WindowsIdentity(string path)
+    {
+        const uint readAttributes = 0x80, shareAll = 7, openExisting = 3, backupSemantics = 0x02000000;
+        var full = path.Length < 248 || path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
+            : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+        using var handle = CreateFileW(full, readAttributes, shareAll, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (GetFileInformationByHandleEx(handle, 18 /* FileIdInfo */, out var id, (uint)Marshal.SizeOf<FileIdInfo>()))
+            return new FileIdentity(id.VolumeSerialNumber.ToString("X16"), id.IdHigh.ToString("X16") + id.IdLow.ToString("X16"));
+        if (!GetFileInformationByHandle(handle, out var old)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        var index = ((ulong)old.IndexHigh << 32) | old.IndexLow;
+        return new FileIdentity(old.VolumeSerialNumber.ToString("X16"), index.ToString("X32"));
+    }
+
+    // ---- Linux (used only to run the tests on a build machine) ----
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int statx(int dirfd, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mask, byte[] buffer);
+
+    private static FileIdentity LinuxIdentity(string path)
+    {
+        var b = new byte[256];
+        if (statx(-100, path, 0x100, 0x7ff, b) != 0) throw new IOException($"Cannot read {path}");
+        return new FileIdentity($"{BitConverter.ToUInt32(b, 136)}:{BitConverter.ToUInt32(b, 140)}", BitConverter.ToUInt64(b, 32).ToString("X32"));
+    }
+}

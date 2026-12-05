@@ -1,0 +1,213 @@
+namespace ProjectFileTracker.Core.Services;
+
+/// <param name="RootMissing">The project folder itself was not found; nothing was changed.</param>
+/// <param name="Retry">Something was locked or still being written; scan again shortly.</param>
+public sealed record ScanResult(bool RootMissing, bool Changed, bool Retry);
+
+public sealed class ScanService(SqliteConnection db, TimelineService timeline, ProjectService projects, FileService files, EmailService emails)
+{
+    /// <summary>Only one scan (or match answer) runs at a time.</summary>
+    internal object ScanGate => db.FileGate;
+
+    public ScanResult Scan(long projectId)
+    {
+        lock (ScanGate)
+        {
+            var project = projects.Get(projectId);
+            var root = project.RootPath;
+            if (!Directory.Exists(root)) return new ScanResult(true, false, false);
+            var snapshot = DiskReader.Scan(root);
+            // If the root itself cannot be listed, change nothing.
+            if (snapshot.Unreadable.Any(u => PathUtil.Same(u.Path, root)))
+            {
+                Warn(projectId, project.Name, "The project folder could not be read");
+                return new ScanResult(false, false, true);
+            }
+
+            bool Hidden(string path) => snapshot.Unreadable.Any(u => PathUtil.Same(path, u.Path) || PathUtil.IsUnder(path, u.Path));
+            var stored = files.Folders(projectId)
+                .Select(f => new StoredItem(f.Id, true, f.CurrentPath, new FileIdentity(f.VolumeSerial, f.FileId), 0, default, null, f.Status == ItemStatus.Present))
+                .Concat(files.Files(projectId)
+                .Select(f => new StoredItem(f.Id, false, f.CurrentPath, new FileIdentity(f.VolumeSerial, f.FileId), f.SizeBytes, f.WindowsModifiedUtc, f.Sha256, f.Status == ItemStatus.Present)))
+                .Where(s => !Hidden(s.Path))
+                // Present records first, so they get the first claim on a match.
+                .OrderByDescending(s => s.Present).ThenBy(s => s.Id)
+                .ToList();
+            var prompts = Prompts(projectId);
+
+            var hashes = new Dictionary<DiskItem, string?>(ReferenceEqualityComparer.Instance);
+            string? Hash(DiskItem d) => hashes.TryGetValue(d, out var h) ? h : hashes[d] = DiskReader.TryHash(d);
+
+            var plan = Matcher.Plan(stored, snapshot.Items, prompts, Hash);
+
+            // Read file contents before opening the database transaction.
+            foreach (var (s, d) in plan.Links) if (!s.IsFolder && NeedsHash(s, d)) Hash(d);
+            foreach (var d in plan.New) if (!d.IsFolder) Hash(d);
+            foreach (var (_, c) in plan.Prompts) foreach (var x in c) if (!x.Item.IsFolder) Hash(x.Item);
+
+            var changed = false;
+            var retry = false;
+            db.Transaction(() =>
+            {
+                foreach (var (path, problem) in snapshot.Unreadable)
+                {
+                    changed |= Warn(projectId, Path.GetFileName(path), $"Could not read: {path}. It will be tried again.", problem);
+                    retry = true;
+                }
+
+                foreach (var (s, d) in plan.Links)
+                {
+                    var name = Path.GetFileName(d.Path);
+                    var type = s.IsFolder ? TargetType.Folder : TargetType.File;
+                    var details = $"Old path: {s.Path}\nNew path: {d.Path}";
+                    if (!s.Present)
+                    {
+                        ExpirePrompts(s.IsFolder, s.Id, Array.Empty<Candidate>());
+                        timeline.Detected(projectId, type, s.Id, s.IsFolder ? EventKind.FolderFound : EventKind.FileFound, name, "Found again", details);
+                        changed = true;
+                    }
+                    if (!string.Equals(s.Path, d.Path, StringComparison.Ordinal))
+                    {
+                        if (!PathUtil.Same(PathUtil.Parent(s.Path), PathUtil.Parent(d.Path)))
+                            timeline.Detected(projectId, type, s.Id, s.IsFolder ? EventKind.FolderMoved : EventKind.FileMoved, name, "Moved", details);
+                        if (!string.Equals(Path.GetFileName(s.Path), name, StringComparison.Ordinal))
+                            timeline.Detected(projectId, type, s.Id, s.IsFolder ? EventKind.FolderRenamed : EventKind.FileRenamed, name,
+                                $"Renamed from {Path.GetFileName(s.Path)}", details);
+                        changed = true;
+                    }
+                    var moved = !string.Equals(s.Path, d.Path, StringComparison.Ordinal);
+                    var newId = d.Identity != s.Identity;
+                    if (s.IsFolder)
+                    {
+                        if (moved || newId || !s.Present) { files.UpdateFolder(s.Id, root, d); changed = true; }
+                        continue;
+                    }
+                    if (!NeedsHash(s, d))
+                    {
+                        if (moved || !s.Present) files.UpdateFile(s.Id, d, s.Sha256);
+                        continue;
+                    }
+                    var sha = Hash(d);
+                    if (sha is null && !d.CloudOnly)
+                    {
+                        // Locked or still being written: keep the old details and try again.
+                        files.UpdateFilePath(s.Id, d.Path);
+                        changed |= Warn(projectId, name, $"Could not read yet: {d.Path}. It will be tried again.");
+                        retry = true;
+                        continue;
+                    }
+                    var statChanged = d.Size != s.Size || d.ModifiedUtc != s.ModifiedUtc;
+                    var contentChanged = newId
+                        ? (sha is null || s.Sha256 is null ? statChanged : sha != s.Sha256)
+                        : statChanged;
+                    files.UpdateFile(s.Id, d, sha);
+                    if (contentChanged)
+                    {
+                        timeline.Detected(projectId, type, s.Id, EventKind.FileModified, name, "Modified",
+                            $"Windows last modified: {Time.Show(d.ModifiedUtc)}\nSize: {d.Size} bytes");
+                        changed = true;
+                    }
+                }
+
+                foreach (var s in plan.Missing)
+                {
+                    ExpirePrompts(s.IsFolder, s.Id, Array.Empty<Candidate>());
+                    if (s.Present) { MarkMissing(projectId, s); changed = true; }
+                }
+
+                foreach (var (s, candidates) in plan.Prompts)
+                {
+                    if (s.Present) { MarkMissing(projectId, s); changed = true; }
+                    ExpirePrompts(s.IsFolder, s.Id, candidates);
+                    var added = 0;
+                    foreach (var c in candidates)
+                    {
+                        var existing = Prompts(projectId).FirstOrDefault(p => p.Status == PromptStatus.Pending && p.IsFolder == s.IsFolder
+                            && p.MissingId == s.Id && PathUtil.Same(p.CandidatePath, c.Item.Path)
+                            && p.CandidateFileId == c.Item.Identity.FileId);
+                        if (existing is not null) continue;
+                        db.Execute("""
+                            INSERT INTO MatchPrompt(ProjectId,IsFolder,MissingId,CandidatePath,CandidateVolumeSerial,CandidateFileId,CandidateSha256,Reason,Status,CreatedAt)
+                            VALUES(?,?,?,?,?,?,?,?,?,?)
+                            """, projectId, s.IsFolder, s.Id, c.Item.Path, c.Item.Identity.VolumeSerial, c.Item.Identity.FileId,
+                            c.Item.IsFolder ? null : Hash(c.Item), c.Reason, PromptStatus.Pending, DateTime.UtcNow);
+                        added++;
+                    }
+                    if (added > 0 && !prompts.Any(p => p.Status == PromptStatus.Pending && p.IsFolder == s.IsFolder && p.MissingId == s.Id))
+                    {
+                        timeline.Detected(projectId, s.IsFolder ? TargetType.Folder : TargetType.File, s.Id, EventKind.MatchPrompted,
+                            Path.GetFileName(s.Path), "Waiting for you to confirm a match",
+                            string.Join("\n", candidates.Select(c => $"{c.Item.Path} ({c.Reason})")));
+                        changed = true;
+                    }
+                }
+
+                foreach (var d in plan.New.OrderByDescending(d => d.IsFolder).ThenBy(d => d.Path.Length))
+                {
+                    var name = Path.GetFileName(d.Path);
+                    if (d.IsFolder)
+                    {
+                        var id = files.InsertFolder(projectId, root, d, FolderRole.Custom);
+                        timeline.Detected(projectId, TargetType.Folder, id, EventKind.FolderAdded, name, "Folder added", d.Path);
+                    }
+                    else
+                    {
+                        var sha = Hash(d);
+                        if (sha is null && !d.CloudOnly)
+                        {
+                            changed |= Warn(projectId, name, $"Could not read yet: {d.Path}. It will be tried again.");
+                            retry = true;
+                            continue;
+                        }
+                        var id = files.InsertFile(projectId, d, sha);
+                        timeline.Detected(projectId, TargetType.File, id, EventKind.FileAdded, name, "Added",
+                            $"{d.Path}\nWindows created: {Time.Show(d.CreatedUtc)}\nWindows last modified: {Time.Show(d.ModifiedUtc)}");
+                    }
+                    changed = true;
+                }
+
+                files.RefreshParents(projectId);
+                files.TouchSeen(projectId, snapshot.Items);
+                changed |= emails.Discover(projectId);
+            });
+            return new ScanResult(false, changed, retry);
+        }
+    }
+
+    private static bool NeedsHash(StoredItem s, DiskItem d) =>
+        d.Identity != s.Identity || d.Size != s.Size || d.ModifiedUtc != s.ModifiedUtc || (s.Sha256 is null && !d.CloudOnly);
+
+    private void MarkMissing(long projectId, StoredItem s)
+    {
+        files.MarkMissing(s.IsFolder, s.Id);
+        timeline.Detected(projectId, s.IsFolder ? TargetType.Folder : TargetType.File, s.Id,
+            s.IsFolder ? EventKind.FolderMissing : EventKind.FileMissing, Path.GetFileName(s.Path), "Missing", "Last known path: " + s.Path);
+    }
+
+    private void ExpirePrompts(bool isFolder, long missingId, IReadOnlyCollection<Candidate> keep)
+    {
+        var rows = db.Query("SELECT * FROM MatchPrompt WHERE IsFolder=? AND MissingId=? AND Status=?", MapPrompt, isFolder, missingId, PromptStatus.Pending);
+        foreach (var p in rows)
+            if (!keep.Any(c => PathUtil.Same(c.Item.Path, p.CandidatePath) && c.Item.Identity.FileId == p.CandidateFileId))
+                db.Execute("UPDATE MatchPrompt SET Status=?,ResolvedAt=? WHERE Id=?", PromptStatus.Expired, DateTime.UtcNow, p.Id);
+    }
+
+    /// <summary>Logs a warning once a day for the same problem, so retries do not flood the timeline.</summary>
+    private bool Warn(long projectId, string item, string summary, string details = "")
+    {
+        var since = Time.ToDb(DateTime.UtcNow.AddDays(-1));
+        var seen = db.Query("SELECT Id FROM Event WHERE ProjectId=? AND Kind=? AND Summary=? AND RecordedAtUtc>?",
+            r => r.Long("Id"), projectId, EventKind.ScanWarning, summary, since).Count > 0;
+        if (seen) return false;
+        timeline.Detected(projectId, TargetType.Project, projectId, EventKind.ScanWarning, item, summary, details);
+        return true;
+    }
+
+    private static MatchPromptRow MapPrompt(SqliteConnection.DbRow r) => new(
+        r.Long("Id"), r.Long("ProjectId"), r.Long("IsFolder") != 0, r.Long("MissingId"), r.Text("CandidatePath"),
+        r.Text("CandidateVolumeSerial"), r.Text("CandidateFileId"), r.TextOrNull("CandidateSha256"), r.Text("Reason"),
+        r.Enum<PromptStatus>("Status"));
+
+    internal List<MatchPromptRow> Prompts(long projectId) =>
+        db.Query("SELECT * FROM MatchPrompt WHERE ProjectId=? ORDER BY Id", MapPrompt, projectId);
+}

@@ -1,0 +1,211 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace ProjectFileTracker.Core;
+
+/// <summary>
+/// Very small SQLite wrapper. Uses the SQLite that ships with Windows 10/11
+/// (winsqlite3.dll), so the app needs no extra packages.
+/// </summary>
+public sealed class SqliteConnection : IDisposable
+{
+    private const string Lib = "pft_sqlite";
+    private const int Ok = 0, Row = 100, Done = 101;
+    private const int OpenReadWrite = 2, OpenCreate = 4, OpenFullMutex = 0x10000;
+    private static readonly IntPtr Transient = new(-1);
+
+    static SqliteConnection()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(SqliteConnection).Assembly, Resolve);
+    }
+
+    private static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? path)
+    {
+        if (name != Lib) return IntPtr.Zero;
+        var file = OperatingSystem.IsWindows() ? "winsqlite3.dll" : "libsqlite3.so.0";
+        return NativeLibrary.Load(file, assembly, path);
+    }
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_open_v2(byte[] file, out IntPtr db, int flags, IntPtr vfs);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_close_v2(IntPtr db);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_busy_timeout(IntPtr db, int ms);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_exec(IntPtr db, byte[] sql, IntPtr cb, IntPtr arg, IntPtr err);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int bytes, out IntPtr stmt, IntPtr tail);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_step(IntPtr stmt);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_finalize(IntPtr stmt);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_bind_int64(IntPtr stmt, int i, long v);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_bind_text(IntPtr stmt, int i, byte[] v, int bytes, IntPtr destructor);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_bind_null(IntPtr stmt, int i);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_column_count(IntPtr stmt);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr sqlite3_column_name(IntPtr stmt, int i);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_column_type(IntPtr stmt, int i);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern long sqlite3_column_int64(IntPtr stmt, int i);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr sqlite3_column_text(IntPtr stmt, int i);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_column_bytes(IntPtr stmt, int i);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr sqlite3_errmsg(IntPtr db);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_changes(IntPtr db);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern long sqlite3_last_insert_rowid(IntPtr db);
+
+    private IntPtr _db;
+    private int _depth;
+
+    /// <summary>All access goes through this lock, so background scans and the screen can share one connection.</summary>
+    public object Gate { get; } = new();
+
+    /// <summary>Held while a project is scanned or its folder records are changed, so the two never overlap. Take this before Gate.</summary>
+    public object FileGate { get; } = new();
+
+    public SqliteConnection(string file)
+    {
+        var rc = sqlite3_open_v2(Utf8z(file), out _db, OpenReadWrite | OpenCreate | OpenFullMutex, IntPtr.Zero);
+        if (rc != Ok) throw new InvalidOperationException($"Could not open the database: {file}");
+        sqlite3_busy_timeout(_db, 5000);
+        Script("PRAGMA foreign_keys = ON;");
+    }
+
+    public void Script(string sql)
+    {
+        lock (Gate) Check(sqlite3_exec(_db, Utf8z(sql), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero));
+    }
+
+    public int Execute(string sql, params object?[] args)
+    {
+        lock (Gate)
+        {
+            var stmt = Prepare(sql, args);
+            try
+            {
+                var rc = sqlite3_step(stmt);
+                if (rc != Done && rc != Row) Check(rc);
+                return sqlite3_changes(_db);
+            }
+            finally { sqlite3_finalize(stmt); }
+        }
+    }
+
+    public long Insert(string sql, params object?[] args)
+    {
+        lock (Gate)
+        {
+            Execute(sql, args);
+            return sqlite3_last_insert_rowid(_db);
+        }
+    }
+
+    public List<T> Query<T>(string sql, Func<DbRow, T> map, params object?[] args)
+    {
+        lock (Gate)
+        {
+            var stmt = Prepare(sql, args);
+            try
+            {
+                var names = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                var count = sqlite3_column_count(stmt);
+                for (var i = 0; i < count; i++) names[Marshal.PtrToStringUTF8(sqlite3_column_name(stmt, i))!] = i;
+                var result = new List<T>();
+                var row = new DbRow(stmt, names);
+                while (true)
+                {
+                    var rc = sqlite3_step(stmt);
+                    if (rc == Done) return result;
+                    if (rc != Row) Check(rc);
+                    result.Add(map(row));
+                }
+            }
+            finally { sqlite3_finalize(stmt); }
+        }
+    }
+
+    public void Transaction(Action action)
+    {
+        lock (Gate)
+        {
+            if (_depth > 0) { action(); return; }
+            Script("BEGIN IMMEDIATE;");
+            _depth++;
+            try
+            {
+                action();
+                Script("COMMIT;");
+            }
+            catch
+            {
+                Script("ROLLBACK;");
+                throw;
+            }
+            finally { _depth--; }
+        }
+    }
+
+    private IntPtr Prepare(string sql, object?[] args)
+    {
+        var bytes = Utf8z(sql);
+        Check(sqlite3_prepare_v2(_db, bytes, bytes.Length, out var stmt, IntPtr.Zero));
+        for (var i = 0; i < args.Length; i++)
+        {
+            var n = i + 1;
+            var rc = args[i] switch
+            {
+                null => sqlite3_bind_null(stmt, n),
+                long l => sqlite3_bind_int64(stmt, n, l),
+                int x => sqlite3_bind_int64(stmt, n, x),
+                bool b => sqlite3_bind_int64(stmt, n, b ? 1 : 0),
+                Enum e => BindText(stmt, n, e.ToString()),
+                DateTime d => BindText(stmt, n, Time.ToDb(d)),
+                DateOnly d => BindText(stmt, n, Time.ToDb(d)),
+                string s => BindText(stmt, n, s),
+                _ => throw new ArgumentException($"Unsupported value type {args[i]!.GetType().Name}")
+            };
+            Check(rc);
+        }
+        return stmt;
+    }
+
+    private static int BindText(IntPtr stmt, int i, string s)
+    {
+        var bytes = Encoding.UTF8.GetBytes(s);
+        // A one-byte buffer keeps the pointer valid for empty strings.
+        return sqlite3_bind_text(stmt, i, bytes.Length == 0 ? new byte[1] : bytes, bytes.Length, Transient);
+    }
+
+    private static byte[] Utf8z(string s) => Encoding.UTF8.GetBytes(s + "\0");
+
+    private void Check(int rc)
+    {
+        if (rc != Ok) throw new InvalidOperationException("Database error: " + Marshal.PtrToStringUTF8(sqlite3_errmsg(_db)));
+    }
+
+    public void Dispose()
+    {
+        lock (Gate)
+        {
+            if (_db != IntPtr.Zero) sqlite3_close_v2(_db);
+            _db = IntPtr.Zero;
+        }
+    }
+
+    public sealed class DbRow
+    {
+        private readonly IntPtr _stmt;
+        private readonly Dictionary<string, int> _names;
+        internal DbRow(IntPtr stmt, Dictionary<string, int> names) { _stmt = stmt; _names = names; }
+
+        public bool IsNull(string c) => sqlite3_column_type(_stmt, _names[c]) == 5;
+        public long Long(string c) => sqlite3_column_int64(_stmt, _names[c]);
+        public long? LongOrNull(string c) => IsNull(c) ? null : Long(c);
+        public string? TextOrNull(string c)
+        {
+            if (IsNull(c)) return null;
+            var i = _names[c];
+            var p = sqlite3_column_text(_stmt, i);
+            return Marshal.PtrToStringUTF8(p, sqlite3_column_bytes(_stmt, i));
+        }
+        public string Text(string c) => TextOrNull(c) ?? "";
+        public T Enum<T>(string c) where T : struct => System.Enum.Parse<T>(Text(c));
+        public T? EnumOrNull<T>(string c) where T : struct => IsNull(c) ? null : Enum<T>(c);
+        public DateTime Utc(string c) => Time.FromDb(Text(c));
+        public DateTime? UtcOrNull(string c) => IsNull(c) ? null : Utc(c);
+        public DateOnly? DateOrNull(string c) => IsNull(c) ? null : Time.DateFromDb(Text(c));
+    }
+}

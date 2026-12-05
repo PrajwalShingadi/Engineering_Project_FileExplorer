@@ -1,0 +1,122 @@
+using Microsoft.Win32;
+
+namespace ProjectFileTracker.Desktop;
+
+/// <summary>A simple input window. If saving fails, the message is shown and the window stays open.</summary>
+public sealed class FormDialog : Window
+{
+    private readonly StackPanel _fields = new() { Margin = new Thickness(14) };
+
+    public FormDialog(string title, double width = 480)
+    {
+        Title = title;
+        Width = width;
+        SizeToContent = SizeToContent.Height;
+        MaxHeight = 700;
+        ResizeMode = ResizeMode.CanResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
+        if (Application.Current.MainWindow is { IsLoaded: true } main) Owner = main;
+    }
+
+    private T Field<T>(string label, T control) where T : FrameworkElement
+    {
+        _fields.Children.Add(Ui.Text(label, true));
+        control.Margin = new Thickness(0, 0, 0, 10);
+        _fields.Children.Add(control);
+        return control;
+    }
+
+    public TextBlock AddHint(string text)
+    {
+        var hint = Ui.Text(text);
+        _fields.Children.Add(hint);
+        return hint;
+    }
+
+    public void AddButton(string text, Action click)
+    {
+        var button = Ui.Button(text, click);
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        _fields.Children.Add(button);
+    }
+
+    public TextBox AddText(string label, string value = "", bool multiline = false)
+    {
+        var box = new TextBox { Text = value };
+        if (multiline)
+        {
+            box.AcceptsReturn = true;
+            box.TextWrapping = TextWrapping.Wrap;
+            box.Height = 80;
+            box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        }
+        return Field(label, box);
+    }
+
+    public TextBox AddFolderPath(string label, string value = "")
+    {
+        var box = new TextBox { Text = value };
+        var browse = Ui.Button("Browse…", () =>
+        {
+            var pick = new OpenFolderDialog();
+            if (pick.ShowDialog() == true) box.Text = pick.FolderName;
+        });
+        browse.Margin = new Thickness(6, 0, 0, 0);
+        var row = new DockPanel();
+        Ui.Dock(row, browse, System.Windows.Controls.Dock.Right);
+        row.Children.Add(box);
+        Field(label, row);
+        return box;
+    }
+
+    public ComboBox AddChoice<T>(string label, IEnumerable<Choice<T>> choices, T selected)
+    {
+        var box = new ComboBox();
+        foreach (var c in choices) box.Items.Add(c);
+        box.SelectedItem = box.Items.Cast<Choice<T>>().FirstOrDefault(c => EqualityComparer<T>.Default.Equals(c.Value, selected));
+        return Field(label, box);
+    }
+
+    public ComboBox AddEditableChoice(string label, IEnumerable<string> suggestions, string value)
+    {
+        var box = new ComboBox { IsEditable = true };
+        foreach (var s in suggestions) box.Items.Add(s);
+        box.Text = value;
+        return Field(label, box);
+    }
+
+    public DatePicker AddDate(string label, DateOnly? value) =>
+        Field(label, new DatePicker { SelectedDate = value?.ToDateTime(TimeOnly.MinValue) });
+
+    public ListBox AddMultiChoice<T>(string label, IEnumerable<Choice<T>> choices, IReadOnlyCollection<T> selected)
+    {
+        var list = new ListBox { SelectionMode = SelectionMode.Multiple, Height = 130 };
+        foreach (var c in choices)
+        {
+            list.Items.Add(c);
+            if (selected.Contains(c.Value)) list.SelectedItems.Add(c);
+        }
+        return Field(label, list);
+    }
+
+    public static T Value<T>(ComboBox box) =>
+        box.SelectedItem is Choice<T> c ? c.Value : throw new ArgumentException("Choose a value from each list.");
+
+    public bool Run(Action save, string okText = "Save")
+    {
+        var ok = new Button { Content = okText, IsDefault = true, Padding = new Thickness(18, 4, 18, 4), Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(14, 4, 14, 4) };
+        ok.Click += (_, _) =>
+        {
+            try { save(); DialogResult = true; }
+            catch (Exception e) { Ui.Error(e); }
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        _fields.Children.Add(buttons);
+        Content = new ScrollViewer { Content = _fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        return ShowDialog() == true;
+    }
+}
