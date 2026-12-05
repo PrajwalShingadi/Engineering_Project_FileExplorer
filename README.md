@@ -20,11 +20,28 @@ If the build fails, send `build-log.txt`.
    **Template folders…** (bottom left) sets which folders you normally need. **Choose folders…** in the
    New project window changes it for one project. The mail folder is always created.
    Without a template you get Inputs, Outputs, Q&A, Emails and Notes.
-2. **Files**: work in File Explorer as usual. Select a folder and add a note saying what it is.
+2. **Files**: the main screen works like File Explorer (see below). Select a folder and write a note saying what it is.
 3. **Emails**: add sections, save mails from Outlook into the section folder inside the mail folder, then use **Set mail details**
    (Received or Sent, date, "Reply to").
 4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
 5. **Review matches** appears at the top when the app is not sure two files are the same.
+
+## The explorer (V2)
+- Projects and folders are on the left. Double-click a folder to go in, double-click a file to open it.
+- The panel on the right shows the selected item's facts, **Notes** and **History**.
+- Right-click for Open, Show in Windows Explorer, Copy path, Add note, View history and New folder.
+- Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
+- Renaming, moving and deleting are still done in Windows File Explorer.
+
+| Key | Does |
+|---|---|
+| Alt+Left, Alt+Right, Backspace | Back, forward |
+| Alt+Up | Up one folder |
+| Ctrl+F | Search |
+| Ctrl+L | Type or paste a path |
+| F5 | Check files now |
+| Ctrl+Shift+C | Copy the path |
+| Ctrl+Enter | Add the note you are writing |
 
 ## Where your data is
 `%LOCALAPPDATA%\ProjectFileTracker\tracker.db`, with backups in the `backups` folder beside it.
@@ -33,10 +50,12 @@ It is not encrypted, so do not put passwords in notes.
 ## Good to know
 - Programs that rename the old file to a backup on every save (for example `.bak` files) can raise a match question.
 - Renames are recognised on NTFS drives. Network and USB (FAT/exFAT) drives may be unreliable.
-- Share is not part of V1.
+- Share is not built yet.
 
 ## Code
 - `src/Core`: logic and database. All matching rules are in `Matcher.cs`.
 - `src/App`: WPF screens.
-- `tests/Tests`: tests, run with `dotnet run --project tests/Tests`.
+- `src/App/Theme.xaml`: colours and the look of every control.
+- `tests/Tests`: logic tests, run with `dotnet run --project tests/Tests`.
+- `tests/Screens`: opens each screen on Windows with made-up data and saves pictures. GitHub runs both on every push to `v2`.
 - No NuGet packages are used. SQLite comes from Windows (`winsqlite3.dll`).

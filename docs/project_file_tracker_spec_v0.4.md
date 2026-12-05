@@ -390,3 +390,15 @@ Build choices [PROPOSED]:
 - Folders new to the template are on by default.
 - The mail folder and the folders above it are always created.
 - The choice applies when a project is created. It never removes folders from existing projects.
+
+## 24. V2: the project file explorer (0.5)
+
+Requested by the user: the final goal is a file explorer for projects. Start V2, with a simple and beautiful interface. [CONFIRMED]
+
+Build choices [PROPOSED]:
+- The main screen is a file explorer: projects and folders on the left, back, forward, up and an address bar, a file list, and a panel with facts, notes and history for the selected item.
+- Overview, Emails, Tasks, Progress and Timeline stay as tabs beside Files.
+- Search covers names of projects, folders and files, notes, mails, tasks, milestones and dates. It does not read inside files.
+- Right-click offers open, show in Windows Explorer, copy path or name, notes, history, new folder and match review.
+- V2 only browses. Section 16 is unchanged: the app does not rename, move or delete user files. Doing so in the app is a later stage (V3) and needs the user's decision.
+- The database is unchanged from V1.

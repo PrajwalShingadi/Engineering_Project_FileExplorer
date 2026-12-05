@@ -1,11 +1,12 @@
 namespace ProjectFileTracker.Desktop;
 
-public sealed class ProgressView : DockPanel, IProjectView
+public sealed class ProgressView : DockPanel, IProjectView, ISelects
 {
     private sealed record Row(long Id, string Name, string Share, string Tasks, string Earned, string Target, string Reached);
 
     private readonly Session _session;
-    private readonly ProgressBar _bar = new() { Height = 18, Maximum = 100, Margin = new Thickness(0, 0, 0, 4) };
+    private readonly ProgressBar _bar = new() { Maximum = 100, Margin = new Thickness(0, 4, 0, 10) };
+    private readonly TextBlock _percent = Ui.Text("", true, 30);
     private readonly TextBlock _summary = Ui.Text();
     private readonly DataGrid _grid = Ui.Table(("Milestone", "Name", 0), ("Share", "Share", 60), ("Tasks done", "Tasks", 90),
         ("Earned", "Earned", 70), ("Target date", "Target", 100), ("Reached", "Reached", 100));
@@ -16,13 +17,19 @@ public sealed class ProgressView : DockPanel, IProjectView
     public ProgressView(Session session)
     {
         _session = session;
-        Margin = new Thickness(8);
+        Margin = new Thickness(14);
         _notes = new NotesPanel(session);
-        Ui.Dock(this, _bar, System.Windows.Controls.Dock.Top);
-        Ui.Dock(this, _summary, System.Windows.Controls.Dock.Top);
-        Ui.Dock(this, Ui.Bar(Ui.Button("Add milestone…", () => Edit(null)), Ui.Button("Edit or mark reached…", () => Edit(Selected()))),
-            System.Windows.Controls.Dock.Top);
-        Children.Add(Ui.Split(_grid, _notes, 2, 1));
+        var head = new StackPanel();
+        _percent.Margin = new Thickness(0);
+        head.Children.Add(_percent);
+        head.Children.Add(_bar);
+        head.Children.Add(_summary);
+        head.Children.Add(Ui.Bar(Ui.Button("+  Add milestone", () => Edit(null), "Primary"),
+            Ui.Button("Edit or mark reached…", () => Edit(Selected()))));
+        var top = Ui.Card(head);
+        top.Margin = new Thickness(0, 0, 0, 12);
+        Ui.Dock(this, top, System.Windows.Controls.Dock.Top);
+        Children.Add(Ui.Split(Ui.Card(_grid, 8), Ui.Card(_notes), 2, 1));
         _grid.SelectionChanged += (_, _) => { if (!_loading) Ui.Try(ShowNotes); };
     }
 
@@ -38,7 +45,8 @@ public sealed class ProgressView : DockPanel, IProjectView
         _project = project;
         var p = _session.Tracker.Milestones.Progress(project.Id);
         _bar.Value = p.Percent;
-        _summary.Text = $"Progress: {p.Percent:0.#}%  ({p.Basis})";
+        _percent.Text = $"{p.Percent:0.#}%";
+        _summary.Text = p.Basis;
         if (p.Milestones.Count > 0)
         {
             if (p.AssignedPercent < 100) _summary.Text += $"\n{100 - p.AssignedPercent}% of the project is not yet given to a milestone.";
@@ -50,6 +58,13 @@ public sealed class ProgressView : DockPanel, IProjectView
         _grid.SelectedItem = rows.FirstOrDefault(r => r.Id == selected);
         _loading = false;
         ShowNotes();
+    }
+
+    public void Select(long id)
+    {
+        var row = _grid.Items.Cast<Row>().FirstOrDefault(r => r.Id == id);
+        _grid.SelectedItem = row;
+        if (row is not null) _grid.ScrollIntoView(row);
     }
 
     private void ShowNotes()

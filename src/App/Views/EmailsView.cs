@@ -1,14 +1,14 @@
 namespace ProjectFileTracker.Desktop;
 
-public sealed class EmailsView : DockPanel, IProjectView
+public sealed class EmailsView : DockPanel, IProjectView, ISelects
 {
     private const long All = -1, None = 0;
 
     private readonly Session _session;
-    private readonly ComboBox _filter = new() { Width = 200, Margin = new Thickness(0, 0, 6, 6) };
+    private readonly ComboBox _filter = new() { Width = 200, Margin = new Thickness(0, 0, 8, 8) };
     private readonly TreeView _tree = new();
     private readonly TextBox _detail = Ui.ReadOnly();
-    private readonly TextBlock _where = Ui.Text();
+    private readonly TextBlock _where = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 0, 0, 10) };
     private readonly NotesPanel _notes;
     private Project? _project;
     private long _section = All;
@@ -18,12 +18,13 @@ public sealed class EmailsView : DockPanel, IProjectView
     public EmailsView(Session session)
     {
         _session = session;
-        Margin = new Thickness(8);
+        Margin = new Thickness(14);
+        _where.Foreground = Ui.Colour("Muted");
         _notes = new NotesPanel(session);
         Ui.Dock(this, _where, System.Windows.Controls.Dock.Top);
         Ui.Dock(this, Ui.Bar(_filter,
             Ui.Button("Add section…", AddSection),
-            Ui.Button("Set mail details…", EditDetails),
+            Ui.Button("Set mail details…", EditDetails, "Primary"),
             Ui.Button("Open mail", () => Ui.Open(Selected().FilePath)),
             Ui.Button("Show in Explorer", () => Ui.ShowInExplorer(Selected().FilePath)),
             Ui.Button("Open mail folder", () => Ui.Open(_session.Tracker.Emails.EmailsFolder(Current.Id)?.CurrentPath ?? Current.RootPath))),
@@ -32,7 +33,7 @@ public sealed class EmailsView : DockPanel, IProjectView
         var detail = new DockPanel();
         Ui.Dock(detail, _detail, System.Windows.Controls.Dock.Top);
         detail.Children.Add(_notes);
-        Children.Add(Ui.Split(_tree, detail, 2.2, 1));
+        Children.Add(Ui.Split(Ui.Card(_tree, 10), Ui.Card(detail), 2.2, 1));
 
         _filter.SelectionChanged += (_, _) =>
         {
@@ -71,6 +72,14 @@ public sealed class EmailsView : DockPanel, IProjectView
         _loading = false;
         LoadTree();
         ShowDetail();
+    }
+
+    public void Select(long id)
+    {
+        if (_project is null) return;
+        _section = All;
+        _email = id;
+        Reload(_project);
     }
 
     private void LoadTree()

@@ -16,25 +16,26 @@ public sealed class MatchDialog : Window
     {
         _session = session;
         _projectId = projectId;
+        Ui.Dress(this);
         Title = "Confirm matches";
-        Width = 900;
-        Height = 480;
+        Width = 940;
+        Height = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Owner = Application.Current.MainWindow;
 
-        var panel = new DockPanel { Margin = new Thickness(12) };
+        var panel = new DockPanel { Margin = new Thickness(18) };
         Ui.Dock(panel, Ui.Text("Missing item", true), Dock.Top);
         Ui.Dock(panel, _missing, Dock.Top);
         Ui.Dock(panel, _old, Dock.Top);
         Ui.Dock(panel, Ui.Text("Possible matches (select one)", true), Dock.Top);
         var buttons = Ui.Bar(
-            Ui.Button("Same file, link it", Confirm),
+            Ui.Button("Same file, link it", Confirm, "Primary"),
             Ui.Button("Not the same, keep Missing", Reject),
             Ui.Button("Decide later", Close));
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
         buttons.Margin = new Thickness(0, 8, 0, 0);
         Ui.Dock(panel, buttons, Dock.Bottom);
-        panel.Children.Add(_candidates);
+        panel.Children.Add(Ui.Card(_candidates, 6));
         Content = panel;
         _missing.SelectionChanged += (_, _) => Ui.Try(ShowCandidates);
         Loaded += (_, _) => Ui.Try(LoadMissing);

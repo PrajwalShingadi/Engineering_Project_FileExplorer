@@ -1,6 +1,6 @@
 namespace ProjectFileTracker.Desktop;
 
-public sealed class OverviewView : DockPanel, IProjectView
+public sealed class OverviewView : DockPanel, IProjectView, ISelects
 {
     private sealed record DateRow(long Id, string Date, string What, string File, string State, string Recorded);
 
@@ -16,17 +16,19 @@ public sealed class OverviewView : DockPanel, IProjectView
     public OverviewView(Session session)
     {
         _session = session;
-        Margin = new Thickness(8);
+        Margin = new Thickness(14);
         _general = new NotesPanel(session);
         _dateNotes = new NotesPanel(session);
 
         var top = new StackPanel();
         top.Children.Add(_info);
         top.Children.Add(Ui.Bar(
-            Ui.Button("Open project folder", () => Ui.Open(Current.RootPath)),
+            Ui.Button("Open project folder", () => Ui.Open(Current.RootPath), "Primary"),
             Ui.Button("Locate folder…", Locate),
-            Ui.Button("Remove project from app", Remove)));
-        Ui.Dock(this, top, System.Windows.Controls.Dock.Top);
+            Ui.Button("Remove project from app", Remove, "Quiet")));
+        var summary = Ui.Card(top);
+        summary.Margin = new Thickness(0, 0, 0, 12);
+        Ui.Dock(this, summary, System.Windows.Controls.Dock.Top);
 
         var right = new Grid();
         right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -36,13 +38,22 @@ public sealed class OverviewView : DockPanel, IProjectView
         Ui.Dock(datePart, Ui.Bar(Ui.Button("Add date…", () => EditDate(null)), Ui.Button("Correct date…", CorrectDate)),
             System.Windows.Controls.Dock.Top);
         datePart.Children.Add(_dates);
-        Grid.SetRow(_dateNotes, 1);
-        _dateNotes.Margin = new Thickness(0, 8, 0, 0);
-        right.Children.Add(datePart);
-        right.Children.Add(_dateNotes);
-        Children.Add(Ui.Split(_general, right, 1, 1.4));
+        var dateCard = Ui.Card(datePart);
+        var noteCard = Ui.Card(_dateNotes);
+        noteCard.Margin = new Thickness(0, 12, 0, 0);
+        Grid.SetRow(noteCard, 1);
+        right.Children.Add(dateCard);
+        right.Children.Add(noteCard);
+        Children.Add(Ui.Split(Ui.Card(_general), right, 1, 1.4));
 
         _dates.SelectionChanged += (_, _) => { if (!_loading) Ui.Try(ShowDateNotes); };
+    }
+
+    public void Select(long id)
+    {
+        var row = _dates.Items.Cast<DateRow>().FirstOrDefault(r => r.Id == id);
+        _dates.SelectedItem = row;
+        if (row is not null) _dates.ScrollIntoView(row);
     }
 
     private Project Current => _project ?? throw new InvalidOperationException("Choose a project first.");
@@ -60,8 +71,7 @@ public sealed class OverviewView : DockPanel, IProjectView
             $"Type: {project.ProjectType}\nFolder: {project.RootPath}\n" +
             $"Progress: {progress.Percent:0.#}%  ({progress.Basis})\n" +
             $"Created in the app: {Time.Show(project.CreatedRecordedAt)}" +
-            (warning is null ? "" : "\nWarning: " + warning) +
-            "\nDo not put passwords in notes. The app's database is not encrypted.";
+            (warning is null ? "" : "\nWarning: " + warning);
         _general.SetTarget(project.Id, TargetType.Project, project.Id, "General notes (VM details, notes, guidelines)");
 
         var names = t.Files.Files(project.Id).ToDictionary(f => f.Id, f => f.FileName);

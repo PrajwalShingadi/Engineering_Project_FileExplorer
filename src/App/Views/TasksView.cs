@@ -1,11 +1,11 @@
 namespace ProjectFileTracker.Desktop;
 
-public sealed class TasksView : DockPanel, IProjectView
+public sealed class TasksView : DockPanel, IProjectView, ISelects
 {
     private sealed record TaskRow(long Id, string Title, string Due, string Status, string Milestone, int Files, bool Overdue);
 
     private readonly Session _session;
-    private readonly ComboBox _filter = new() { Width = 150, Margin = new Thickness(0, 0, 6, 6) };
+    private readonly ComboBox _filter = new() { Width = 150, Margin = new Thickness(0, 0, 8, 8) };
     private readonly DataGrid _tasks = Ui.Table(("Task", "Title", 0), ("Due date", "Due", 100), ("Status", "Status", 90),
         ("Milestone", "Milestone", 130), ("Files", "Files", 55));
     private readonly TextBox _detail = Ui.ReadOnly();
@@ -17,29 +17,33 @@ public sealed class TasksView : DockPanel, IProjectView
     public TasksView(Session session)
     {
         _session = session;
-        Margin = new Thickness(8);
+        Margin = new Thickness(14);
         _notes = new NotesPanel(session);
         _filter.Items.Add(new Choice<WorkStatus?>(null, "All statuses"));
         foreach (var s in Enum.GetValues<WorkStatus>()) _filter.Items.Add(new Choice<WorkStatus?>(s, TaskService.Words(s)));
         _filter.SelectedIndex = 0;
 
         Ui.Dock(this, Ui.Bar(_filter,
-            Ui.Button("Add task…", () => Edit(null)),
+            Ui.Button("+  Add task", () => Edit(null), "Primary"),
             Ui.Button("Edit task…", () => Edit(Selected())),
             Ui.Button("Open linked file", OpenLinked)),
             System.Windows.Controls.Dock.Top);
 
+        // Overdue tasks are tinted; the selected row keeps the usual highlight.
         var overdue = new DataTrigger { Binding = new Binding("Overdue"), Value = true };
-        overdue.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.MistyRose));
-        var style = new Style(typeof(DataGridRow));
+        overdue.Setters.Add(new Setter(Control.BackgroundProperty, Ui.Colour("LateSoft")));
+        var chosen = new Trigger { Property = DataGridRow.IsSelectedProperty, Value = true };
+        chosen.Setters.Add(new Setter(Control.BackgroundProperty, Ui.Colour("AccentSoft")));
+        var style = new Style(typeof(DataGridRow), Ui.Look(typeof(DataGridRow)));
         style.Triggers.Add(overdue);
+        style.Triggers.Add(chosen);
         _tasks.RowStyle = style;
 
         var detail = new DockPanel();
         Ui.Dock(detail, _detail, System.Windows.Controls.Dock.Top);
         Ui.Dock(detail, _linked, System.Windows.Controls.Dock.Top);
         detail.Children.Add(_notes);
-        Children.Add(Ui.Split(_tasks, detail, 2, 1));
+        Children.Add(Ui.Split(Ui.Card(_tasks, 8), Ui.Card(detail), 2, 1));
 
         _filter.SelectionChanged += (_, _) => { if (!_loading && _project is not null) Ui.Try(() => Reload(_project)); };
         _tasks.SelectionChanged += (_, _) => { if (!_loading) Ui.Try(ShowDetail); };
@@ -65,6 +69,14 @@ public sealed class TasksView : DockPanel, IProjectView
         _tasks.SelectedItem = rows.FirstOrDefault(r => r.Id == selected);
         _loading = false;
         ShowDetail();
+    }
+
+    public void Select(long id)
+    {
+        if (_filter.SelectedIndex != 0) _filter.SelectedIndex = 0;
+        var row = _tasks.Items.Cast<TaskRow>().FirstOrDefault(r => r.Id == id);
+        _tasks.SelectedItem = row;
+        if (row is not null) _tasks.ScrollIntoView(row);
     }
 
     private void ShowDetail()

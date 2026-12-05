@@ -14,6 +14,8 @@ public static class Program
             return;
         }
         var app = new Application();
+        app.Resources = (ResourceDictionary)Application.LoadComponent(
+            new Uri("/ProjectFileTracker;component/Theme.xaml", UriKind.Relative));
         app.DispatcherUnhandledException += (_, e) => { Ui.Error(e.Exception); e.Handled = true; };
         try
         {

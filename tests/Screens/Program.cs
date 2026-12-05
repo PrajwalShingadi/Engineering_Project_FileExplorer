@@ -1,0 +1,258 @@
+// Opens the screens on real Windows with made-up data, saves a picture of each and fails on any error.
+// Run with:  dotnet run --project tests/Screens -- screens
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using ProjectFileTracker.Core;
+using ProjectFileTracker.Core.Services;
+using ProjectFileTracker.Desktop;
+
+public static class Program
+{
+    private static readonly List<string> Problems = new();
+    private static readonly List<string> BindingWarnings = new();
+    private static string _output = "";
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        _output = Path.GetFullPath(args.Length > 0 ? args[0] : "screens");
+        Directory.CreateDirectory(_output);
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources = (ResourceDictionary)Application.LoadComponent(
+            new Uri("/ProjectFileTracker;component/Theme.xaml", UriKind.Relative));
+        app.DispatcherUnhandledException += (_, e) => { Problems.Add(e.Exception.ToString()); e.Handled = true; };
+        Ui.ErrorHook = e => Problems.Add(e.ToString());
+        PresentationTraceSources.Refresh();
+        PresentationTraceSources.DataBindingSource.Listeners.Add(new Collector());
+        PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
+
+        var work = Path.Combine(Path.GetTempPath(), "pft-screens-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try { Run(app, work); }
+        catch (Exception e) { Problems.Add(e.ToString()); }
+
+        foreach (var warning in BindingWarnings.Distinct().Take(20)) Console.WriteLine("BINDING  " + warning);
+        foreach (var problem in Problems) Console.WriteLine("PROBLEM  " + problem);
+        Console.WriteLine(Problems.Count == 0 ? "All screens opened without errors." : $"{Problems.Count} problem(s).");
+        return Problems.Count == 0 ? 0 : 1;
+    }
+
+    private static void Run(Application app, string work)
+    {
+        using var tracker = new Tracker(Path.Combine(work, "db", "tracker.db"));
+        var (project, template) = Sample(tracker, work);
+        using var watch = new WatchService(tracker);
+        var window = new MainWindow(tracker, watch, null);
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = window.Top = 0;
+        window.Width = 1360;
+        window.Height = 820;
+        window.Show();
+        Pump(2500);
+
+        Folder Folder(string name) => tracker.Files.Folders(project.Id).First(f => f.Name == name);
+        var emails = new Location(project.Id, Folder("Emails").Id);
+        var register = Path.Combine(project.RootPath, "Emails", "Correspondence register.xlsx");
+
+        Save(window, "01 project folder");
+        Call(window, "Go", emails, register, true);
+        Save(window, "02 folder with a file selected");
+        Find<RadioButton>(window).First(r => r.Content as string == "History").IsChecked = true;
+        Save(window, "03 file history");
+        Find<RadioButton>(window).First(r => r.Content?.ToString()?.StartsWith("Notes") == true).IsChecked = true;
+
+        var grid = Find<DataGrid>(window).First();
+        var explorer = Find<ExplorerView>(window).First();
+        Call(explorer, "FillMenu");
+        grid.ContextMenu!.PlacementTarget = grid;
+        grid.ContextMenu.IsOpen = true;
+        Pump();
+        SaveElement(grid.ContextMenu, "04 right-click menu", Brushes.White);
+        grid.ContextMenu.IsOpen = false;
+
+        Call(window, "GoBack");
+        Pump();
+        Call(window, "GoForward");
+        Call(window, "GoUp");
+        Pump();
+        Call(window, "EditAddress");
+        Pump();
+        Call(window, "EndAddress");
+
+        var tabs = Field<TabControl>(window, "_tabs");
+        var names = new[] { "05 overview", "06 emails", "07 tasks", "08 progress", "09 timeline" };
+        for (var i = 0; i < names.Length; i++)
+        {
+            tabs.SelectedIndex = i + 1;
+            Pump();
+            if (i == 1) Find<TreeViewItem>((DependencyObject)((TabItem)tabs.SelectedItem).Content).Skip(1).FirstOrDefault()?.SetValue(TreeViewItem.IsSelectedProperty, true);
+            if (i == 2) Find<DataGrid>((DependencyObject)((TabItem)tabs.SelectedItem).Content).First().SelectedIndex = 0;
+            Pump();
+            Save(window, names[i]);
+        }
+
+        tabs.SelectedIndex = 3;
+        Pump();
+        Dialog(app, window, "10 task window", () => Click(Find<Button>(window).First(b => b.Content as string == "+  Add task")));
+
+        Field<TextBox>(window, "_query").Text = "cable";
+        Call(window, "RunSearch");
+        Pump();
+        Save(window, "11 search");
+        var scope = Field<ComboBox>(window, "_scope");
+        scope.IsDropDownOpen = true;
+        Pump();
+        scope.IsDropDownOpen = false;
+        foreach (var hit in tracker.Search.Search("cable").Hits)
+        {
+            Call(window, "Reveal", hit);
+            Pump(200);
+        }
+
+        Dialog(app, window, "12 new project window", () => Call(window, "NewProject"));
+        Dialog(app, window, "13 template folders window",
+            () => new TemplateFoldersDialog(TemplatePlan.Read(template), new List<string>(), window, true).ShowDialog());
+        var session = Field<Session>(window, "_session");
+        Dialog(app, window, "14 confirm matches window", () => new MatchDialog(session, project.Id).ShowDialog());
+
+        // A smaller window, to see that nothing important is cut off.
+        window.Width = 1000;
+        window.Height = 640;
+        Call(window, "Go", emails, register, true);
+        Save(window, "15 small window");
+        window.Close();
+    }
+
+    private static (Project, string) Sample(Tracker t, string work)
+    {
+        var template = Path.Combine(work, "template");
+        foreach (var f in new[] { "01 Correspondence/Customer to Us", "01 Correspondence/Us to Customer", "02 Design Input/Drawings", "03 Design Output" })
+            Directory.CreateDirectory(Path.Combine(template, f));
+
+        var root = Path.Combine(work, "Sample Substation Upgrade");
+        var p = t.Projects.Create("Sample Substation Upgrade", root, "Made-up data for the screen check");
+        t.Projects.Create("Plant Control Retrofit", Path.Combine(work, "Plant Control Retrofit"));
+        string P(string relative) => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        var mails = t.Emails.AddSection(p.Id, "Customer to Us");
+        t.Emails.AddSection(p.Id, "Us to Customer");
+        File.WriteAllText(P("Emails/Customer to Us/RE Cable schedule comments.msg"), "made-up mail one");
+        File.WriteAllText(P("Emails/Us to Customer/Cable schedule revision B.msg"), "made-up mail two");
+        File.WriteAllText(P("Emails/Correspondence register.xlsx"), new string('x', 48000));
+        File.WriteAllText(P("Emails/Kickoff meeting minutes.pdf"), new string('p', 312000));
+        File.WriteAllText(P("Emails/Transmittal cover letter.docx"), "letter");
+        File.WriteAllText(P("Emails/Panel layout markup.dwg"), "drawing");
+        File.WriteAllText(P("Inputs/Single line diagram.pdf"), "same content in two places");
+        t.Scans.Scan(p.Id);
+
+        TrackedFile Named(string name) => t.Files.Files(p.Id).First(f => f.FileName == name);
+        var folder = t.Files.Folders(p.Id).First(f => f.Name == "Emails");
+        t.Notes.Add(p.Id, TargetType.Folder, folder.Id, "All project mails, sorted by who sent them. Save from Outlook into the matching sub-folder.");
+        var register = Named("Correspondence register.xlsx");
+        t.Notes.Add(p.Id, TargetType.File, register.Id, "Reply due Tuesday.");
+        t.Notes.Add(p.Id, TargetType.File, register.Id, "Customer wants the cable route lengths added before approval.");
+        t.Notes.Add(p.Id, TargetType.Project, p.Id, "Engineering VM: ask the team lead for access.");
+
+        var list = t.Emails.List(p.Id);
+        var first = list.First(e => e.Title.StartsWith("RE Cable"));
+        t.Emails.SetDetails(first.Id, EmailDirection.Received, new DateOnly(2026, 12, 1), null, null);
+        t.Emails.SetDetails(list.First(e => e.Id != first.Id).Id, EmailDirection.Sent, new DateOnly(2026, 12, 3), mails.Id, first.Id);
+
+        var milestone = t.Milestones.Add(p.Id, "Design approval", 40, new DateOnly(2026, 12, 20));
+        t.Tasks.Create(p.Id, "Update cable schedule", "Add route lengths", new DateOnly(2026, 12, 2), WorkStatus.InProgress, milestone.Id,
+            new[] { register.Id });
+        t.Tasks.Create(p.Id, "Check gland sizes", "", new DateOnly(2027, 1, 12), WorkStatus.Done, milestone.Id);
+        t.Dates.Add(p.Id, "Inputs received", new DateOnly(2026, 11, 28), "First issue");
+
+        File.Delete(P("Emails/Panel layout markup.dwg"));
+        File.Copy(P("Inputs/Single line diagram.pdf"), P("Outputs/Single line diagram copy.pdf"));
+        File.Delete(P("Inputs/Single line diagram.pdf"));
+        t.Scans.Scan(p.Id);
+        t.Scans.Scan(p.Id);
+        return (p, template);
+    }
+
+    private static void Pump(int milliseconds = 450)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static void Save(Window window, string name)
+    {
+        Pump();
+        SaveElement((FrameworkElement)window.Content, name, window.Background);
+    }
+
+    private static void SaveElement(FrameworkElement element, string name, Brush background)
+    {
+        var width = element.ActualWidth + element.Margin.Left + element.Margin.Right;
+        var height = element.ActualHeight + element.Margin.Top + element.Margin.Bottom;
+        if (width < 1 || height < 1) { Problems.Add(name + ": nothing to draw"); return; }
+        var back = new DrawingVisual();
+        using (var context = back.RenderOpen()) context.DrawRectangle(background, null, new Rect(0, 0, width, height));
+        var picture = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
+        picture.Render(back);
+        picture.Render(element);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(picture));
+        using var file = File.Create(Path.Combine(_output, name + ".png"));
+        png.Save(file);
+        Console.WriteLine($"saved  {name}  {(int)width}x{(int)height}");
+    }
+
+    /// <summary>Opens a window that waits for an answer, takes its picture and closes it.</summary>
+    private static void Dialog(Application app, Window main, string name, Action open)
+    {
+        var seen = false;
+        main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            Pump();
+            var dialog = app.Windows.OfType<Window>().LastOrDefault(w => w != main && w.IsVisible);
+            if (dialog is null) return;
+            seen = true;
+            Save(dialog, name);
+            dialog.Close();
+        }));
+        open();
+        if (!seen) Problems.Add(name + ": the window did not open");
+        Pump();
+    }
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+    private static T Field<T>(object owner, string name) =>
+        (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
+
+    private static void Call(object owner, string name, params object?[] arguments) =>
+        owner.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(owner, arguments);
+
+    private static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found) yield return found;
+            foreach (var deeper in Find<T>(child)) yield return deeper;
+        }
+    }
+
+    private sealed class Collector : TraceListener
+    {
+        public override void Write(string? message) { }
+        public override void WriteLine(string? message) { if (message is not null) BindingWarnings.Add(message); }
+    }
+}

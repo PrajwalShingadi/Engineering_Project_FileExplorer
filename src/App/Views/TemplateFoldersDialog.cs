@@ -17,13 +17,14 @@ public sealed class TemplateFoldersDialog : Window
     {
         _plan = plan;
         _selection = new FolderSelection(plan, skip);
+        Ui.Dress(this);
         Title = "Template folders";
-        Width = 640;
-        Height = 680;
+        Width = 660;
+        Height = Math.Min(720, SystemParameters.WorkArea.Height);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Owner = owner;
 
-        var panel = new DockPanel { Margin = new Thickness(12) };
+        var panel = new DockPanel { Margin = new Thickness(18) };
         Ui.Dock(panel, Ui.Text("Untick the folders you do not need. Folders marked (mail) are always created."), Dock.Top);
         Ui.Dock(panel, Ui.Bar(
             Ui.Button("Tick all", () => SetAll(true)),
@@ -31,9 +32,9 @@ public sealed class TemplateFoldersDialog : Window
             Ui.Button("Expand all", () => Expand(true)),
             Ui.Button("Collapse all", () => Expand(false))), Dock.Top);
 
-        var ok = new Button { Content = "OK", IsDefault = true, Padding = new Thickness(18, 4, 18, 4), Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = "OK", IsDefault = true, Style = Ui.Look("Primary"), MinWidth = 96, Margin = new Thickness(0, 0, 8, 0) };
         ok.Click += (_, _) => DialogResult = true;
-        var cancel = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(14, 4, 14, 4) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 88 };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
@@ -43,7 +44,7 @@ public sealed class TemplateFoldersDialog : Window
         bottom.Children.Add(buttons);
         Ui.Dock(panel, bottom, Dock.Bottom);
 
-        panel.Children.Add(Tree());
+        panel.Children.Add(Ui.Card(Tree(), 10));
         Content = panel;
         UpdateTicks();
     }

@@ -5,10 +5,11 @@ namespace ProjectFileTracker.Desktop;
 /// <summary>A simple input window. If saving fails, the message is shown and the window stays open.</summary>
 public sealed class FormDialog : Window
 {
-    private readonly StackPanel _fields = new() { Margin = new Thickness(14) };
+    private readonly StackPanel _fields = new() { Margin = new Thickness(20) };
 
     public FormDialog(string title, double width = 480)
     {
+        Ui.Dress(this);
         Title = title;
         Width = width;
         SizeToContent = SizeToContent.Height;
@@ -22,14 +23,15 @@ public sealed class FormDialog : Window
     private T Field<T>(string label, T control) where T : FrameworkElement
     {
         _fields.Children.Add(Ui.Text(label, true));
-        control.Margin = new Thickness(0, 0, 0, 10);
+        control.Margin = new Thickness(0, 0, 0, 12);
         _fields.Children.Add(control);
         return control;
     }
 
     public TextBlock AddHint(string text)
     {
-        var hint = Ui.Text(text);
+        var hint = Ui.Muted(text);
+        hint.Margin = new Thickness(0, -4, 0, 12);
         _fields.Children.Add(hint);
         return hint;
     }
@@ -48,7 +50,7 @@ public sealed class FormDialog : Window
         {
             box.AcceptsReturn = true;
             box.TextWrapping = TextWrapping.Wrap;
-            box.Height = 80;
+            box.Height = 84;
             box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         }
         return Field(label, box);
@@ -62,7 +64,7 @@ public sealed class FormDialog : Window
             var pick = new OpenFolderDialog();
             if (pick.ShowDialog() == true) box.Text = pick.FolderName;
         });
-        browse.Margin = new Thickness(6, 0, 0, 0);
+        browse.Margin = new Thickness(8, 0, 0, 0);
         var row = new DockPanel();
         Ui.Dock(row, browse, System.Windows.Controls.Dock.Right);
         row.Children.Add(box);
@@ -105,14 +107,14 @@ public sealed class FormDialog : Window
 
     public bool Run(Action save, string okText = "Save")
     {
-        var ok = new Button { Content = okText, IsDefault = true, Padding = new Thickness(18, 4, 18, 4), Margin = new Thickness(0, 0, 8, 0) };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(14, 4, 14, 4) };
+        var ok = new Button { Content = okText, IsDefault = true, Style = Ui.Look("Primary"), MinWidth = 96, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 88 };
         ok.Click += (_, _) =>
         {
             try { save(); DialogResult = true; }
             catch (Exception e) { Ui.Error(e); }
         };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
         _fields.Children.Add(buttons);

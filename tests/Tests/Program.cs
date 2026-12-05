@@ -402,6 +402,84 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("Existing – ünïcode", w.T.Projects.Get(p.Id).Name);
         Check.Equal("", w.T.Projects.Create("empty", Path.Combine(w.Base, "empty")).Description);
     }),
+    ("B1 Browse lists direct children: folders first, numbers in natural order, Missing last", w =>
+    {
+        foreach (var n in new[] { "5.10 Later", "5.2 Early" }) w.T.Projects.AddFolder(w.Id, w.P("Inputs"), n);
+        w.Write("Inputs/file10.pdf", "ten"); w.Write("Inputs/file2.pdf", "two!"); w.Write("Inputs/gone.txt", "x");
+        w.Write("Inputs/5.2 Early/deep.txt", "deep"); w.Scan();
+        System.IO.File.Delete(w.P("Inputs/gone.txt")); w.Scan();
+        var inputs = new Location(w.Id, w.Folder("Inputs").Id);
+        var list = w.T.Browse.List(inputs);
+        Check.Equal("5.2 Early|5.10 Later|file2.pdf|file10.pdf|gone.txt", string.Join("|", list.Select(e => e.Name)));
+        Check.True(list[^1].Missing && list[0].IsFolder && list[0].ModifiedUtc is not null);
+        Check.Equal("PDF document", list[2].Kind.Label);
+        var bySize = BrowseService.Sort(list, SortColumn.Size, false);
+        Check.Equal("file2.pdf", bySize.First(e => !e.IsFolder).Name);
+        Check.True(bySize[0].IsFolder && bySize[^1].Missing, "groups kept when sorting");
+        Check.Equal(5, w.T.Browse.List(new Location(w.Id, null)).Count);
+    }),
+    ("B2 Breadcrumbs, up, typed paths and About follow a renamed folder", w =>
+    {
+        var sub = w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Sub");
+        w.Write("Inputs/Sub/a.txt", "a"); w.Scan();
+        var at = new Location(w.Id, sub.Id);
+        w.T.Notes.Add(w.Id, TargetType.Folder, sub.Id, "old text");
+        w.T.Notes.Add(w.Id, TargetType.Folder, sub.Id, "what this is");
+        Directory.Move(w.P("Inputs/Sub"), w.P("Inputs/Renamed")); w.Scan();
+        Check.Equal("Demo|Inputs|Renamed", string.Join("|", w.T.Browse.Crumbs(at).Select(c => c.Name)));
+        Check.Equal("what this is", w.T.Browse.About(at));
+        var up = w.T.Browse.Parent(at)!.Value;
+        Check.Equal(w.Folder("Inputs").Id, up.FolderId!.Value);
+        Check.True(w.T.Browse.Parent(up)!.Value.FolderId is null);
+        Check.True(w.T.Browse.Parent(new Location(w.Id, null)) is null);
+        Check.Equal(at, w.T.Browse.Resolve("\"" + w.P("Inputs/Renamed") + "\"", null)!.Value.Location);
+        var file = w.T.Browse.Resolve(Path.Combine("Inputs", "Renamed", "a.txt"), w.Id)!.Value;
+        Check.True(file.Location == at && file.Select == w.P("Inputs/Renamed/a.txt"));
+        Check.True(w.T.Browse.Resolve(Path.Combine(w.Base, "elsewhere"), w.Id) is null);
+        Check.True(w.T.Browse.Resolve("..", w.Id) is null, "outside the project");
+    }),
+    ("B3 Items waiting for a match are listed without a record", w =>
+    {
+        w.Write("Inputs/a.txt", "same content"); w.Scan();
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Outputs/copy.txt"));
+        System.IO.File.Delete(w.P("Inputs/a.txt")); w.Scan(); w.Scan();
+        var entry = w.T.Browse.List(new Location(w.Id, w.Folder("Outputs").Id)).Single();
+        Check.True(entry.Waiting && entry.Id is null && entry.Name == "copy.txt");
+    }),
+    ("H1 Back and forward behave like File Explorer and skip removed places", w =>
+    {
+        var h = new NavigationHistory();
+        Location A = new(1, null), B = new(1, 5), C = new(2, null);
+        h.Go(A); h.Go(A); Check.True(!h.CanBack);
+        h.Go(B); h.Go(C);
+        Check.Equal(B, h.Back()!.Value);
+        Check.Equal(C, h.Forward()!.Value);
+        h.Back(); h.Go(A);
+        Check.True(!h.CanForward, "new place clears forward");
+        h.Keep(x => x != B);
+        Check.True(h.Current == A && !h.CanBack, "equal neighbours are merged");
+        h.Keep(_ => false);
+        Check.True(h.Current is null);
+    }),
+    ("F1 Search finds names, notes and tasks across projects, all words", w =>
+    {
+        w.Write("Inputs/Cable schedule.xlsx", "x"); w.Write("Outputs/plain.txt", "y"); w.Scan();
+        var other = w.T.Projects.Create("Second", Path.Combine(w.Base, "second"));
+        System.IO.File.WriteAllText(Path.Combine(w.Base, "second", "cable notes.txt"), "z"); w.T.Scans.Scan(other.Id);
+        Check.Equal(2, w.T.Search.Search("CABLE").Hits.Count);
+        Check.Equal(1, w.T.Search.Search("cable", w.Id).Hits.Count);
+        w.T.Notes.Add(w.Id, TargetType.File, w.File("plain.txt").Id, "Route lengths are wanted by the customer");
+        var hit = w.T.Search.Search("plain lengths").Hits.Single();
+        Check.True(!hit.ByName && hit.Match.Contains("Route lengths") && hit.Where == "Outputs");
+        w.T.Tasks.Create(w.Id, "Check glands", "ask vendor", null, WorkStatus.NotStarted, null);
+        Check.Equal(TargetType.Task, w.T.Search.Search("vendor").Hits.Single().Type);
+        Check.Equal(0, w.T.Search.Search("cable nothing").Hits.Count);
+        Check.Equal(0, w.T.Search.Search("   ").Hits.Count);
+        var limited = w.T.Search.Search("s", limit: 2);
+        Check.True(limited.More && limited.Hits.Count == 2);
+        w.T.Projects.Remove(other.Id);
+        Check.Equal(1, w.T.Search.Search("cable").Hits.Count);
+    }),
 };
 
 var failed = 0;
@@ -442,6 +520,7 @@ sealed class World : IDisposable
     public void Write(string relative, string text) => System.IO.File.WriteAllText(P(relative), text);
     public void Move(string from, string to) => System.IO.File.Move(P(from), P(to));
     public void Scan() => T.Scans.Scan(Id);
+    public Folder Folder(string name) => T.Files.Folders(Id).Single(f => f.Name == name);
     public TrackedFile File(string name) => T.Files.Files(Id).Single(f => f.FileName == name);
     public List<TimelineEntry> Events(EventKind kind) => T.Timeline.List(Id, kind: kind);
     public (DateTime, DateTime) Stamp(string relative) => (System.IO.File.GetCreationTimeUtc(P(relative)), System.IO.File.GetLastWriteTimeUtc(P(relative)));
