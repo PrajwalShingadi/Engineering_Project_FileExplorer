@@ -69,6 +69,140 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal(ItemStatus.Present, w.File("copy.txt").Status);
         Check.Equal(1, w.T.Files.Files(w.Id).Count);
     }),
+    ("T1 Renaming in the app keeps notes and history, for a file and a whole folder", w =>
+    {
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old");
+        w.Write("Inputs/Old/a.txt", "one"); w.Write("Inputs/Old/gone.txt", "two"); w.Scan();
+        System.IO.File.Delete(w.P("Inputs/Old/gone.txt")); w.Scan();
+        var file = w.File("a.txt"); var folder = w.Folder("Old"); var gone = w.File("gone.txt");
+        w.T.Notes.Add(w.Id, TargetType.File, file.Id, "keep me");
+        var stamp = w.Stamp("Inputs/Old/a.txt");
+        var disk = new PlainDisk();
+        w.T.Actions.Rename(TargetType.Folder, folder.Id, "New", disk);
+        w.T.Actions.Rename(TargetType.File, file.Id, "b.txt", disk);
+        Check.Equal(stamp, w.Stamp("Inputs/New/b.txt"));
+        w.Scan();
+        Check.Equal(w.P("Inputs/New/b.txt"), w.T.Files.File(file.Id).CurrentPath);
+        Check.Equal(w.P("Inputs/New"), w.T.Files.Folder(folder.Id).CurrentPath);
+        Check.True(w.T.Files.File(gone.Id) is { Status: ItemStatus.Missing } g && g.CurrentPath == w.P("Inputs/New/gone.txt"), "a Missing record follows its folder");
+        Check.Equal(2, w.T.Files.Files(w.Id).Count);
+        Check.Equal(1, w.T.Notes.For(TargetType.File, file.Id).Count);
+        Check.Equal("Renamed in the app from Old", w.Events(EventKind.FolderRenamed).Single().Summary);
+        Check.Equal("Recorded at", w.Events(EventKind.FileRenamed).Single().LabelText);
+        Check.True(w.Events(EventKind.FileMoved).Count == 0 && w.T.Matches.Pending(w.Id).Count == 0, "nothing detected twice");
+    }),
+    ("T2 Rename never writes over anything and refuses bad names", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Inputs/b.txt", "two"); w.Scan();
+        var disk = new PlainDisk();
+        foreach (var bad in new[] { "b.txt", "", "x/y", "x:y", "what?", "CON", "nul.txt", "ends.", "~$x.docx" })
+            Check.Throws(() => w.T.Actions.Rename(TargetType.File, w.File("a.txt").Id, bad, disk));
+        Check.Equal("two", System.IO.File.ReadAllText(w.P("Inputs/b.txt")));
+        Check.Throws(() => w.T.Actions.Rename(TargetType.Project, w.Id, "Other", disk));
+        Check.Throws(() => w.T.Actions.Delete(TargetType.Project, w.Id, disk));
+        Check.Equal(0, disk.Done);
+    }),
+    ("T3 Copy and paste numbers the copies and never writes over", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Outputs/a.txt", "mine"); w.Scan();
+        var disk = new PlainDisk();
+        for (var i = 0; i < 2; i++) w.T.Actions.Paste(w.Id, w.P("Outputs"), new[] { w.P("Inputs/a.txt") }, false, disk);
+        Check.Equal("mine", System.IO.File.ReadAllText(w.P("Outputs/a.txt")));
+        Check.Equal("one", System.IO.File.ReadAllText(w.P("Outputs/a - Copy.txt")));
+        Check.True(System.IO.File.Exists(w.P("Outputs/a - Copy (2).txt")) && System.IO.File.Exists(w.P("Inputs/a.txt")));
+        var folder = w.T.Actions.Paste(w.Id, w.Root, new[] { w.P("Inputs") }, false, disk).Pasted.Single();
+        Check.Equal(w.P("Inputs - Copy"), folder);
+        w.Scan();
+        Check.True(w.T.Files.Files(w.Id).Count == 5 && w.T.Matches.Pending(w.Id).Count == 0, "copies are new files");
+        var into = w.T.Actions.Paste(w.Id, w.P("Inputs"), new[] { w.P("Inputs"), w.Root, w.P("nothing") }, false, disk);
+        Check.True(into.Pasted.Count == 0 && into.Problems.Count == 3, "into itself and missing are refused");
+        Check.Throws(() => w.T.Actions.Paste(w.Id, w.Base, new[] { w.P("Inputs/a.txt") }, false, disk));
+    }),
+    ("T4 Cut and paste moves the records along; outside files can be brought in", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Outputs/a.txt", "other"); w.Scan();
+        var moved = w.T.Files.Files(w.Id).Single(f => f.CurrentPath == w.P("Inputs/a.txt"));
+        w.T.Notes.Add(w.Id, TargetType.File, moved.Id, "keep me");
+        var outside = Path.Combine(w.Base, "from mail.pdf");
+        System.IO.File.WriteAllText(outside, "pdf");
+        var disk = new PlainDisk();
+        var result = w.T.Actions.Paste(w.Id, w.P("Outputs"), new[] { moved.CurrentPath, outside }, true, disk);
+        Check.True(result.Problems.Count == 0 && !System.IO.File.Exists(outside));
+        var now = w.T.Files.File(moved.Id);
+        Check.True(now.CurrentPath == w.P("Outputs/a (2).txt") && now.FolderId == w.Folder("Outputs").Id, now.CurrentPath);
+        w.Scan();
+        Check.Equal("Moved in the app", w.Events(EventKind.FileMoved).Single().Summary);
+        Check.True(w.File("from mail.pdf").Status == ItemStatus.Present && w.T.Matches.Pending(w.Id).Count == 0);
+        Check.Equal(3, w.T.Files.Files(w.Id).Count);
+        var again = w.T.Actions.Paste(w.Id, w.P("Outputs"), new[] { now.CurrentPath }, true, disk);
+        Check.True(again.Pasted.Count == 0 && again.Problems.Count == 0, "moving to where it is does nothing");
+    }),
+    ("T5 Moving between projects, or moving a project folder, is refused", w =>
+    {
+        var other = w.T.Projects.Create("Other", Path.Combine(w.Base, "other"));
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        var disk = new PlainDisk();
+        var across = w.T.Actions.Paste(other.Id, other.RootPath, new[] { w.P("Inputs/a.txt"), w.Root }, true, disk);
+        Check.True(across.Problems.Count == 2 && disk.Done == 0);
+        var whole = w.T.Actions.Paste(w.Id, w.Root, new[] { w.Base }, true, disk);
+        Check.True(whole.Problems.Count == 1 && disk.Done == 0);
+        Check.Equal(1, w.T.Actions.Paste(other.Id, other.RootPath, new[] { w.P("Inputs/a.txt") }, false, disk).Pasted.Count);
+    }),
+    ("T6 Delete goes to the Recycle Bin, keeps records and notes, and can come back", w =>
+    {
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old");
+        w.Write("Inputs/Old/a.txt", "one"); w.Scan();
+        var file = w.File("a.txt"); var folder = w.Folder("Old");
+        w.T.Notes.Add(w.Id, TargetType.File, file.Id, "keep me");
+        Check.Equal(1, w.T.Actions.CountInside(folder.Id));
+        var disk = new PlainDisk { Bin = Path.Combine(w.Base, "bin") };
+        w.T.Actions.Delete(TargetType.Folder, folder.Id, disk);
+        Check.True(!Directory.Exists(w.P("Inputs/Old")));
+        Check.True(w.T.Files.File(file.Id).Status == ItemStatus.Missing && w.T.Files.Folder(folder.Id).Status == ItemStatus.Missing);
+        w.Scan(); w.Scan();
+        Check.Equal("Moved to the Recycle Bin from the app", w.Events(EventKind.FolderMissing).Single().Summary);
+        Check.Equal(1, w.Events(EventKind.FileMissing).Count);
+        Directory.Move(disk.Last!, w.P("Inputs/Old")); w.Scan();
+        Check.True(w.T.Files.File(file.Id).Status == ItemStatus.Present && w.T.Notes.For(TargetType.File, file.Id).Count == 1);
+        var no = new PlainDisk { Bin = null };
+        Check.Throws(() => w.T.Actions.Delete(TargetType.File, file.Id, no));
+        Check.True(System.IO.File.Exists(w.P("Inputs/Old/a.txt")) && no.Done == 0, "no Recycle Bin, no delete");
+    }),
+    ("T7 A cancelled or failed action changes no records", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Inputs/b.txt", "two"); w.Scan();
+        var disk = new PlainDisk { Cancel = true, Bin = Path.Combine(w.Base, "bin") };
+        Check.Throws(() => w.T.Actions.Rename(TargetType.File, w.File("a.txt").Id, "c.txt", disk));
+        Check.Throws(() => w.T.Actions.Delete(TargetType.File, w.File("a.txt").Id, disk));
+        var paste = w.T.Actions.Paste(w.Id, w.P("Outputs"), new[] { w.P("Inputs/a.txt"), w.P("Inputs/b.txt") }, true, disk);
+        Check.True(paste.Pasted.Count == 0 && paste.Problems.Count == 0, "cancel stops quietly");
+        Check.True(w.File("a.txt").CurrentPath == w.P("Inputs/a.txt") && w.File("a.txt").Status == ItemStatus.Present);
+        Check.True(!w.T.Scans.Scan(w.Id).Retry, "the check is free again");
+    }),
+    ("T8 A check during a file action waits its turn", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        ScanResult? during = null;
+        var disk = new PlainDisk();
+        disk.Meanwhile = () => during = w.T.Scans.Scan(w.Id);
+        w.T.Actions.Rename(TargetType.File, w.File("a.txt").Id, "b.txt", disk);
+        Check.True(during is { Retry: true, Changed: false }, "the check said try again");
+        Check.True(!w.T.Scans.Scan(w.Id).Retry && w.Events(EventKind.FileRenamed).Count == 1);
+    }),
+    ("T9 New files are created blank, recorded once, and never replace one", w =>
+    {
+        var doc = w.T.Actions.NewFile(w.Id, w.P("Outputs"), "Letter", NewFileKind.Word);
+        w.T.Actions.NewFile(w.Id, w.P("Outputs"), "Sheet.xlsx", NewFileKind.Excel);
+        w.T.Actions.NewFile(w.Id, w.Root, "Read me", NewFileKind.Text);
+        Check.Equal("Letter.docx", doc.FileName);
+        Check.True(doc.FolderId == w.Folder("Outputs").Id && new FileInfo(w.P("Read me.txt")).Length == 0);
+        w.Scan();
+        Check.Equal(3, w.Events(EventKind.FileAdded).Count);
+        Check.Throws(() => w.T.Actions.NewFile(w.Id, w.P("Outputs"), "Letter", NewFileKind.Word));
+        Check.Throws(() => w.T.Actions.NewFile(w.Id, w.Base, "x", NewFileKind.Text));
+        if (Environment.GetEnvironmentVariable("KEEP_BLANKS") is { } keep)
+            foreach (var n in new[] { "Outputs/Letter.docx", "Outputs/Sheet.xlsx" }) System.IO.File.Copy(w.P(n), Path.Combine(keep, Path.GetFileName(n)), true);
+    }),
     ("R03 Closing stops a running check without changing records", w =>
     {
         w.Write("Inputs/a.txt", "one");
@@ -550,6 +684,46 @@ foreach (var (name, body) in tests)
 }
 Console.WriteLine($"\n{tests.Count - failed} of {tests.Count} passed.");
 return failed == 0 ? 0 : 1;
+
+/// <summary>Stands in for Windows in the tests: plain moves and copies, and a folder as the Recycle Bin.</summary>
+sealed class PlainDisk : IDiskActions
+{
+    public string? Bin { get; set; } = "";
+    public bool Cancel { get; set; }
+    public Action? Meanwhile { get; set; }
+    public int Done { get; private set; }
+    public string? Last { get; private set; }
+
+    private void Start() { if (Cancel) throw new OperationCanceledException(); Done++; }
+
+    public void Copy(string source, string target)
+    {
+        Start();
+        if (File.Exists(source)) { File.Copy(source, target); return; }
+        Directory.CreateDirectory(target);
+        foreach (var d in Directory.GetDirectories(source, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(target + d[source.Length..]);
+        foreach (var f in Directory.GetFiles(source, "*", SearchOption.AllDirectories)) File.Copy(f, target + f[source.Length..]);
+    }
+
+    public void Move(string source, string target)
+    {
+        Start();
+        if (File.Exists(source)) File.Move(source, target);
+        else Directory.Move(source, target);
+        Meanwhile?.Invoke();
+    }
+
+    public bool HasRecycleBin(string path) => Bin is not null;
+
+    public void Recycle(string path)
+    {
+        Start();
+        Directory.CreateDirectory(Bin!);
+        Last = Path.Combine(Bin!, Path.GetFileName(path));
+        if (File.Exists(path)) File.Move(path, Last);
+        else Directory.Move(path, Last);
+    }
+}
 
 sealed class World : IDisposable
 {

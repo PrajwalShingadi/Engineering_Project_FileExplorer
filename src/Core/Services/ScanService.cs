@@ -8,6 +8,7 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
 {
     private readonly object _oneAtATime = new();
     private volatile CancellationTokenSource _stopping = new();
+    private readonly Dictionary<long, int> _held = new(); // use only while holding db.FileGate
 
     /// <summary>Called after the disk has been read and before records are changed. Used by the tests.</summary>
     public Action<long>? BeforeApply { get; set; }
@@ -23,6 +24,33 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
         }
     }
 
+    /// <summary>
+    /// Keeps checks of a project from changing its records while the app itself is moving files about,
+    /// so that a half finished copy or move is never recorded. A check asked for meanwhile reports "try again".
+    /// </summary>
+    public IDisposable Hold(long projectId)
+    {
+        lock (db.FileGate)
+        {
+            _held[projectId] = _held.GetValueOrDefault(projectId) + 1;
+            db.NoteFileChange(projectId);
+        }
+        return new Release(() =>
+        {
+            lock (db.FileGate)
+            {
+                _held[projectId]--;
+                db.NoteFileChange(projectId);
+            }
+        });
+    }
+
+    private sealed class Release(Action release) : IDisposable
+    {
+        private Action? _release = release;
+        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+    }
+
     /// <summary>Ends a running scan without changing anything, and returns when it has ended. Used when the app closes.</summary>
     public void CancelAndWait()
     {
@@ -35,7 +63,11 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
     {
         stop.ThrowIfCancellationRequested();
         long changesBefore;
-        lock (db.FileGate) changesBefore = db.FileChanges(projectId);
+        lock (db.FileGate)
+        {
+            if (_held.GetValueOrDefault(projectId) > 0) return new ScanResult(false, false, true);
+            changesBefore = db.FileChanges(projectId);
+        }
         var project = projects.Get(projectId);
         var root = project.RootPath;
         if (!Directory.Exists(root)) return new ScanResult(true, false, false);
@@ -221,7 +253,7 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
             s.IsFolder ? EventKind.FolderMissing : EventKind.FileMissing, Path.GetFileName(s.Path), "Missing", "Last known path: " + s.Path);
     }
 
-    private void ExpirePrompts(bool isFolder, long missingId, IReadOnlyCollection<Candidate> keep)
+    internal void ExpirePrompts(bool isFolder, long missingId, IReadOnlyCollection<Candidate> keep)
     {
         var rows = db.Query("SELECT * FROM MatchPrompt WHERE IsFolder=? AND MissingId=? AND Status=?", MapPrompt, isFolder, missingId, PromptStatus.Pending);
         foreach (var p in rows)

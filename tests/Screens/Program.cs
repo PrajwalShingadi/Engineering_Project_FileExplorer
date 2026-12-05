@@ -160,6 +160,7 @@ public static class Program
             () => new TemplateFoldersDialog(TemplatePlan.Read(template), new List<string>(), window, true).ShowDialog());
         var session = Field<Session>(window, "_session");
         Dialog(app, window, "14 confirm matches window", () => new MatchDialog(session, project.Id).ShowDialog());
+        TryTools(app, window, tracker, project, map);
 
         // A smaller window, to see that nothing important is cut off.
         window.Width = 1000;
@@ -188,6 +189,136 @@ public static class Program
         window2.Show();
         Save(window2, "23 first start");
         window2.Close();
+    }
+
+    /// <summary>Uses the toolbar on real Windows: new, rename, copy, cut, paste and delete to the Recycle Bin.</summary>
+    private static void TryTools(Application app, Window window, Tracker t, Project project, MapView map)
+    {
+        var infos = new List<string>();
+        Ui.InfoHook = infos.Add;
+        Ui.AskHook = text => { Console.WriteLine("ASK      " + text.Replace("\n", " ")); return true; };
+        var tabs = Field<TabControl>(window, "_tabs");
+        var tools = Find<ToolStrip>(window).First();
+        Field<TextBox>(window, "_query").Text = "";
+        Call(window, "RunSearch");
+        tabs.SelectedIndex = 0;
+        Pump();
+
+        string P(string relative) => Path.Combine(project.RootPath, relative.Replace('/', Path.DirectorySeparatorChar));
+        Folder FolderAt(string r) => t.Files.Folders(project.Id).First(f => f.Status == ItemStatus.Present && PathUtil.Same(f.CurrentPath, P(r)));
+        TrackedFile FileAt(string r) => t.Files.Files(project.Id).First(f => f.Status == ItemStatus.Present && PathUtil.Same(f.CurrentPath, P(r)));
+        void SelectFolder(string r) => map.Select(new MapKey(project.Id, TargetType.Folder, FolderAt(r).Id));
+        void SelectFile(string r) => map.Select(new MapKey(project.Id, TargetType.File, FileAt(r).Id));
+        void Expect(bool ok, string what)
+        {
+            if (ok) Console.WriteLine("ACTION   ok: " + what);
+            else Problems.Add("File action failed: " + what);
+        }
+        void Idle(string what)
+        {
+            for (var i = 0; i < 300 && map.Busy; i++) Pump(100);
+            if (map.Busy) { Console.WriteLine("PROBLEM  still busy: " + what); Environment.Exit(4); }
+            Pump(700);
+        }
+        string Buttons() => string.Concat(new Control[] { tools.Cut, tools.Copy, tools.Rename, tools.Delete }.Select(b => b.IsEnabled ? "1" : "0"));
+
+        map.Select(new MapKey(project.Id, TargetType.Project, project.Id), true);
+        Pump(200);
+        Expect(Buttons() == "0100", "on a project only Copy of the four is offered");
+        tabs.SelectedIndex = 2;
+        Pump(200);
+        Expect(Buttons() == "0000", "the file tools rest on the other tabs");
+        tabs.SelectedIndex = 0;
+
+        SelectFolder("Inputs");
+        Pump(200);
+        Expect(Buttons() == "1111", "on a folder all are offered");
+        Call(window, "OpenNewMenu");
+        Pump();
+        SaveElement(tools.New.ContextMenu!, "24 new menu", Brushes.White);
+        tools.New.ContextMenu!.IsOpen = false;
+
+        Answer(app, window, "25 new Word document window", "Minutes", "Create", () => map.NewItem(NewFileKind.Word));
+        Expect(File.Exists(P("Inputs/Minutes.docx")), "new Word document");
+        var id = FileAt("Inputs/Minutes.docx").Id;
+        t.Notes.Add(project.Id, TargetType.File, id, "keep me");
+
+        Answer(app, window, "26 rename window", "Meeting.docx", "Rename", map.RenameSelected);
+        Idle("rename");
+        Expect(File.Exists(P("Inputs/Meeting.docx")) && !File.Exists(P("Inputs/Minutes.docx")) && FileAt("Inputs/Meeting.docx").Id == id, "rename");
+
+        map.CopySelected();
+        SelectFolder("Outputs");
+        map.PasteHere();
+        Idle("first paste");
+        map.PasteHere();
+        Idle("second paste");
+        Expect(File.Exists(P("Inputs/Meeting.docx")) && File.Exists(P("Outputs/Meeting.docx")) && File.Exists(P("Outputs/Meeting - Copy.docx")),
+            "copy and paste twice");
+
+        SelectFile("Inputs/Meeting.docx");
+        map.CutSelected();
+        SelectFolder("Notes");
+        map.PasteHere();
+        Idle("cut and paste");
+        Expect(!File.Exists(P("Inputs/Meeting.docx")) && FileAt("Notes/Meeting.docx").Id == id
+               && t.Notes.For(TargetType.File, id).Count == 1 && !Clipboard.ContainsFileDropList(), "cut and paste keeps the note");
+
+        SelectFolder("Emails");
+        map.CopySelected();
+        SelectFolder("Notes");
+        map.PasteHere();
+        Idle("folder paste");
+        Expect(Directory.Exists(P("Notes/Emails")) && Directory.Exists(P("Emails")), "copy a folder");
+        SelectFolder("Notes/Emails");
+        var copy = FolderAt("Notes/Emails").Id;
+        Answer(app, window, "27 rename folder window", "Mail copy", "Rename", map.RenameSelected);
+        Idle("folder rename");
+        Expect(Directory.Exists(P("Notes/Mail copy")) && FolderAt("Notes/Mail copy").Id == copy, "rename a folder");
+
+        SelectFile("Notes/Meeting.docx");
+        map.DeleteSelected();
+        Idle("delete a file");
+        Expect(!File.Exists(P("Notes/Meeting.docx")) && t.Files.File(id).Status == ItemStatus.Missing, "delete a file to the Recycle Bin");
+        SelectFolder("Notes/Mail copy");
+        map.DeleteSelected();
+        Idle("delete a folder");
+        Expect(!Directory.Exists(P("Notes/Mail copy")) && t.Files.Folder(copy).Status == ItemStatus.Missing, "delete a folder to the Recycle Bin");
+        Save(window, "28 after using the tools");
+
+        var wide = Find<ScrollViewer>(map).First().ViewportWidth;
+        Call(window, "ShowDetails", false);
+        Save(window, "29 details hidden");
+        Expect(Find<ScrollViewer>(map).First().ViewportWidth > wide + 200, "Details hides the left panel");
+        Call(window, "ShowDetails", true);
+        Pump();
+        Expect(Math.Abs(Find<ScrollViewer>(map).First().ViewportWidth - wide) < 2, "Details brings it back");
+
+        foreach (var info in infos) Problems.Add("Unexpected message: " + info);
+        Ui.InfoHook = null;
+        Ui.AskHook = null;
+    }
+
+    /// <summary>Opens a window that asks for a name, types one and presses the button.</summary>
+    private static void Answer(Application app, Window main, string name, string text, string button, Action open)
+    {
+        var seen = false;
+        main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            Pump();
+            var dialog = app.Windows.OfType<Window>().LastOrDefault(w => w != main && w.IsVisible);
+            if (dialog is null) return;
+            seen = true;
+            Find<TextBox>(dialog).First().Text = text;
+            Save(dialog, name);
+            Click(Find<Button>(dialog).First(b => b.Content as string == button));
+            if (!dialog.IsVisible) return;
+            Problems.Add(name + ": the answer was not accepted");
+            dialog.Close();
+        }));
+        open();
+        if (!seen) Problems.Add(name + ": the window did not open");
+        Pump();
     }
 
     /// <summary>Every folder and file of an open project is on the map, once, and no two overlap.</summary>

@@ -140,10 +140,7 @@ public sealed class ProjectService(SqliteConnection db, TimelineService timeline
     private Folder AddFolderLocked(long projectId, string parentPath, string name)
     {
         var project = Get(projectId);
-        name = name.Trim();
-        if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-            || name.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || PathUtil.IsIgnored(name))
-            throw new ArgumentException("Enter a valid folder name.");
+        name = ItemNames.Check(name);
         var parent = PathUtil.Normalize(parentPath);
         if (!PathUtil.Same(parent, project.RootPath) && !PathUtil.IsUnder(parent, project.RootPath))
             throw new ArgumentException("The folder must be inside the project folder.");

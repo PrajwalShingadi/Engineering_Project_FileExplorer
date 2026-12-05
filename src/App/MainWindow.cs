@@ -11,7 +11,12 @@ public sealed class MainWindow : Window
     private readonly WatchService _watch;
     private readonly Session _session;
 
-    // Left panel
+    // Toolbar and left panel
+    private readonly ToolStrip _tools;
+    private readonly ColumnDefinition _leftColumn = new() { Width = new GridLength(320), MinWidth = 280, MaxWidth = 560 };
+    private readonly UIElement _left;
+    private readonly GridSplitter _splitter = new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent };
+    private GridLength _leftWidth = new(320);
     private readonly DetailsPanel _details;
     private readonly TextBlock _status;
 
@@ -104,20 +109,33 @@ public sealed class MainWindow : Window
         content.Children.Add(_welcome);
 
         var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320), MinWidth = 280, MaxWidth = 560 });
+        layout.ColumnDefinitions.Add(_leftColumn);
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var left = LeftPanel();
-        var splitter = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent };
-        Grid.SetColumn(splitter, 1);
+        _left = LeftPanel();
+        Grid.SetColumn(_splitter, 1);
         Grid.SetColumn(content, 2);
-        layout.Children.Add(left);
-        layout.Children.Add(splitter);
+        layout.Children.Add(_left);
+        layout.Children.Add(_splitter);
         layout.Children.Add(content);
-        Content = layout;
+        _tools = new ToolStrip(OpenNewMenu, () => _map.CutSelected(), () => _map.CopySelected(), () => _map.PasteHere(),
+            () => _map.RenameSelected(), () => _map.DeleteSelected(), ShowDetails);
+        var all = new DockPanel();
+        Ui.Dock(all, _tools, Dock.Top);
+        all.Children.Add(layout);
+        Content = all;
 
         _map.SelectionChanged += () => Ui.Try(ShowSelection);
-        _map.NoteRequested += () => Ui.Try(_details.WriteNote);
+        _map.NoteRequested += () => Ui.Try(() => { ShowDetails(true); _details.WriteNote(); });
+        _map.ToolsChanged += () => Ui.Try(UpdateTools);
+        _map.Said += text => _status.Text = text;
+        Activated += (_, _) => Ui.Try(UpdateTools); // something may have been copied in another program
+        Closing += (_, e) =>
+        {
+            if (!_map.Busy) return;
+            e.Cancel = true;
+            Ui.Info("A file operation is still running. Wait for it to finish, or press Cancel in the Windows progress window.");
+        };
         _projects.SelectionChanged += (_, _) =>
         {
             if (_loading || _projects.SelectedItem is not Choice<long> c) return;
@@ -134,7 +152,7 @@ public sealed class MainWindow : Window
             Ui.Try(() =>
             {
                 if (_tabs.SelectedItem == _mapTab) { _map.Load(); ShowSelection(); }
-                else ReloadTab();
+                else { ReloadTab(); UpdateTools(); }
             });
         };
         _typing.Tick += (_, _) => Ui.Try(RunSearch);
@@ -174,23 +192,6 @@ public sealed class MainWindow : Window
 
     private UIElement LeftPanel()
     {
-        var logo = new Border
-        {
-            Width = 28, Height = 28, CornerRadius = new CornerRadius(8), Background = Ui.Colour("Accent"), Margin = new Thickness(0, 0, 10, 0),
-            Child = new TextBlock
-            {
-                Text = "PF", Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 12,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            }
-        };
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
-        brand.Children.Add(logo);
-        brand.Children.Add(new TextBlock { Text = Ui.AppName, FontWeight = FontWeights.Bold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
-
-        var add = Ui.Button("+  New project", NewProject, "Primary");
-        add.Margin = new Thickness(0, 0, 0, 16);
-        add.MinHeight = 36;
-
         var template = Ui.Button("Template folders…", TemplateSettings, "Quiet");
         template.Margin = new Thickness(-9, 0, 8, 0);
         _status.VerticalAlignment = VerticalAlignment.Center;
@@ -206,11 +207,45 @@ public sealed class MainWindow : Window
         };
 
         var panel = new DockPanel { Margin = new Thickness(16, 14, 12, 10) };
-        Ui.Dock(panel, brand, Dock.Top);
-        Ui.Dock(panel, add, Dock.Top);
         Ui.Dock(panel, foot, Dock.Bottom);
         panel.Children.Add(_details);
         return new Border { Child = panel, Background = Ui.Colour("Surface"), BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(0, 0, 1, 0) };
+    }
+
+    // ---- the toolbar ----
+
+    /// <summary>The file tools act on what is selected on the map, so they rest while something else is on screen.</summary>
+    private void UpdateTools()
+    {
+        var onMap = _main.Visibility == Visibility.Visible && _results.Visibility != Visibility.Visible && _tabs.SelectedItem == _mapTab;
+        _tools.Show(onMap ? _map.Tools() : ToolState.None);
+    }
+
+    private void OpenNewMenu()
+    {
+        var menu = Ui.Menu();
+        var here = _main.Visibility == Visibility.Visible && _results.Visibility != Visibility.Visible && _tabs.SelectedItem == _mapTab
+                   && _map.Tools().New;
+        Ui.Entry(menu, "Folder", () => _map.NewItem(null), "Ctrl+Shift+N", here);
+        Ui.Entry(menu, "Word document", () => _map.NewItem(NewFileKind.Word), "", here);
+        Ui.Entry(menu, "Excel workbook", () => _map.NewItem(NewFileKind.Excel), "", here);
+        Ui.Entry(menu, "Text document", () => _map.NewItem(NewFileKind.Text), "", here);
+        Ui.Line(menu);
+        Ui.Entry(menu, "Project…", NewProject);
+        menu.PlacementTarget = _tools.New;
+        menu.Placement = PlacementMode.Bottom;
+        _tools.New.ContextMenu = menu;
+        menu.IsOpen = true;
+    }
+
+    private void ShowDetails(bool show)
+    {
+        _tools.Details.IsChecked = show;
+        if (show == (_left.Visibility == Visibility.Visible)) return;
+        if (!show) _leftWidth = _leftColumn.Width;
+        _leftColumn.MinWidth = show ? 280 : 0;
+        _leftColumn.Width = show ? _leftWidth : new GridLength(0);
+        _left.Visibility = _splitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private UIElement TopBar()
@@ -270,12 +305,19 @@ public sealed class MainWindow : Window
         if (item is not null) _details.Display(item);
         if (Current is { } current) ShowBanner(current);
         else _banner.Visibility = Visibility.Collapsed;
+        UpdateTools();
     }
 
     private void Shortcut(KeyEventArgs e)
     {
-        if (_map.ProjectId is not { } current) return;
         var keys = Keyboard.Modifiers;
+        if (keys == (ModifierKeys.Alt | ModifierKeys.Shift) && (e.Key == Key.System ? e.SystemKey : e.Key) == Key.P)
+        {
+            ShowDetails(_left.Visibility != Visibility.Visible);
+            e.Handled = true;
+            return;
+        }
+        if (_map.ProjectId is not { } current) return;
         if (keys == ModifierKeys.Control && e.Key == Key.F) FocusSearch();
         else if (keys == ModifierKeys.None && e.Key == Key.F5) CheckNow(current);
         else return;
@@ -308,6 +350,7 @@ public sealed class MainWindow : Window
     {
         _results.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         _tabs.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        UpdateTools();
     }
 
     private void ClearSearch()

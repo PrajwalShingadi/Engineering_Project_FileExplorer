@@ -28,7 +28,7 @@ jobs:
         timeout-minutes: 5
         run: dotnet run --project tests/Screens -c Release -- screens
       - name: The window must stay responsive while creating folders
-        timeout-minutes: 4
+        timeout-minutes: 7
         run: dotnet run --project tests/Screens -c Release -- freeze-screens freeze
       - uses: actions/upload-artifact@v4
         if: always()

@@ -43,6 +43,28 @@ public static class PathUtil
     }
 }
 
+/// <summary>What a file or folder may be called.</summary>
+public static class ItemNames
+{
+    private static readonly string[] Reserved = { "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+
+    /// <summary>Returns the name without outer spaces, or says why Windows or the app cannot use it.</summary>
+    public static string Check(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("Enter a name.");
+        if (name.IndexOfAny("\\/:*?\"<>|".ToCharArray()) >= 0 || name.Any(char.IsControl))
+            throw new ArgumentException("A name cannot contain any of these: \\ / : * ? \" < > |");
+        if (name.EndsWith('.')) throw new ArgumentException("A name cannot end with a full stop.");
+        if (Reserved.Contains(name.Split('.')[0].TrimEnd(), StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Windows keeps that name for itself. Choose another.");
+        if (PathUtil.IsIgnored(name)) throw new ArgumentException("The app does not track temporary files with that name. Choose another.");
+        return name;
+    }
+}
+
 public readonly record struct FileIdentity(string VolumeSerial, string FileId)
 {
     public bool IsUsable => FileId.Length > 0 && FileId.Trim('0').Length > 0;

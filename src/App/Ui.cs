@@ -35,10 +35,19 @@ public static class Ui
         if (ErrorHook is { } hook) hook(e);
         else MessageBox.Show(e.Message, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
-    public static void Info(string text) => MessageBox.Show(text, AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+    /// <summary>Used by the screen check in place of message boxes.</summary>
+    public static Action<string>? InfoHook;
+    public static Func<string, bool>? AskHook;
 
-    public static bool Ask(string text) =>
-        MessageBox.Show(text, AppName, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    public static void Info(string text)
+    {
+        if (InfoHook is { } hook) hook(text);
+        else MessageBox.Show(text, AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>A yes or no question; "No" is the answer if Enter is pressed without looking.</summary>
+    public static bool Ask(string text) => AskHook is { } hook ? hook(text)
+        : MessageBox.Show(text, AppName, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     public static void Try(Action action)
     {

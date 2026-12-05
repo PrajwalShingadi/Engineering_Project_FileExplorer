@@ -104,6 +104,26 @@ internal static class Freeze
             Console.WriteLine($"         closing and opening it: {closing.ElapsedMilliseconds - 200} ms");
         });
 
+        Measure("copying 4,000 files with the toolbar", problems, () =>
+        {
+            var map = Program.Find<MapView>(window).First();
+            var list = new System.Collections.Specialized.StringCollection();
+            list.AddRange(Directory.GetDirectories(root, "Area *"));
+            Clipboard.SetFileDropList(list);
+            var target = tracker.Files.Folders(small.Id).First(f => f.Name == "Outputs");
+            map.Select(new MapKey(small.Id, TargetType.Folder, target.Id));
+            Program.Pump(300);
+            var clock = Stopwatch.StartNew();
+            map.PasteHere();
+            if (!map.Busy) problems.Add("Pasting did not start.");
+            while (map.Busy && clock.Elapsed.TotalSeconds < 150) Program.Pump(200);
+            if (map.Busy) { Console.WriteLine("PROBLEM  pasting did not finish"); Environment.Exit(5); }
+            Program.Pump(1000);
+            var arrived = Directory.GetFiles(target.CurrentPath, "*", SearchOption.AllDirectories).Length;
+            Console.WriteLine($"         {arrived} files pasted in {clock.Elapsed.TotalSeconds:0.0} s");
+            if (arrived != 4000) problems.Add("Not every file arrived: " + arrived);
+        });
+
         // Everything made above must end up recorded once, and nothing marked Missing.
         var done = Stopwatch.StartNew();
         tracker.Scans.Scan(large.Id);

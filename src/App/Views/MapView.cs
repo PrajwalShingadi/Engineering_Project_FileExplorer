@@ -201,7 +201,7 @@ public sealed class MapCanvas : FrameworkElement
 /// The main screen: every project as a mind map, with all its folders and files in sight.
 /// Only projects open and close. Details and notes of what is selected are shown in the panel on the left.
 /// </summary>
-public sealed class MapView : Grid
+public sealed partial class MapView : Grid
 {
     private readonly Session _session;
     private readonly MapCanvas _canvas = new();
@@ -450,6 +450,12 @@ public sealed class MapView : Grid
         var branch = map.Nodes[i].Branch;
         if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.C) { Ui.Copy(branch.Entry.FullPath); return true; }
         if (modifiers == ModifierKeys.Control && key is Key.D0 or Key.NumPad0) { Zoom(1, new Point()); return true; }
+        if (modifiers == ModifierKeys.Control && key == Key.X) { CutSelected(); return true; }
+        if (modifiers == ModifierKeys.Control && key == Key.C) { CopySelected(); return true; }
+        if (modifiers == ModifierKeys.Control && key == Key.V) { PasteHere(); return true; }
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.N) { NewItem(null); return true; }
+        if (modifiers == ModifierKeys.None && key == Key.F2) { RenameSelected(); return true; }
+        if (modifiers == ModifierKeys.None && key == Key.Delete) { DeleteSelected(); return true; }
         if (modifiers != ModifierKeys.None) return false;
         switch (key)
         {
@@ -493,6 +499,14 @@ public sealed class MapView : Grid
         var onDisk = File.Exists(e.FullPath) || Directory.Exists(e.FullPath);
         Ui.Entry(menu, e.IsFolder ? "Open in Windows Explorer" : "Open", () => Ui.Open(e.FullPath), e.IsFolder ? "" : "Enter", onDisk);
         Ui.Entry(menu, "Show in Windows Explorer", () => Ui.ShowInExplorer(e.FullPath), "", onDisk);
+        var tools = Tools();
+        Ui.Line(menu);
+        Ui.Entry(menu, "Cut", CutSelected, "Ctrl+X", tools.Cut);
+        Ui.Entry(menu, "Copy", CopySelected, "Ctrl+C", tools.Copy);
+        Ui.Entry(menu, "Paste", PasteHere, "Ctrl+V", tools.Paste);
+        Ui.Entry(menu, "Rename…", RenameSelected, "F2", tools.Rename);
+        Ui.Entry(menu, "Delete…", DeleteSelected, "Delete", tools.Delete);
+        Ui.Line(menu);
         Ui.Entry(menu, "Copy path", () => Ui.Copy(e.FullPath), "Ctrl+Shift+C");
         Ui.Entry(menu, "Copy name", () => Ui.Copy(e.Name));
         Ui.Line(menu);

@@ -414,3 +414,18 @@ Build choices [PROPOSED]:
 - The left panel shows the selected item: details, actions, notes and history.
 - A box above the tabs chooses the project for Overview, Emails, Tasks, Progress and Timeline.
 - The database is unchanged. Section 16 is unchanged.
+
+## 26. File tools (0.7)
+
+Requested by the user with a picture of File Explorer's toolbar: tools across the top. Ticked: New, the cut/copy/paste group, Details. Crossed out: Sort, View, the "…" menu. [CONFIRMED]
+
+This replaces, for these tools only, the rule in section 16 that the app never writes to, renames, moves or deletes a user file or folder, and the matching items in section 2.2.
+
+Build choices [PROPOSED]:
+- New (folder, Word, Excel, text file, project), Cut, Copy, Paste, Rename, Delete and Details.
+- Nothing is written over. A taken name gets a new one.
+- Delete moves to the Windows Recycle Bin after a question. Drives without a Recycle Bin are refused.
+- Renames and moves made in the app move the records too, so notes and history stay. Timeline entries say "in the app".
+- Moving between projects is refused, because notes belong to one project. A project's own folder cannot be renamed, moved or deleted.
+- File contents are still never edited, timestamps never changed, and records, notes and timeline entries never deleted.
+- Share is not built (open question Q7).

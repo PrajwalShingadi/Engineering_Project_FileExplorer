@@ -57,6 +57,13 @@ public sealed class FileService(SqliteConnection db)
     internal void UpdateFilePath(long id, string path) =>
         db.Execute("UPDATE TrackedFile SET CurrentPath=?,FileName=?,Status=? WHERE Id=?", path, Path.GetFileName(path), ItemStatus.Present, id);
 
+    /// <summary>Changes only where a record points, keeping whether it is present or Missing.</summary>
+    internal void Repath(bool isFolder, long id, string root, string path)
+    {
+        if (isFolder) db.Execute("UPDATE Folder SET CurrentPath=?,RelativePath=? WHERE Id=?", path, Path.GetRelativePath(root, path), id);
+        else db.Execute("UPDATE TrackedFile SET CurrentPath=?,FileName=? WHERE Id=?", path, Path.GetFileName(path), id);
+    }
+
     internal void MarkMissing(bool isFolder, long id) =>
         db.Execute($"UPDATE {(isFolder ? "Folder" : "TrackedFile")} SET Status=? WHERE Id=?", ItemStatus.Missing, id);
 

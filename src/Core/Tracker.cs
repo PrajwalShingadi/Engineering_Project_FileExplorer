@@ -16,6 +16,7 @@ public sealed class Tracker : IDisposable
     public EmailService Emails { get; }
     public ScanService Scans { get; }
     public MatchService Matches { get; }
+    public FileActionService Actions { get; }
     public TaskService Tasks { get; }
     public MilestoneService Milestones { get; }
     public DatedEventService Dates { get; }
@@ -33,6 +34,7 @@ public sealed class Tracker : IDisposable
         Emails = new EmailService(Db, Timeline, Projects, Files);
         Scans = new ScanService(Db, Timeline, Projects, Files, Emails);
         Matches = new MatchService(Db, Timeline, Files, Scans);
+        Actions = new FileActionService(Db, Timeline, Projects, Files, Emails, Scans);
         Tasks = new TaskService(Db, Timeline);
         Milestones = new MilestoneService(Db, Timeline, Tasks);
         Dates = new DatedEventService(Db, Timeline);

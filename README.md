@@ -4,7 +4,8 @@ Makes, tracks and handles project files and folders for local management.
 ## Project File Tracker
 
 A Windows app for one person. It links to the files in each project folder and records what happens to them.
-It never copies, moves or deletes your files.
+It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
+goes to the Recycle Bin.
 
 ## Build and start
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -26,6 +27,15 @@ If the build fails, send `build-log.txt`.
 4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
 5. **Review matches** appears at the top when the app is not sure two files are the same.
 
+## The toolbar
+- **New**: a folder, Word document, Excel workbook or text document in the selected folder, or a new project.
+- **Cut, Copy, Paste**: work with File Explorer too, so you can copy in one and paste in the other.
+  A name already in use gets a new one ("name - Copy", "name (2)").
+- **Rename** and **Delete**: for files and folders. Notes and history stay with the item.
+  Delete uses the Recycle Bin; on network and USB drives, which have none, the app will not delete.
+- Moving between two projects is not allowed, because notes belong to one project. Copying is.
+- **Details**: shows or hides the panel on the left.
+
 ## The mind map
 - Every project is a branch. Inside an open project, all its folders and files are shown; folders have no open or close buttons.
 - Click a closed project to open it. Click it again, or click its arrow, to close it.
@@ -34,13 +44,17 @@ If the build fails, send `build-log.txt`.
 - Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
 - The box at the top chooses the project for the other tabs.
 - Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
-- Renaming, moving and deleting are still done in Windows File Explorer.
+- One item is selected at a time.
 
 | Key | Does |
 |---|---|
 | Arrow keys | Move along the branches |
 | Space or Enter on a project | Open or close it |
 | Enter on a file or folder | Open it |
+| Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
+| F2, Delete | Rename, delete to the Recycle Bin |
+| Ctrl+Shift+N | New folder |
+| Alt+Shift+P | Show or hide details |
 | Ctrl+F | Search |
 | Ctrl+0 | Normal size |
 | F5 | Check files now |
