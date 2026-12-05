@@ -24,6 +24,10 @@ internal static class Freeze
         using var tracker = new Tracker(Path.Combine(work, "db", "tracker.db"));
         var small = tracker.Projects.Create("Small project", Path.Combine(work, "Small project"));
         using var watch = new WatchService(tracker);
+        var since = Stopwatch.StartNew();
+        watch.Scanned += (id, r) => Console.WriteLine($"         {since.Elapsed.TotalSeconds,6:0.0}s checked project {id}: changed {r.Changed}, retry {r.Retry}");
+        watch.Failed += (id, e) => Console.WriteLine($"PROBLEM  check of project {id} failed: {e.Message}");
+        Ui.ErrorHook = e => { Console.WriteLine("PROBLEM  " + e); problems.Add(e.Message); };
         var window = new MainWindow(tracker, watch, null) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
         window.Show();
         Program.Pump(3000);
@@ -110,14 +114,27 @@ internal static class Freeze
         var pressed = false;
         main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
+            Console.WriteLine($"         window open for \"{name}\"");
             Program.Pump(200);
             var dialog = app.Windows.OfType<Window>().Last(w => w != main && w.IsVisible);
             Program.Find<TextBox>(dialog).First().Text = name;
             pressed = true;
             Program.Find<Button>(dialog).First(b => b.Content as string == "Create").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Console.WriteLine($"         Create pressed for \"{name}\", window still open: {dialog.IsVisible}");
         }));
+        var stuck = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(60) };
+        stuck.Tick += (_, _) =>
+        {
+            stuck.Stop();
+            Console.WriteLine($"PROBLEM  \"{name}\" did not finish in 60 s. Create pressed: {pressed}. Open windows: " +
+                              string.Join(", ", app.Windows.OfType<Window>().Where(w => w.IsVisible).Select(w => w.Title)));
+            Environment.Exit(3);
+        };
+        stuck.Start();
         var explorer = Program.Find<ExplorerView>(main).First();
         Program.Call(explorer, "NewFolder", parent);
+        stuck.Stop();
+        Console.WriteLine($"         \"{name}\" returned");
         if (!pressed) throw new InvalidOperationException("The New folder window did not open.");
         Program.Pump(300);
     }
