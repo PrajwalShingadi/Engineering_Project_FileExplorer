@@ -81,7 +81,7 @@ public sealed class MainWindow : Window
         _timeline = new TimelineView(_session);
         _filesTab = Tab("Files", _explorer);
         _overviewTab = Tab("Overview", new OverviewView(_session), 640, 600);
-        _emailsTab = Tab("Emails", new EmailsView(_session), 640, 560);
+        _emailsTab = Tab("Emails", new EmailsView(_session), 640, 580);
         _tasksTab = Tab("Tasks", new TasksView(_session), 640, 530);
         _progressTab = Tab("Progress", new ProgressView(_session), 640, 500);
         _timelineTab = Tab("Timeline", _timeline, 640, 440);
