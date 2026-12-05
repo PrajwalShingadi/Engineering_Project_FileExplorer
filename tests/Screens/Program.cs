@@ -212,7 +212,51 @@ public static class Program
         using var file = File.Create(Path.Combine(_output, name + ".png"));
         png.Save(file);
         Console.WriteLine($"saved  {name}  {(int)width}x{(int)height}");
+        foreach (var line in Layout(element).Distinct().Take(25)) Console.WriteLine("       " + line);
     }
+
+    /// <summary>Reports controls and text that do not fit: cut off, shortened with dots, or outside the window.</summary>
+    private static IEnumerable<string> Layout(FrameworkElement root)
+    {
+        foreach (var element in Find<FrameworkElement>(root))
+        {
+            if (element is not (TextBlock or ButtonBase or ComboBox or DatePicker or TextBox or DataGrid or ProgressBar)) continue;
+            if (!element.IsVisible) continue;
+            var what = element.GetType().Name + " " + element switch
+            {
+                TextBlock t => Quote(t.Text),
+                ContentControl c when c.Content is string s => Quote(s),
+                TextBox b => Quote(b.Text),
+                _ => element.Name
+            };
+            var scrolls = false;
+            for (var up = VisualTreeHelper.GetParent(element); up is not null && up != root; up = VisualTreeHelper.GetParent(up))
+                if (up is ScrollViewer) scrolls = true;
+            var size = $"{element.ActualWidth:0}x{element.ActualHeight:0}";
+
+            if (element is TextBlock { Text.Length: > 0 } text)
+            {
+                if (text.ActualWidth < 1 || text.ActualHeight < 1) { yield return $"EMPTY    {what} {size}"; continue; }
+                if (text.TextWrapping == TextWrapping.NoWrap)
+                {
+                    var full = new FormattedText(text.Text, System.Globalization.CultureInfo.CurrentCulture, text.FlowDirection,
+                        new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch), text.FontSize, Brushes.Black, 1.0).Width;
+                    if (full > text.ActualWidth + 2) yield return $"SHORT    {what} needs {full:0}, has {text.ActualWidth:0}";
+                }
+            }
+            if (LayoutInformation.GetLayoutClip(element) is { } clip &&
+                (clip.Bounds.Width < element.ActualWidth - 2 || clip.Bounds.Height < element.ActualHeight - 2))
+                yield return $"CUT      {what} {size}, shows {clip.Bounds.Width:0}x{clip.Bounds.Height:0}";
+            if (!scrolls)
+            {
+                var box = element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
+                if (box.Right > root.ActualWidth + 2 || box.Bottom > root.ActualHeight + 2)
+                    yield return $"OUTSIDE  {what} ends at {box.Right:0},{box.Bottom:0} of {root.ActualWidth:0}x{root.ActualHeight:0}";
+            }
+        }
+    }
+
+    private static string Quote(string text) => "'" + (text.Length > 40 ? text[..40] + "..." : text).Replace("\r", " ").Replace("\n", " ") + "'";
 
     /// <summary>Opens a window that waits for an answer, takes its picture and closes it.</summary>
     private static void Dialog(Application app, Window main, string name, Action open)
