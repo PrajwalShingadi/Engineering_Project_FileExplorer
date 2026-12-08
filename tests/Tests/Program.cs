@@ -1,0 +1,789 @@
+// A tiny test runner, so no test packages are needed.  Run with:  dotnet run --project tests/Tests
+using ProjectFileTracker.Core;
+using ProjectFileTracker.Core.Services;
+
+var tests = new List<(string Name, Action<World> Body)>
+{
+    ("A01 New project creates root, five folders and a 'Project created' event", w =>
+    {
+        foreach (var f in ProjectService.DefaultFolders) Check.True(Directory.Exists(w.P(f)), f);
+        Check.Equal(5, w.T.Files.Folders(w.Id).Count);
+        Check.True(w.Events(EventKind.ProjectCreated).Single().Summary == "Project created");
+        w.Scan();
+        Check.Equal(0, w.Events(EventKind.FolderAdded).Count);
+    }),
+    ("A02 A file added outside the app appears after a scan", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        var f = w.File("a.txt");
+        Check.Equal(ItemStatus.Present, f.Status);
+        Check.True(f.Sha256 is not null && f.FolderId is not null);
+        Check.Equal("Detected at", w.Events(EventKind.FileAdded).Single().LabelText);
+    }),
+    ("A02b A file added while running appears shortly through the watcher", w =>
+    {
+        using var watch = new WatchService(w.T, TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1));
+        watch.Start(w.Project);
+        Thread.Sleep(500);
+        w.Write("Inputs/live.txt", "hello");
+        Check.Eventually(() => w.T.Files.Files(w.Id).Any(f => f.FileName == "live.txt"));
+    }),
+    ("R01 A new folder does not wait for a running check, and is recorded once", w =>
+    {
+        w.Write("Inputs/a.txt", "one");
+        using var paused = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var passes = 0;
+        w.T.Scans.BeforeApply = _ => { if (Interlocked.Increment(ref passes) == 1) { paused.Set(); release.Wait(10000); } };
+        var scan = Task.Run(() => w.Scan());
+        Check.True(paused.Wait(5000), "the check started");
+        var add = Task.Run(() => w.T.Projects.AddFolder(w.Id, w.Root, "While checking"));
+        var quick = add.Wait(3000);
+        release.Set();
+        Check.True(quick, "the new folder did not wait for the check");
+        Check.True(scan.Wait(10000), "the check finished");
+        Check.Equal(2, passes); // it started over with the new folder known
+        Check.Equal(ItemStatus.Present, w.Folder("While checking").Status);
+        Check.Equal(1, w.Events(EventKind.FolderAdded).Count);
+        Check.Equal(0, w.Events(EventKind.FolderMissing).Count);
+        Check.True(w.File("a.txt").Sha256 is not null);
+    }),
+    ("R02 A match answer given during a check is saved at once and not undone", w =>
+    {
+        w.Write("Inputs/a.txt", "same content"); w.Scan();
+        var id = w.File("a.txt").Id;
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/copy.txt"));
+        System.IO.File.Delete(w.P("Inputs/a.txt")); w.Scan();
+        var prompt = w.T.Matches.Pending(w.Id).Single();
+        using var paused = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var passes = 0;
+        w.T.Scans.BeforeApply = _ => { if (Interlocked.Increment(ref passes) == 1) { paused.Set(); release.Wait(10000); } };
+        var scan = Task.Run(() => w.Scan());
+        Check.True(paused.Wait(5000), "the check started");
+        var answer = Task.Run(() => w.T.Matches.Confirm(prompt.Id));
+        Check.Eventually(() => w.T.Matches.Pending(w.Id).Count == 0);
+        release.Set();
+        Check.True(Task.WaitAll(new[] { scan, answer }, 10000), "both finished");
+        Check.Equal(id, w.File("copy.txt").Id);
+        Check.Equal(ItemStatus.Present, w.File("copy.txt").Status);
+        Check.Equal(1, w.T.Files.Files(w.Id).Count);
+    }),
+    ("T1 Renaming in the app keeps notes and history, for a file and a whole folder", w =>
+    {
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old");
+        w.Write("Inputs/Old/a.txt", "one"); w.Write("Inputs/Old/gone.txt", "two"); w.Scan();
+        System.IO.File.Delete(w.P("Inputs/Old/gone.txt")); w.Scan();
+        var file = w.File("a.txt"); var folder = w.Folder("Old"); var gone = w.File("gone.txt");
+        w.T.Notes.Add(w.Id, TargetType.File, file.Id, "keep me");
+        var stamp = w.Stamp("Inputs/Old/a.txt");
+        var disk = new PlainDisk();
+        w.T.Actions.Rename(TargetType.Folder, folder.Id, "New", disk);
+        w.T.Actions.Rename(TargetType.File, file.Id, "b.txt", disk);
+        Check.Equal(stamp, w.Stamp("Inputs/New/b.txt"));
+        w.Scan();
+        Check.Equal(w.P("Inputs/New/b.txt"), w.T.Files.File(file.Id).CurrentPath);
+        Check.Equal(w.P("Inputs/New"), w.T.Files.Folder(folder.Id).CurrentPath);
+        Check.True(w.T.Files.File(gone.Id) is { Status: ItemStatus.Missing } g && g.CurrentPath == w.P("Inputs/New/gone.txt"), "a Missing record follows its folder");
+        Check.Equal(2, w.T.Files.Files(w.Id).Count);
+        Check.Equal(1, w.T.Notes.For(TargetType.File, file.Id).Count);
+        Check.Equal("Renamed in the app from Old", w.Events(EventKind.FolderRenamed).Single().Summary);
+        Check.Equal("Recorded at", w.Events(EventKind.FileRenamed).Single().LabelText);
+        Check.True(w.Events(EventKind.FileMoved).Count == 0 && w.T.Matches.Pending(w.Id).Count == 0, "nothing detected twice");
+    }),
+    ("T2 Rename never writes over anything and refuses bad names", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Inputs/b.txt", "two"); w.Scan();
+        var disk = new PlainDisk();
+        foreach (var bad in new[] { "b.txt", "", "x/y", "x:y", "what?", "CON", "nul.txt", "ends.", "~$x.docx" })
+            Check.Throws(() => w.T.Actions.Rename(TargetType.File, w.File("a.txt").Id, bad, disk));
+        Check.Equal("two", System.IO.File.ReadAllText(w.P("Inputs/b.txt")));
+        Check.Throws(() => w.T.Actions.Rename(TargetType.Project, w.Id, "Other", disk));
+        Check.Throws(() => w.T.Actions.Delete(TargetType.Project, w.Id, disk));
+        Check.Equal(0, disk.Done);
+    }),
+    ("T3 Copy and paste numbers the copies and never writes over", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Outputs/a.txt", "mine"); w.Scan();
+        var disk = new PlainDisk();
+        for (var i = 0; i < 2; i++) w.T.Actions.Paste(w.Id, w.P("Outputs"), new[] { w.P("Inputs/a.txt") }, false, disk);
+        Check.Equal("mine", System.IO.File.ReadAllText(w.P("Outputs/a.txt")));
+        Check.Equal("one", System.IO.File.ReadAllText(w.P("Outputs/a - Copy.txt")));
+        Check.True(System.IO.File.Exists(w.P("Outputs/a - Copy (2).txt")) && System.IO.File.Exists(w.P("Inputs/a.txt")));
+        var folder = w.T.Actions.Paste(w.Id, w.Root, new[] { w.P("Inputs") }, false, disk).Pasted.Single();
+        Check.Equal(w.P("Inputs - Copy"), folder);
+        w.Scan();
+        Check.True(w.T.Files.Files(w.Id).Count == 5 && w.T.Matches.Pending(w.Id).Count == 0, "copies are new files");
+        var into = w.T.Actions.Paste(w.Id, w.P("Inputs"), new[] { w.P("Inputs"), w.Root, w.P("nothing") }, false, disk);
+        Check.True(into.Pasted.Count == 0 && into.Problems.Count == 3, "into itself and missing are refused");
+        Check.Throws(() => w.T.Actions.Paste(w.Id, w.Base, new[] { w.P("Inputs/a.txt") }, false, disk));
+    }),
+    ("T4 Cut and paste moves the records along; outside files can be brought in", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Outputs/a.txt", "other"); w.Scan();
+        var moved = w.T.Files.Files(w.Id).Single(f => f.CurrentPath == w.P("Inputs/a.txt"));
+        w.T.Notes.Add(w.Id, TargetType.File, moved.Id, "keep me");
+        var outside = Path.Combine(w.Base, "from mail.pdf");
+        System.IO.File.WriteAllText(outside, "pdf");
+        var disk = new PlainDisk();
+        var result = w.T.Actions.Paste(w.Id, w.P("Outputs"), new[] { moved.CurrentPath, outside }, true, disk);
+        Check.True(result.Problems.Count == 0 && !System.IO.File.Exists(outside));
+        var now = w.T.Files.File(moved.Id);
+        Check.True(now.CurrentPath == w.P("Outputs/a (2).txt") && now.FolderId == w.Folder("Outputs").Id, now.CurrentPath);
+        w.Scan();
+        Check.Equal("Moved in the app", w.Events(EventKind.FileMoved).Single().Summary);
+        Check.True(w.File("from mail.pdf").Status == ItemStatus.Present && w.T.Matches.Pending(w.Id).Count == 0);
+        Check.Equal(3, w.T.Files.Files(w.Id).Count);
+        var again = w.T.Actions.Paste(w.Id, w.P("Outputs"), new[] { now.CurrentPath }, true, disk);
+        Check.True(again.Pasted.Count == 0 && again.Problems.Count == 0, "moving to where it is does nothing");
+    }),
+    ("T5 Moving between projects, or moving a project folder, is refused", w =>
+    {
+        var other = w.T.Projects.Create("Other", Path.Combine(w.Base, "other"));
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        var disk = new PlainDisk();
+        var across = w.T.Actions.Paste(other.Id, other.RootPath, new[] { w.P("Inputs/a.txt"), w.Root }, true, disk);
+        Check.True(across.Problems.Count == 2 && disk.Done == 0);
+        var whole = w.T.Actions.Paste(w.Id, w.Root, new[] { w.Base }, true, disk);
+        Check.True(whole.Problems.Count == 1 && disk.Done == 0);
+        Check.Equal(1, w.T.Actions.Paste(other.Id, other.RootPath, new[] { w.P("Inputs/a.txt") }, false, disk).Pasted.Count);
+    }),
+    ("T6 Delete goes to the Recycle Bin, keeps records and notes, and can come back", w =>
+    {
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old");
+        w.Write("Inputs/Old/a.txt", "one"); w.Scan();
+        var file = w.File("a.txt"); var folder = w.Folder("Old");
+        w.T.Notes.Add(w.Id, TargetType.File, file.Id, "keep me");
+        Check.Equal(1, w.T.Actions.CountInside(folder.Id));
+        var disk = new PlainDisk { Bin = Path.Combine(w.Base, "bin") };
+        w.T.Actions.Delete(TargetType.Folder, folder.Id, disk);
+        Check.True(!Directory.Exists(w.P("Inputs/Old")));
+        Check.True(w.T.Files.File(file.Id).Status == ItemStatus.Missing && w.T.Files.Folder(folder.Id).Status == ItemStatus.Missing);
+        w.Scan(); w.Scan();
+        Check.Equal("Moved to the Recycle Bin from the app", w.Events(EventKind.FolderMissing).Single().Summary);
+        Check.Equal(1, w.Events(EventKind.FileMissing).Count);
+        Directory.Move(disk.Last!, w.P("Inputs/Old")); w.Scan();
+        Check.True(w.T.Files.File(file.Id).Status == ItemStatus.Present && w.T.Notes.For(TargetType.File, file.Id).Count == 1);
+        var no = new PlainDisk { Bin = null };
+        Check.Throws(() => w.T.Actions.Delete(TargetType.File, file.Id, no));
+        Check.True(System.IO.File.Exists(w.P("Inputs/Old/a.txt")) && no.Done == 0, "no Recycle Bin, no delete");
+    }),
+    ("T7 A cancelled or failed action changes no records", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Inputs/b.txt", "two"); w.Scan();
+        var disk = new PlainDisk { Cancel = true, Bin = Path.Combine(w.Base, "bin") };
+        Check.Throws(() => w.T.Actions.Rename(TargetType.File, w.File("a.txt").Id, "c.txt", disk));
+        Check.Throws(() => w.T.Actions.Delete(TargetType.File, w.File("a.txt").Id, disk));
+        var paste = w.T.Actions.Paste(w.Id, w.P("Outputs"), new[] { w.P("Inputs/a.txt"), w.P("Inputs/b.txt") }, true, disk);
+        Check.True(paste.Pasted.Count == 0 && paste.Problems.Count == 0, "cancel stops quietly");
+        Check.True(w.File("a.txt").CurrentPath == w.P("Inputs/a.txt") && w.File("a.txt").Status == ItemStatus.Present);
+        Check.True(!w.T.Scans.Scan(w.Id).Retry, "the check is free again");
+    }),
+    ("T8 A check during a file action waits its turn", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        ScanResult? during = null;
+        var disk = new PlainDisk();
+        disk.Meanwhile = () => during = w.T.Scans.Scan(w.Id);
+        w.T.Actions.Rename(TargetType.File, w.File("a.txt").Id, "b.txt", disk);
+        Check.True(during is { Retry: true, Changed: false }, "the check said try again");
+        Check.True(!w.T.Scans.Scan(w.Id).Retry && w.Events(EventKind.FileRenamed).Count == 1);
+    }),
+    ("T9 New files are created blank, recorded once, and never replace one", w =>
+    {
+        var doc = w.T.Actions.NewFile(w.Id, w.P("Outputs"), "Letter", NewFileKind.Word);
+        w.T.Actions.NewFile(w.Id, w.P("Outputs"), "Sheet.xlsx", NewFileKind.Excel);
+        w.T.Actions.NewFile(w.Id, w.Root, "Read me", NewFileKind.Text);
+        Check.Equal("Letter.docx", doc.FileName);
+        Check.True(doc.FolderId == w.Folder("Outputs").Id && new FileInfo(w.P("Read me.txt")).Length == 0);
+        w.Scan();
+        Check.Equal(3, w.Events(EventKind.FileAdded).Count);
+        Check.Throws(() => w.T.Actions.NewFile(w.Id, w.P("Outputs"), "Letter", NewFileKind.Word));
+        Check.Throws(() => w.T.Actions.NewFile(w.Id, w.Base, "x", NewFileKind.Text));
+        if (Environment.GetEnvironmentVariable("KEEP_BLANKS") is { } keep)
+            foreach (var n in new[] { "Outputs/Letter.docx", "Outputs/Sheet.xlsx" }) System.IO.File.Copy(w.P(n), Path.Combine(keep, Path.GetFileName(n)), true);
+    }),
+    ("R03 Closing stops a running check without changing records", w =>
+    {
+        w.Write("Inputs/a.txt", "one");
+        using var paused = new ManualResetEventSlim();
+        w.T.Scans.BeforeApply = _ => { paused.Set(); Thread.Sleep(500); };
+        var scan = Task.Run(() => w.Scan());
+        Check.True(paused.Wait(5000), "the check started");
+        w.T.Scans.CancelAndWait();
+        Check.Throws(() => scan.GetAwaiter().GetResult());
+        Check.Equal(0, w.T.Files.Files(w.Id).Count);
+        w.T.Scans.BeforeApply = null;
+        w.Scan();
+        Check.Equal(1, w.T.Files.Files(w.Id).Count);
+    }),
+    ("A03 Rename while closed keeps notes and logs Renamed, Detected at", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        var id = w.File("a.txt").Id;
+        w.T.Notes.Add(w.Id, TargetType.File, id, "keep me");
+        w.Reopen();
+        w.Move("Inputs/a.txt", "Inputs/b.txt"); w.Scan();
+        Check.Equal(id, w.File("b.txt").Id);
+        Check.Equal("keep me", w.T.Notes.For(TargetType.File, id).Single().Body);
+        Check.Equal("Detected at", w.Events(EventKind.FileRenamed).Single().LabelText);
+        Check.Equal(0, w.Events(EventKind.FileModified).Count);
+    }),
+    ("A04 Move on the same drive logs Moved", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        var id = w.File("a.txt").Id;
+        w.Move("Inputs/a.txt", "Outputs/a.txt"); w.Scan();
+        Check.Equal(id, w.File("a.txt").Id);
+        Check.Equal(1, w.Events(EventKind.FileMoved).Count);
+        Check.Equal(0, w.Events(EventKind.FileRenamed).Count);
+    }),
+    ("A05 Delete marks Missing and keeps the record", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        System.IO.File.Delete(w.P("Inputs/a.txt")); w.Scan(); w.Scan();
+        Check.Equal(ItemStatus.Missing, w.File("a.txt").Status);
+        Check.Equal("Detected at", w.Events(EventKind.FileMissing).Single().LabelText);
+    }),
+    ("A06 Copy then delete the original asks first", w =>
+    {
+        w.Write("Inputs/a.txt", "same content"); w.Scan();
+        var id = w.File("a.txt").Id;
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/copy.txt"));
+        System.IO.File.Delete(w.P("Inputs/a.txt")); w.Scan(); w.Scan();
+        Check.Equal(ItemStatus.Missing, w.File("a.txt").Status);
+        Check.Equal(1, w.T.Files.Files(w.Id).Count);
+        var prompt = w.T.Matches.Pending(w.Id).Single();
+        Check.Equal(1, w.Events(EventKind.MatchPrompted).Count);
+        w.T.Matches.Confirm(prompt.Id);
+        Check.Equal(id, w.File("copy.txt").Id);
+        Check.Equal(ItemStatus.Present, w.File("copy.txt").Status);
+        Check.Equal("Recorded at", w.Events(EventKind.MatchConfirmed).Single().LabelText);
+        Check.Equal(0, w.T.Matches.Pending(w.Id).Count);
+    }),
+    ("A06b Rejecting keeps Missing, adds the copy, and does not ask again", w =>
+    {
+        w.Write("Inputs/a.txt", "same content"); w.Scan();
+        var id = w.File("a.txt").Id;
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/copy.txt"));
+        System.IO.File.Delete(w.P("Inputs/a.txt")); w.Scan();
+        w.T.Matches.Reject(w.Id, false, id); w.Scan();
+        Check.Equal(ItemStatus.Missing, w.File("a.txt").Status);
+        Check.True(w.File("copy.txt").Id != id);
+        Check.Equal(0, w.T.Matches.Pending(w.Id).Count);
+        Check.Equal(1, w.Events(EventKind.MatchRejected).Count);
+    }),
+    ("A07 Save in place (replace) stays linked, Modified, no note", w =>
+    {
+        w.Write("Inputs/doc.docx", "v1"); w.Scan();
+        var before = w.File("doc.docx");
+        w.Write("Inputs/save.tmp", "version two");
+        System.IO.File.Move(w.P("Inputs/save.tmp"), w.P("Inputs/doc.docx"), true); w.Scan();
+        var after = w.File("doc.docx");
+        Check.Equal(before.Id, after.Id);
+        Check.True(before.FileId != after.FileId, "file id changed");
+        Check.Equal(1, w.Events(EventKind.FileModified).Count);
+        Check.Equal(0, w.T.Notes.For(TargetType.File, after.Id).Count);
+        Check.Equal(0, w.T.Matches.Pending(w.Id).Count);
+    }),
+    ("A08 Notes cannot be edited; a correction keeps both", w =>
+    {
+        var first = w.T.Notes.Add(w.Id, TargetType.Project, w.Id, "VM is old");
+        w.T.Notes.Add(w.Id, TargetType.Project, w.Id, "VM is new", first.Id);
+        var notes = w.T.Notes.For(TargetType.Project, w.Id);
+        Check.Equal(2, notes.Count);
+        Check.Equal(first.Id, notes[0].CorrectsNoteId!.Value);
+        Check.Throws(() => w.T.Db.Execute("UPDATE Note SET Body='x'"));
+        Check.Throws(() => w.T.Db.Execute("DELETE FROM Note"));
+        Check.Throws(() => w.T.Db.Execute("UPDATE Event SET Summary='x'"));
+        Check.Throws(() => w.T.Db.Execute("DELETE FROM Event"));
+        Check.Throws(() => w.T.Db.Execute("DELETE FROM Folder"));
+    }),
+    ("A09 App actions never change timestamps of user files and folders", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Write("Emails/m.msg", "mail"); Directory.CreateDirectory(w.P("Outputs/sub"));
+        string[] watched = { "Inputs", "Inputs/a.txt", "Emails/m.msg", "Outputs", "Outputs/sub" };
+        var before = watched.Select(w.Stamp).ToList();
+        Thread.Sleep(30);
+        w.Scan();
+        w.T.Notes.Add(w.Id, TargetType.File, w.File("a.txt").Id, "note");
+        var mail = w.T.Emails.List(w.Id).Single();
+        w.T.Emails.SetDetails(mail.Id, EmailDirection.Received, new DateOnly(2026, 12, 2), null, null);
+        BackupService.Backup(w.T);
+        w.Scan();
+        w.T.Projects.Remove(w.Id);
+        Check.True(before.SequenceEqual(watched.Select(w.Stamp)), "timestamps changed");
+    }),
+    ("A10 Ambiguous match links nothing until answered", w =>
+    {
+        w.Write("Inputs/a.txt", "dup"); w.Scan();
+        var id = w.File("a.txt").Id;
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/b.txt"));
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/c.txt"));
+        System.IO.File.Delete(w.P("Inputs/a.txt")); w.Scan(); w.Scan();
+        Check.Equal(2, w.T.Matches.Pending(w.Id).Count);
+        Check.Equal(1, w.T.Files.Files(w.Id).Count);
+        w.T.Matches.Confirm(w.T.Matches.Pending(w.Id).First(p => p.CandidatePath.EndsWith("c.txt")).Id);
+        Check.Equal(id, w.File("c.txt").Id);
+        Check.True(w.File("b.txt").Id != id);
+    }),
+    ("A11 Labels are correct and nothing says 'happened at'", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        w.T.Notes.Add(w.Id, TargetType.Project, w.Id, "n");
+        w.T.Dates.Add(w.Id, "Inputs received", new DateOnly(2026, 11, 30));
+        var all = w.T.Timeline.List(w.Id);
+        Check.True(all.All(e => !(e.Summary + e.LabelText + e.Details).Contains("happened at", StringComparison.OrdinalIgnoreCase)));
+        Check.True(all.Where(e => e.Kind is EventKind.FileAdded).All(e => e.LabelText == "Detected at"));
+        Check.True(all.Where(e => e.Kind is EventKind.NoteAdded or EventKind.ProjectCreated).All(e => e.LabelText == "Recorded at"));
+        var entered = all.Single(e => e.Kind == EventKind.DateEntered);
+        Check.Equal("Entered date", entered.LabelText);
+        Check.Equal("30 Nov 2026", entered.TimeText);
+    }),
+    ("A12 Saved email appears; direction, date and note can be set", w =>
+    {
+        w.Write("Emails/Query on IO list.msg", "x"); w.Write("Inputs/not-mail-folder.msg", "y"); w.Scan();
+        var mail = w.T.Emails.List(w.Id).Single();
+        Check.Equal("Query on IO list", mail.Title);
+        Check.True(mail.Direction is null && mail.MessageDate is null);
+        w.T.Emails.SetDetails(mail.Id, EmailDirection.Received, new DateOnly(2026, 12, 2), null, null);
+        w.T.Notes.Add(w.Id, TargetType.Email, mail.Id, "client asks for revision");
+        mail = w.T.Emails.List(w.Id).Single();
+        Check.Equal(EmailDirection.Received, mail.Direction!.Value);
+        Check.Equal(1, w.Events(EventKind.EmailAdded).Count);
+    }),
+    ("A13 Removing a project deletes nothing on disk", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        w.T.Projects.Remove(w.Id);
+        Check.True(System.IO.File.Exists(w.P("Inputs/a.txt")));
+        Check.Equal(0, w.T.Projects.List().Count);
+    }),
+    ("E1 A copy with the original present is simply Added", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/b.txt")); w.Scan();
+        Check.Equal(2, w.T.Files.Files(w.Id).Count);
+        Check.Equal(0, w.T.Matches.Pending(w.Id).Count);
+    }),
+    ("E2 Edit in place logs Modified", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        w.Write("Inputs/a.txt", "one and more"); w.Scan(); w.Scan();
+        Check.Equal(1, w.Events(EventKind.FileModified).Count);
+    }),
+    ("E3 Renamed and edited while closed logs both", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        w.Move("Inputs/a.txt", "Inputs/z.txt"); w.Write("Inputs/z.txt", "changed text"); w.Scan();
+        Check.Equal(1, w.Events(EventKind.FileRenamed).Count);
+        Check.Equal(1, w.Events(EventKind.FileModified).Count);
+    }),
+    ("E4 Renamed with a new file under the old name asks before notes move", w =>
+    {
+        w.Write("Inputs/A.docx", "original"); w.Scan();
+        var id = w.File("A.docx").Id;
+        w.T.Notes.Add(w.Id, TargetType.File, id, "belongs to original");
+        w.Move("Inputs/A.docx", "Inputs/A_old.docx"); w.Write("Inputs/A.docx", "brand new file"); w.Scan(); w.Scan();
+        var pending = w.T.Matches.Pending(w.Id);
+        Check.Equal(2, pending.Count);
+        Check.Equal(1, w.T.Files.Files(w.Id).Count);
+        w.T.Matches.Confirm(pending.Single(p => p.CandidatePath.EndsWith("A_old.docx")).Id);
+        Check.Equal(id, w.File("A_old.docx").Id);
+        Check.True(w.File("A.docx").Id != id);
+        Check.Equal(0, w.T.Matches.Pending(w.Id).Count);
+    }),
+    ("E5 Two files swapping names follow their file IDs without questions", w =>
+    {
+        w.Write("Inputs/a.txt", "aaa"); w.Write("Inputs/b.txt", "bbbbbb"); w.Scan();
+        var a = w.File("a.txt").Id; var b = w.File("b.txt").Id;
+        w.Move("Inputs/a.txt", "Inputs/x"); w.Move("Inputs/b.txt", "Inputs/a.txt"); w.Move("Inputs/x", "Inputs/b.txt"); w.Scan();
+        Check.Equal(a, w.File("b.txt").Id);
+        Check.Equal(b, w.File("a.txt").Id);
+        Check.Equal(0, w.T.Matches.Pending(w.Id).Count);
+    }),
+    ("E6 Renaming a folder keeps folder and file records and notes", w =>
+    {
+        Directory.CreateDirectory(w.P("Inputs/Site")); w.Write("Inputs/Site/a.txt", "one"); w.Scan();
+        var folder = w.T.Files.Folders(w.Id).Single(f => f.Name == "Site").Id;
+        var file = w.File("a.txt").Id;
+        Directory.Move(w.P("Inputs/Site"), w.P("Inputs/Plant")); w.Scan();
+        Check.Equal(folder, w.T.Files.Folders(w.Id).Single(f => f.Name == "Plant").Id);
+        Check.Equal(file, w.File("a.txt").Id);
+        Check.Equal(1, w.Events(EventKind.FolderRenamed).Count);
+        Check.Equal(1, w.Events(EventKind.FileMoved).Count);
+    }),
+    ("E7 Ignored names are not tracked", w =>
+    {
+        foreach (var n in new[] { "~$a.docx", "x.tmp", "Thumbs.db", "desktop.ini" }) w.Write("Inputs/" + n, "z");
+        w.Scan();
+        Check.Equal(0, w.T.Files.Files(w.Id).Count);
+    }),
+    ("E8 A locked file is skipped with a warning and picked up later", w =>
+    {
+        w.Write("Inputs/locked.txt", "secret");
+        using (new FileStream(w.P("Inputs/locked.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var r = w.T.Scans.Scan(w.Id); w.Scan();
+            Check.True(r.Retry);
+            Check.Equal(0, w.T.Files.Files(w.Id).Count);
+            Check.Equal(1, w.Events(EventKind.ScanWarning).Count);
+        }
+        w.Scan();
+        Check.Equal(1, w.T.Files.Files(w.Id).Count);
+    }),
+    ("E9 Missing project folder changes nothing, and can be located again", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        var id = w.File("a.txt").Id;
+        var elsewhere = w.Root + "-moved";
+        Directory.Move(w.Root, elsewhere);
+        Check.True(w.T.Scans.Scan(w.Id).RootMissing);
+        Check.Equal(ItemStatus.Present, w.File("a.txt").Status);
+        w.T.Projects.LocateRoot(w.Id, elsewhere); w.Scan();
+        Check.Equal(id, w.File("a.txt").Id);
+        Check.Equal(0, w.Events(EventKind.FileMissing).Count + w.Events(EventKind.FileMoved).Count + w.Events(EventKind.FileAdded).Count - 1);
+    }),
+    ("E10 A deleted file that is moved back is found again", w =>
+    {
+        w.Write("Inputs/a.txt", "one"); w.Scan();
+        var id = w.File("a.txt").Id;
+        var outside = Path.Combine(w.Base, "bin.txt");
+        System.IO.File.Move(w.P("Inputs/a.txt"), outside); w.Scan();
+        System.IO.File.Move(outside, w.P("Inputs/a.txt")); w.Scan();
+        Check.Equal(id, w.File("a.txt").Id);
+        Check.Equal(ItemStatus.Present, w.File("a.txt").Status);
+        Check.Equal(1, w.Events(EventKind.FileFound).Count);
+    }),
+    ("M1 Sections come from subfolders, replies form a timeline", w =>
+    {
+        var io = w.T.Emails.AddSection(w.Id, "Hardware");
+        Check.True(Directory.Exists(w.P("Emails/Hardware")));
+        w.Write("Emails/Hardware/Query.msg", "1"); w.Write("Emails/Hardware/Reply.msg", "22"); w.Write("Emails/Other.eml", "333"); w.Scan();
+        Email M(string t) => w.T.Emails.List(w.Id).Single(e => e.Title == t);
+        Check.Equal("Hardware", M("Query").SectionName);
+        Check.Equal("No section", M("Other").SectionName);
+        w.T.Emails.SetDetails(M("Query").Id, EmailDirection.Received, new DateOnly(2026, 12, 2), null, null);
+        w.T.Emails.SetDetails(M("Reply").Id, EmailDirection.Sent, new DateOnly(2026, 12, 3), null, M("Query").Id);
+        var thread = w.T.Emails.Threads(w.Id, io.Id).Single();
+        Check.Equal("Reply", thread.Replies.Single().Email.Title);
+        Check.Throws(() => w.T.Emails.SetDetails(M("Query").Id, EmailDirection.Received, new DateOnly(2026, 12, 2), null, M("Reply").Id));
+        w.T.Emails.SetDetails(M("Other").Id, EmailDirection.Sent, new DateOnly(2026, 12, 4), io.Id, null);
+        Check.Equal("Hardware", M("Other").SectionName);
+        Check.True(System.IO.File.Exists(w.P("Emails/Other.eml")), "app must not move mail");
+    }),
+    ("T1 Tasks: schedule order, overdue, edits logged with old and new", w =>
+    {
+        var later = w.T.Tasks.Create(w.Id, "later", "", new DateOnly(2027, 1, 1), WorkStatus.NotStarted, null);
+        var soon = w.T.Tasks.Create(w.Id, "soon", "", new DateOnly(2026, 1, 1), WorkStatus.NotStarted, null);
+        w.T.Tasks.Create(w.Id, "undated", "", null, WorkStatus.NotStarted, null);
+        Check.Equal("soon,later,undated", string.Join(",", w.T.Tasks.List(w.Id).Select(t => t.Title)));
+        Check.True(soon.IsOverdueOn(new DateOnly(2026, 12, 4)) && !later.IsOverdueOn(new DateOnly(2026, 12, 4)));
+        w.T.Tasks.Update(soon.Id, "soon", "", soon.DueDate, WorkStatus.Done, null, Array.Empty<long>());
+        Check.True(w.Events(EventKind.TaskEdited).Single().Details.Contains("Not started -> Done"));
+        Check.Equal(1, w.Events(EventKind.TaskCompleted).Count);
+    }),
+    ("P1 Progress grows with tasks inside milestones", w =>
+    {
+        var design = w.T.Milestones.Add(w.Id, "Design", 40, null);
+        var test = w.T.Milestones.Add(w.Id, "Testing", 60, null);
+        for (var i = 0; i < 4; i++) w.T.Tasks.Create(w.Id, "d" + i, "", null, i < 3 ? WorkStatus.Done : WorkStatus.NotStarted, design.Id);
+        Check.Near(30, w.T.Milestones.Progress(w.Id).Percent);
+        w.T.Milestones.Update(test.Id, "Testing", 60, null, new DateOnly(2026, 12, 4));
+        Check.Near(90, w.T.Milestones.Progress(w.Id).Percent);
+        Check.Throws(() => w.T.Milestones.Add(w.Id, "too much", 1, null));
+    }),
+    ("P2 Without milestones progress is tasks done", w =>
+    {
+        w.T.Tasks.Create(w.Id, "a", "", null, WorkStatus.Done, null);
+        w.T.Tasks.Create(w.Id, "b", "", null, WorkStatus.NotStarted, null);
+        Check.Near(50, w.T.Milestones.Progress(w.Id).Percent);
+    }),
+    ("D1 A wrong date is corrected, original kept", w =>
+    {
+        var id = w.T.Dates.Add(w.Id, "Outputs given", new DateOnly(2026, 12, 1), "first");
+        w.T.Dates.Add(w.Id, "Outputs given", new DateOnly(2026, 12, 2), "", null, id);
+        Check.Equal(2, w.T.Dates.List(w.Id).Count);
+        Check.True(w.T.Dates.List(w.Id).Single(d => d.Id == id).IsCorrected);
+        Check.Throws(() => w.T.Db.Execute("UPDATE DatedEvent SET Kind='x'"));
+    }),
+    ("X1 A template is copied; Correspondence becomes the mail folder with its sections", w =>
+    {
+        var template = Path.Combine(w.Base, "template");
+        string In(string r) => Path.Combine(template, r.Replace('/', Path.DirectorySeparatorChar));
+        foreach (var d in new[] { "5.1 Common/5.1.1 Correspondence/Partner-to-Us", "5.1 Common/5.1.1 Correspondence/Us-to-Partner", "5.3 Design Output/Empty" })
+            Directory.CreateDirectory(In(d));
+        System.IO.File.WriteAllText(In("5.1 Common/List .xlsx"), "starter");
+        System.IO.File.WriteAllText(In("5.1 Common/~$List .xlsx"), "lock");
+        System.IO.File.WriteAllText(In("5.3 Design Output/Thumbs.db"), "x");
+        var root = Path.Combine(w.Base, "templated");
+        Directory.CreateDirectory(Path.Combine(root, "5.1 Common"));
+        var p = w.T.Projects.Create("Templated", root, "", "Engineering", "", template);
+        w.T.Scans.Scan(p.Id);
+        Check.Equal(6, w.T.Files.Folders(p.Id).Count);
+        Check.True(!Directory.Exists(Path.Combine(root, "Inputs")), "no default folders with a template");
+        Check.Equal("List .xlsx", w.T.Files.Files(p.Id).Single().FileName);
+        Check.True(!System.IO.File.Exists(Path.Combine(root, "5.3 Design Output", "Thumbs.db")));
+        Check.Equal("Partner-to-Us,Us-to-Partner", string.Join(",", w.T.Emails.Sections(p.Id).Select(s => s.Name)));
+        Check.Equal("5.1.1 Correspondence", w.T.Emails.EmailsFolder(p.Id)!.Name);
+        Check.Equal(0, w.T.Timeline.List(p.Id, kind: EventKind.FolderAdded).Count);
+        System.IO.File.WriteAllText(Path.Combine(w.T.Emails.EmailsFolder(p.Id)!.CurrentPath, "Partner-to-Us", "q.msg"), "m");
+        w.T.Scans.Scan(p.Id);
+        Check.Equal("Partner-to-Us", w.T.Emails.List(p.Id).Single().SectionName);
+        w.T.Emails.AddSection(p.Id, "Vendor");
+    }),
+    ("X2 Template never overwrites; a template without mails gets an Emails folder", w =>
+    {
+        var template = Path.Combine(w.Base, "t2");
+        Directory.CreateDirectory(Path.Combine(template, "Drawings"));
+        System.IO.File.WriteAllText(Path.Combine(template, "readme.txt"), "from template");
+        var root = Path.Combine(w.Base, "p2");
+        Directory.CreateDirectory(root);
+        System.IO.File.WriteAllText(Path.Combine(root, "readme.txt"), "mine");
+        var p = w.T.Projects.Create("Two", root, templatePath: template);
+        Check.Equal("mine", System.IO.File.ReadAllText(Path.Combine(root, "readme.txt")));
+        Check.Equal("Emails", w.T.Emails.EmailsFolder(p.Id)!.Name);
+        Check.Throws(() => w.T.Projects.Create("Three", Path.Combine(template, "inside"), templatePath: template));
+        Check.Throws(() => w.T.Projects.Create("Four", Path.Combine(w.Base, "p4"), templatePath: Path.Combine(w.Base, "nope")));
+        Check.True(!Directory.Exists(Path.Combine(w.Base, "p4")));
+    }),
+    ("X3 Switched-off template folders and their files are not created; the choice is remembered", w =>
+    {
+        var template = Path.Combine(w.Base, "t3");
+        string Rel(string r) => r.Replace('/', Path.DirectorySeparatorChar);
+        foreach (var d in new[] { "A/Correspondence/In", "A/Correspondence/Out", "B/B1/B2", "B/B3", "C" })
+            Directory.CreateDirectory(Path.Combine(template, Rel(d)));
+        System.IO.File.WriteAllText(Path.Combine(template, Rel("C/c.txt")), "c");
+        System.IO.File.WriteAllText(Path.Combine(template, Rel("B/B3/b.txt")), "b");
+        var plan = TemplatePlan.Read(template);
+        var s = new FolderSelection(plan, Array.Empty<string>());
+        s.Set("B", false); s.Set("C", false); s.Set("A", false); s.Set(Rel("A/Correspondence/Out"), false);
+        Check.True(s.IsOn("A") && s.IsOn(Rel("A/Correspondence")) && s.IsLocked("A"), "mail folder stays");
+        Check.True(!s.IsOn(Rel("B/B1/B2")), "children follow parent");
+        s.Set(Rel("B/B1/B2"), true);
+        Check.True(s.IsOn("B") && s.IsOn(Rel("B/B1")) && !s.IsOn(Rel("B/B3")), "parents follow child");
+        w.T.SaveSkippedFolders(template, s.Skipped());
+        w.Reopen();
+        var skip = w.T.SkippedFolders(template);
+        Check.Equal(string.Join(",", s.Skipped()), string.Join(",", skip));
+        var root = Path.Combine(w.Base, "p3");
+        var p = w.T.Projects.Create("Three", root, templatePath: template, skipFolders: skip);
+        w.T.Scans.Scan(p.Id);
+        Check.True(Directory.Exists(Path.Combine(root, Rel("B/B1/B2"))) && Directory.Exists(Path.Combine(root, Rel("A/Correspondence"))));
+        foreach (var off in new[] { "C", "B/B3", "A/Correspondence/Out" }) Check.True(!Directory.Exists(Path.Combine(root, Rel(off))), off);
+        Check.Equal(0, w.T.Files.Files(p.Id).Count);
+        Check.Equal(0, w.T.Matches.Pending(p.Id).Count);
+        Check.Equal("A" + Path.DirectorySeparatorChar + "Correspondence", w.T.Emails.EmailsFolder(p.Id)!.RelativePath);
+        Check.True(Directory.Exists(Path.Combine(template, "C")), "template untouched");
+    }),
+    ("S1 Setup rules: duplicate name, overlap, missing path; existing folders are reused", w =>
+    {
+        Check.Throws(() => w.T.Projects.Create("demo", Path.Combine(w.Base, "other")));
+        Check.Throws(() => w.T.Projects.Create("inner", w.P("Inputs/inner")));
+        Check.Throws(() => w.T.Projects.Create("nowhere", Path.Combine(w.Base, "no", "such", "path")));
+        var root = Path.Combine(w.Base, "existing");
+        Directory.CreateDirectory(Path.Combine(root, "Inputs"));
+        System.IO.File.WriteAllText(Path.Combine(root, "Inputs", "old.txt"), "old");
+        var p = w.T.Projects.Create("Existing – ünïcode", root, "it's got 'quotes'", "Engineering", "general");
+        w.T.Scans.Scan(p.Id);
+        Check.Equal("old", System.IO.File.ReadAllText(Path.Combine(root, "Inputs", "old.txt")));
+        Check.Equal(1, w.T.Files.Files(p.Id).Count);
+        Check.Equal("Existing – ünïcode", w.T.Projects.Get(p.Id).Name);
+        Check.Equal("", w.T.Projects.Create("empty", Path.Combine(w.Base, "empty")).Description);
+    }),
+    ("M1 The map holds a whole project: folders first, numbers in natural order, Missing last", w =>
+    {
+        foreach (var n in new[] { "5.10 Later", "5.2 Early" }) w.T.Projects.AddFolder(w.Id, w.P("Inputs"), n);
+        w.Write("Inputs/file10.pdf", "ten"); w.Write("Inputs/file2.pdf", "two!"); w.Write("Inputs/gone.txt", "x");
+        w.Write("Inputs/5.2 Early/deep.txt", "deep"); w.Scan();
+        System.IO.File.Delete(w.P("Inputs/gone.txt")); w.Scan();
+        w.T.Notes.Add(w.Id, TargetType.Folder, w.Folder("Inputs").Id, "what this is");
+        var root = w.T.Browse.Map(w.Project, true);
+        var inputs = root.Children.Single(c => c.Entry.Name == "Inputs");
+        Check.Equal("5.2 Early|5.10 Later|file2.pdf|file10.pdf|gone.txt", string.Join("|", inputs.Children.Select(c => c.Entry.Name)));
+        Check.True(inputs.Children[^1].Entry.Missing && inputs.Entry.Notes == 1);
+        Check.Equal("deep.txt", inputs.Children[0].Children.Single().Entry.Name);
+        Check.Equal(5, root.Children.Count);
+        var closed = w.T.Browse.Map(w.Project, false);
+        Check.True(closed.Children.Count == 0 && closed.Inside == root.Inside && root.Inside == 10, $"closed project counts, {closed.Inside}");
+    }),
+    ("M1b Big folders start closed, closed folders count what is inside, and the user's choice stays", w =>
+    {
+        for (var n = 0; n < 12; n++) w.Write($"Inputs/big{n}.txt", "x" + n);
+        w.Write("Outputs/small1.txt", "a"); w.Write("Outputs/small2.txt", "b"); w.Scan();
+        var folds = new FoldState();
+        var root = w.T.Browse.Map(w.Project, true, folds);
+        var inputs = root.Children.Single(c => c.Entry.Name == "Inputs");
+        var outputs = root.Children.Single(c => c.Entry.Name == "Outputs");
+        Check.True(!inputs.Open && inputs.Children.Count == 0 && inputs.Inside == 12 && inputs.CanFold, $"a folder of 12 starts closed, {inputs.Inside}");
+        Check.True(outputs.Open && outputs.Children.Count == 2 && outputs.CanFold, "a folder of 2 stays open");
+        folds.Closed.Remove(inputs.Entry.Id!.Value);
+        Check.Equal(12, w.T.Browse.Map(w.Project, true, folds).Children.Single(c => c.Entry.Name == "Inputs").Children.Count);
+        folds.Closed.Add(outputs.Entry.Id!.Value);
+        var again = w.T.Browse.Map(w.Project, true, folds);
+        Check.True(again.Children.Single(c => c.Entry.Name == "Outputs").Inside == 2, "a folder closed by the user shows its count");
+        Check.True(again.Children.Single(c => c.Entry.Name == "Inputs").Open, "a folder opened by the user is not closed again");
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Deep");
+        w.Write("Inputs/Deep/a.txt", "a"); w.Scan();
+        folds.Closed.Add(again.Children.Single(c => c.Entry.Name == "Inputs").Entry.Id!.Value);
+        var nested = w.T.Browse.Map(w.Project, true, folds).Children.Single(c => c.Entry.Name == "Inputs");
+        Check.Equal(14, nested.Inside); // 12 files, the folder and its file
+        Check.Equal(0, w.T.Browse.Map(w.Project, true).Children.Count(c => c.Entry.Name == "Inputs" && !c.Open));
+    }),
+    ("M2 Every record is on the map exactly once, including waiting and shared places", w =>
+    {
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old");
+        w.Write("Inputs/Old/a.txt", "same content"); w.Scan();
+        System.IO.File.Copy(w.P("Inputs/Old/a.txt"), w.P("Outputs/copy.txt"));
+        System.IO.File.Delete(w.P("Inputs/Old/a.txt")); w.Scan(); w.Scan();
+        Directory.Delete(w.P("Inputs/Old")); w.Scan();
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old"); w.Write("Inputs/Old/b.txt", "new one"); w.Scan();
+        var map = MapLayout.Arrange(new[] { w.T.Browse.Map(w.Project, true) });
+        var shown = map.Nodes.Select(n => n.Branch.Key).ToList();
+        Check.Equal(shown.Count, shown.Distinct().Count());
+        foreach (var f in w.T.Files.Folders(w.Id)) Check.True(map.IndexOf(new MapKey(w.Id, TargetType.Folder, f.Id)) >= 0, "folder " + f.CurrentPath);
+        foreach (var f in w.T.Files.Files(w.Id)) Check.True(map.IndexOf(new MapKey(w.Id, TargetType.File, f.Id)) >= 0, "file " + f.CurrentPath);
+        Check.True(map.Nodes.Any(n => n.Branch.Entry.Waiting && n.Branch.Entry.Name == "copy.txt" && n.Branch.Entry.Id is null));
+        var added = map.Nodes.Single(n => n.Branch.Entry.Name == "b.txt");
+        Check.True(!map.Nodes[added.Parent].Branch.Entry.Missing, "new contents sit under the folder that is there");
+    }),
+    ("M3 Branches share the first row, stack below, and can be walked with the arrows", w =>
+    {
+        MapBranch B(long id, params MapBranch[] inside)
+        {
+            var b = new MapBranch(1, new BrowseEntry(true, id, "n" + id, "/p/" + id, null, null, null, FileKinds.Folder, 0, "", false, false), id == 1 || id == 9);
+            b.Children.AddRange(inside);
+            return b;
+        }
+        // 1 -> (2 -> (3, 4), 5 -> (6 -> 7), 8), then a second project 9
+        var map = MapLayout.Arrange(new[] { B(1, B(2, B(3), B(4)), B(5, B(6, B(7))), B(8)), B(9) });
+        Check.Equal("1:0,0 2:1,0 3:2,0 4:2,1 5:1,2 6:2,2 7:3,2 8:1,3 9:0,5",
+            string.Join(" ", map.Nodes.Select(n => $"{n.Branch.Entry.Id}:{n.Column},{n.Row}")));
+        Check.True(map.Rows == 6 && map.Columns == 4);
+        Check.True(map.Nodes[0].LastChild == 7 && map.Nodes[1].LastChild == 3 && map.Nodes[2].LastChild == -1);
+        Check.Equal((4, 7), map.InRows(2, 2));
+        Check.Equal("1", string.Join(",", map.Above(3).Where(i => i == 0).Select(i => map.Nodes[i].Branch.Entry.Id)));
+        Check.Equal(4, map.Down(1)); Check.Equal(1, map.Up(4)); Check.Equal(2, map.Right(1)); Check.Equal(0, map.Left(4));
+        Check.Equal(8, map.Down(0)); Check.Equal(0, map.Left(0));
+        var starts = map.ColumnStarts(n => 10 * (n.Column + 1), 5);
+        Check.Equal("0|15|40|75", string.Join("|", starts));
+        for (var i = 1; i < map.Nodes.Count; i++) Check.True(map.Nodes[i].Row >= map.Nodes[i - 1].Row, "rows never go back up");
+    }),
+    ("F1 Search finds names, notes and tasks across projects, all words", w =>
+    {
+        w.Write("Inputs/Cable schedule.xlsx", "x"); w.Write("Outputs/plain.txt", "y"); w.Scan();
+        var other = w.T.Projects.Create("Second", Path.Combine(w.Base, "second"));
+        System.IO.File.WriteAllText(Path.Combine(w.Base, "second", "cable notes.txt"), "z"); w.T.Scans.Scan(other.Id);
+        Check.Equal(2, w.T.Search.Search("CABLE").Hits.Count);
+        Check.Equal(1, w.T.Search.Search("cable", w.Id).Hits.Count);
+        w.T.Notes.Add(w.Id, TargetType.File, w.File("plain.txt").Id, "Route lengths are wanted by the customer");
+        var hit = w.T.Search.Search("plain lengths").Hits.Single();
+        Check.True(!hit.ByName && hit.Match.Contains("Route lengths") && hit.Where == "Outputs");
+        w.T.Tasks.Create(w.Id, "Check glands", "ask vendor", null, WorkStatus.NotStarted, null);
+        Check.Equal(TargetType.Task, w.T.Search.Search("vendor").Hits.Single().Type);
+        Check.Equal(0, w.T.Search.Search("cable nothing").Hits.Count);
+        Check.Equal(0, w.T.Search.Search("   ").Hits.Count);
+        var limited = w.T.Search.Search("s", limit: 2);
+        Check.True(limited.More && limited.Hits.Count == 2);
+        w.T.Projects.Remove(other.Id);
+        Check.Equal(1, w.T.Search.Search("cable").Hits.Count);
+    }),
+};
+
+var failed = 0;
+foreach (var (name, body) in tests)
+{
+    try
+    {
+        using var world = new World();
+        body(world);
+        Console.WriteLine("PASS  " + name);
+    }
+    catch (Exception e)
+    {
+        failed++;
+        Console.WriteLine($"FAIL  {name}\n      {e.Message}\n{e.StackTrace}");
+    }
+}
+Console.WriteLine($"\n{tests.Count - failed} of {tests.Count} passed.");
+return failed == 0 ? 0 : 1;
+
+/// <summary>Stands in for Windows in the tests: plain moves and copies, and a folder as the Recycle Bin.</summary>
+sealed class PlainDisk : IDiskActions
+{
+    public string? Bin { get; set; } = "";
+    public bool Cancel { get; set; }
+    public Action? Meanwhile { get; set; }
+    public int Done { get; private set; }
+    public string? Last { get; private set; }
+
+    private void Start() { if (Cancel) throw new OperationCanceledException(); Done++; }
+
+    public void Copy(string source, string target)
+    {
+        Start();
+        if (File.Exists(source)) { File.Copy(source, target); return; }
+        Directory.CreateDirectory(target);
+        foreach (var d in Directory.GetDirectories(source, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(target + d[source.Length..]);
+        foreach (var f in Directory.GetFiles(source, "*", SearchOption.AllDirectories)) File.Copy(f, target + f[source.Length..]);
+    }
+
+    public void Move(string source, string target)
+    {
+        Start();
+        if (File.Exists(source)) File.Move(source, target);
+        else Directory.Move(source, target);
+        Meanwhile?.Invoke();
+    }
+
+    public bool HasRecycleBin(string path) => Bin is not null;
+
+    public void Recycle(string path)
+    {
+        Start();
+        Directory.CreateDirectory(Bin!);
+        Last = Path.Combine(Bin!, Path.GetFileName(path));
+        if (File.Exists(path)) File.Move(path, Last);
+        else Directory.Move(path, Last);
+    }
+}
+
+sealed class World : IDisposable
+{
+    public string Base { get; } = Directory.CreateTempSubdirectory("pft-").FullName;
+    public string Root { get; }
+    public Tracker T { get; private set; }
+    public Project Project { get; }
+    public long Id => Project.Id;
+
+    public World()
+    {
+        Root = Path.Combine(Base, "demo");
+        T = new Tracker(Path.Combine(Base, "db", "tracker.db"));
+        Project = T.Projects.Create("Demo", Root);
+    }
+
+    public void Reopen() { T.Dispose(); T = new Tracker(Path.Combine(Base, "db", "tracker.db")); }
+    public string P(string relative) => Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
+    public void Write(string relative, string text) => System.IO.File.WriteAllText(P(relative), text);
+    public void Move(string from, string to) => System.IO.File.Move(P(from), P(to));
+    public void Scan() => T.Scans.Scan(Id);
+    public Folder Folder(string name) => T.Files.Folders(Id).Single(f => f.Name == name);
+    public TrackedFile File(string name) => T.Files.Files(Id).Single(f => f.FileName == name);
+    public List<TimelineEntry> Events(EventKind kind) => T.Timeline.List(Id, kind: kind);
+    public (DateTime, DateTime) Stamp(string relative) => (System.IO.File.GetCreationTimeUtc(P(relative)), System.IO.File.GetLastWriteTimeUtc(P(relative)));
+    public void Dispose() { T.Dispose(); try { Directory.Delete(Base, true); } catch (IOException) { } }
+}
+
+static class Check
+{
+    public static void True(bool ok, string what = "condition") { if (!ok) throw new Exception("Expected: " + what); }
+    public static void Equal<T>(T expected, T actual) { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new Exception($"Expected {expected}, got {actual}"); }
+    public static void Near(double expected, double actual) => True(Math.Abs(expected - actual) < 0.001, $"{expected}, got {actual}");
+    public static void Throws(Action a) { try { a(); } catch { return; } throw new Exception("Expected an error"); }
+    public static void Eventually(Func<bool> ok)
+    {
+        for (var i = 0; i < 80; i++) { if (ok()) return; Thread.Sleep(100); }
+        throw new Exception("Timed out");
+    }
+}

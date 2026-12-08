@@ -1,2 +1,79 @@
 # Engineering_Project_FileExplorer
-Makes , Tracks , and Handles Projects Files and Folder for LOCAL Mangment
+Makes, tracks and handles project files and folders for local management.
+
+## Project File Tracker
+
+A Windows app for one person. It links to the files in each project folder and records what happens to them.
+It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
+goes to the Recycle Bin.
+
+## Build and start
+1. Install the **.NET 10 SDK** (x64) if it is not installed.
+2. Double-click `build.cmd`. It runs the tests, then builds the app.
+3. Start `publish\ProjectFileTracker.exe`.
+
+If the build fails, send `build-log.txt`.
+
+## First use
+1. **New project**: name it, choose its folder, and choose the **template folder** (unzip it first).
+   The template's folders and starter files are copied, and the app remembers the template for next time.
+   Its `... Correspondence` folder holds the mails, and that folder's subfolders become the mail sections.
+   **Template folders…** (bottom left) sets which folders you normally need. **Choose folders…** in the
+   New project window changes it for one project. The mail folder is always created.
+   Without a template you get Inputs, Outputs, Q&A, Emails and Notes.
+2. **Map**: the main screen shows your projects as a mind map (see below). Select a folder and write a note saying what it is.
+3. **Emails**: add sections, save mails from Outlook into the section folder inside the mail folder, then use **Set mail details**
+   (Received or Sent, date, "Reply to").
+4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
+5. **Review matches** appears at the top when the app is not sure two files are the same.
+
+## The toolbar
+- **New**: a folder, Word document, Excel workbook or text document in the selected folder, or a new project.
+- **Cut, Copy, Paste**: work with File Explorer too, so you can copy in one and paste in the other.
+  A name already in use gets a new one ("name - Copy", "name (2)").
+- **Rename** and **Delete**: for files and folders. Notes and history stay with the item.
+  Delete uses the Recycle Bin; on network and USB drives, which have none, the app will not delete.
+- Moving between two projects is not allowed, because notes belong to one project. Copying is.
+- **Details**: shows or hides the panel on the left.
+
+## The mind map
+- Every project is a branch. Inside an open project, all its folders and files are shown; folders have no open or close buttons.
+- Click a closed project to open it. Click it again, or click its arrow, to close it.
+- Click a folder or file to see its details, **Notes** and **History** on the left. Double-click opens it in Windows.
+- Right-click for Open, Show in Windows Explorer, Copy path, Add note, View history and New folder.
+- Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
+- The box at the top chooses the project for the other tabs.
+- Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
+- One item is selected at a time.
+
+| Key | Does |
+|---|---|
+| Arrow keys | Move along the branches |
+| Space or Enter on a project | Open or close it |
+| Enter on a file or folder | Open it |
+| Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
+| F2, Delete | Rename, delete to the Recycle Bin |
+| Ctrl+Shift+N | New folder |
+| Alt+Shift+P | Show or hide details |
+| Ctrl+F | Search |
+| Ctrl+0 | Normal size |
+| F5 | Check files now |
+| Ctrl+Shift+C | Copy the path |
+| Ctrl+Enter | Add the note you are writing |
+
+## Where your data is
+`%LOCALAPPDATA%\ProjectFileTracker\tracker.db`, with backups in the `backups` folder beside it.
+It is not encrypted, so do not put passwords in notes.
+
+## Good to know
+- Programs that rename the old file to a backup on every save (for example `.bak` files) can raise a match question.
+- Renames are recognised on NTFS drives. Network and USB (FAT/exFAT) drives may be unreliable.
+- Share is not built yet.
+
+## Code
+- `src/Core`: logic and database. All matching rules are in `Matcher.cs`.
+- `src/App`: WPF screens. The mind map is `src/App/Views/MapView.cs`; its layout is `src/Core/MindMap.cs`.
+- `src/App/Theme.xaml`: colours and the look of every control.
+- `tests/Tests`: logic tests, run with `dotnet run --project tests/Tests`.
+- `tests/Screens`: opens each screen on Windows with made-up data and saves pictures. GitHub runs both on every push to `v2`.
+- No NuGet packages are used. SQLite comes from Windows (`winsqlite3.dll`).

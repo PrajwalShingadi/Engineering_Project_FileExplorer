@@ -1,0 +1,592 @@
+// Opens the screens on real Windows with made-up data, saves a picture of each and fails on any error.
+// Run with:  dotnet run --project tests/Screens -- screens
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using ProjectFileTracker.Core;
+using ProjectFileTracker.Core.Services;
+using ProjectFileTracker.Desktop;
+
+public static class Program
+{
+    private static readonly List<string> Problems = new();
+    private static readonly List<string> BindingWarnings = new();
+    private static string _output = "";
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        _output = Path.GetFullPath(args.Length > 0 ? args[0] : "screens");
+        Directory.CreateDirectory(_output);
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // The app runs inside Application.Run, where work that waits comes back to the window's thread. Do the same here.
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+        app.Resources = (ResourceDictionary)Application.LoadComponent(
+            new Uri("/ProjectFileTracker;component/Theme.xaml", UriKind.Relative));
+        app.DispatcherUnhandledException += (_, e) => { Problems.Add(e.Exception.ToString()); e.Handled = true; };
+        Ui.ErrorHook = e => Problems.Add(e.ToString());
+        PresentationTraceSources.Refresh();
+        PresentationTraceSources.DataBindingSource.Listeners.Add(new Collector());
+        PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
+
+        var work = Path.Combine(Path.GetTempPath(), "pft-screens-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try
+        {
+            if (args.Length > 1 && args[1] == "freeze") Freeze.Run(app, work, Problems);
+            else Run(app, work);
+        }
+        catch (Exception e) { Problems.Add(e.ToString()); }
+
+        foreach (var warning in BindingWarnings.Distinct().Take(20)) Console.WriteLine("BINDING  " + warning);
+        foreach (var problem in Problems) Console.WriteLine("PROBLEM  " + problem);
+        Console.WriteLine(Problems.Count == 0 ? "All screens opened without errors." : $"{Problems.Count} problem(s).");
+        return Problems.Count == 0 ? 0 : 1;
+    }
+
+    private static void Run(Application app, string work)
+    {
+        using var tracker = new Tracker(Path.Combine(work, "db", "tracker.db"));
+        var (project, template) = Sample(tracker, work);
+        using var watch = new WatchService(tracker);
+        var window = new MainWindow(tracker, watch, null);
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = window.Top = 0;
+        window.Width = 1360;
+        window.Height = 820;
+        window.Show();
+        Pump(2500);
+
+        var register = tracker.Files.Files(project.Id).First(f => f.FileName == "Correspondence register.xlsx");
+        var emails = tracker.Files.Folders(project.Id).First(f => f.Name == "Emails");
+        var file = new MapKey(project.Id, TargetType.File, register.Id);
+        var map = Find<MapView>(window).First();
+        var canvas = Find<MapCanvas>(window).First();
+
+        Save(window, "01 map");
+        CheckMap(tracker, canvas, "at start");
+        map.Select(file);
+        Save(window, "02 map with a file selected");
+        InSight(canvas, "selected file");
+        Find<RadioButton>(window).First(r => r.Content as string == "History").IsChecked = true;
+        Save(window, "03 file history");
+        Find<RadioButton>(window).First(r => r.Content?.ToString()?.StartsWith("Notes") == true).IsChecked = true;
+        map.Select(new MapKey(project.Id, TargetType.Folder, emails.Id));
+
+        Call(map, "FillMenu");
+        canvas.ContextMenu!.PlacementTarget = canvas;
+        canvas.ContextMenu.IsOpen = true;
+        Pump();
+        SaveElement(canvas.ContextMenu, "04 right-click menu", Brushes.White);
+        canvas.ContextMenu.IsOpen = false;
+
+        // Only projects open and close: by clicking a closed one, and by clicking the selected open one.
+        var other = tracker.Projects.List().First(p => p.Id != project.Id);
+        int At(long id) => canvas.Map.IndexOf(new MapKey(id, TargetType.Project, id));
+        void Expect(bool open, long id, string after)
+        {
+            Pump(200);
+            if (canvas.Map.Nodes[At(id)].Branch.Open != open) Problems.Add($"The project should be {(open ? "open" : "closed")} {after}.");
+        }
+        Expect(false, other.Id, "at start");
+        Call(map, "Click", At(other.Id), 1, false);
+        Expect(true, other.Id, "after clicking it");
+        Call(map, "Click", At(other.Id), 2, false);
+        Expect(true, other.Id, "after the second half of a double click");
+        Call(map, "Click", At(other.Id), 1, false);
+        Expect(false, other.Id, "after clicking it again");
+        Call(map, "Click", At(project.Id), 1, false);
+        Expect(true, project.Id, "after only selecting it");
+        Call(map, "Click", At(project.Id), 1, true);
+        Expect(false, project.Id, "after clicking its arrow");
+        Save(window, "04b all projects closed");
+        Call(map, "Press", Key.Space, ModifierKeys.None);
+        Expect(true, project.Id, "after the space bar");
+        foreach (var key in new[] { Key.Right, Key.Down, Key.Down, Key.Right, Key.Left, Key.Up })
+            Call(map, "Press", key, ModifierKeys.None);
+        Pump();
+        InSight(canvas, "after the arrow keys");
+        CheckMap(tracker, canvas, "after opening and closing");
+
+        map.Select(file);
+        Call(map, "Zoom", 0.6, new Point(300, 200));
+        Save(window, "04c zoomed out");
+        Call(map, "Zoom", 1.0, new Point());
+
+        var tabs = Field<TabControl>(window, "_tabs");
+        var names = new[] { "05 overview", "06 emails", "07 tasks", "08 progress", "09 timeline" };
+        for (var i = 0; i < names.Length; i++)
+        {
+            tabs.SelectedIndex = i + 1;
+            Pump();
+            if (i == 1) Find<TreeViewItem>((DependencyObject)((TabItem)tabs.SelectedItem).Content).Skip(1).FirstOrDefault()?.SetValue(TreeViewItem.IsSelectedProperty, true);
+            if (i == 2) Find<DataGrid>((DependencyObject)((TabItem)tabs.SelectedItem).Content).First().SelectedIndex = 0;
+            Pump();
+            Save(window, names[i]);
+        }
+
+        tabs.SelectedIndex = 3;
+        Pump();
+        Dialog(app, window, "10 task window", () => Click(Find<Button>(window).First(b => b.Content as string == "+  Add task")));
+
+        Field<TextBox>(window, "_query").Text = "cable";
+        Call(window, "RunSearch");
+        Pump();
+        Save(window, "11 search");
+        var scope = Field<ComboBox>(window, "_scope");
+        scope.IsDropDownOpen = true;
+        Pump();
+        scope.IsDropDownOpen = false;
+        foreach (var hit in tracker.Search.Search("cable").Hits)
+        {
+            Call(window, "Reveal", hit);
+            Pump(300);
+            if (hit.Type is not (TargetType.File or TargetType.Folder)) continue;
+            if (map.Selected?.Entry.Id != hit.Id) Problems.Add("Search did not select " + hit.Name + " on the map.");
+            InSight(canvas, "search result " + hit.Name);
+        }
+
+        Dialog(app, window, "12 new project window", () => Call(window, "NewProject"));
+        Dialog(app, window, "13 template folders window",
+            () => new TemplateFoldersDialog(TemplatePlan.Read(template), new List<string>(), window, true).ShowDialog());
+        var session = Field<Session>(window, "_session");
+        Dialog(app, window, "14 confirm matches window", () => new MatchDialog(session, project.Id).ShowDialog());
+        TryFolding(window, tracker, project, map, canvas);
+        TryTools(app, window, tracker, project, map);
+
+        // A smaller window, to see that nothing important is cut off.
+        window.Width = 1000;
+        window.Height = 640;
+        tabs.SelectedIndex = 0;
+        map.Select(file);
+        Save(window, "15 small window");
+        InSight(canvas, "selected file in a small window");
+
+        window.Width = window.MinWidth;
+        window.Height = window.MinHeight;
+        Save(window, "16 smallest window");
+        for (var i = 0; i < names.Length; i++)
+        {
+            tabs.SelectedIndex = i + 1;
+            Save(window, $"{17 + i} smallest {names[i][3..]}");
+        }
+        Field<TextBox>(window, "_query").Text = "cable";
+        Call(window, "RunSearch");
+        Save(window, "22 smallest search");
+        window.Close();
+
+        using var empty = new Tracker(Path.Combine(work, "empty", "tracker.db"));
+        using var none = new WatchService(empty);
+        var window2 = new MainWindow(empty, none, null) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window2.Show();
+        Save(window2, "23 first start");
+        window2.Close();
+    }
+
+    /// <summary>Closes and opens folders like the user: with the arrow, with the keys and for the whole project.</summary>
+    private static void TryFolding(Window window, Tracker t, Project project, MapView map, MapCanvas canvas)
+    {
+        void Expect(bool ok, string what)
+        {
+            if (ok) Console.WriteLine("FOLD     ok: " + what);
+            else Problems.Add("Folding failed: " + what);
+        }
+        int At(string name) => canvas.Map.Nodes.FindIndex(n => n.Branch.Entry.Name == name && n.Branch.Entry.IsFolder);
+        var all = canvas.Map.Nodes.Count;
+        var emails = t.Files.Folders(project.Id).First(f => f.Name == "Emails");
+        var file = new MapKey(project.Id, TargetType.File, t.Files.Files(project.Id).First(f => f.FileName == "Correspondence register.xlsx").Id);
+
+        var i = At("Emails");
+        Expect(i >= 0 && canvas.Map.Nodes[i].Branch.CanFold, "a folder with something inside has an arrow");
+        Expect(canvas.OnArrow(i, new Point(canvas.Place(i).X + 12, canvas.Place(i).Y + 10)), "the arrow can be clicked");
+        Call(map, "Click", i, 1, true);
+        Pump(200);
+        Expect(canvas.Map.Nodes.Count < all && !canvas.Map.Nodes[At("Emails")].Branch.Open, "clicking the arrow closes it");
+        Expect(canvas.Map.Nodes[At("Emails")].Branch.Inside > 0, "and it says how many items are inside");
+        Save(window, "30 a folder closed");
+
+        Call(map, "Click", At("Emails"), 1, true);
+        Pump(200);
+        Expect(canvas.Map.Nodes.Count == all, "clicking again opens it");
+
+        map.Select(file);
+        map.FoldAll(project.Id, false);
+        Pump(200);
+        Expect(canvas.Map.Nodes.Count < all && map.Selected is not null, "closing all folders keeps something selected");
+        Save(window, "31 all folders closed");
+        map.Select(file);
+        Pump(200);
+        Expect(canvas.Map.IndexOf(file) >= 0 && map.Selected?.Key == file, "selecting an item inside closed folders opens the way to it");
+        map.FoldAll(project.Id, true);
+        Pump(200);
+        Expect(canvas.Map.Nodes.Count == all, "open all folders brings everything back");
+        CheckMap(t, canvas, "after folding");
+    }
+
+    /// <summary>Uses the toolbar on real Windows: new, rename, copy, cut, paste and delete to the Recycle Bin.</summary>
+    private static void TryTools(Application app, Window window, Tracker t, Project project, MapView map)
+    {
+        var infos = new List<string>();
+        Ui.InfoHook = infos.Add;
+        Ui.AskHook = text => { Console.WriteLine("ASK      " + text.Replace("\n", " ")); return true; };
+        var tabs = Field<TabControl>(window, "_tabs");
+        var tools = Find<ToolStrip>(window).First();
+        Field<TextBox>(window, "_query").Text = "";
+        Call(window, "RunSearch");
+        tabs.SelectedIndex = 0;
+        Pump();
+
+        string P(string relative) => Path.Combine(project.RootPath, relative.Replace('/', Path.DirectorySeparatorChar));
+        Folder FolderAt(string r) => t.Files.Folders(project.Id).First(f => f.Status == ItemStatus.Present && PathUtil.Same(f.CurrentPath, P(r)));
+        TrackedFile FileAt(string r) => t.Files.Files(project.Id).First(f => f.Status == ItemStatus.Present && PathUtil.Same(f.CurrentPath, P(r)));
+        void SelectFolder(string r) => map.Select(new MapKey(project.Id, TargetType.Folder, FolderAt(r).Id));
+        void SelectFile(string r) => map.Select(new MapKey(project.Id, TargetType.File, FileAt(r).Id));
+        void Expect(bool ok, string what)
+        {
+            if (ok) Console.WriteLine("ACTION   ok: " + what);
+            else Problems.Add("File action failed: " + what);
+        }
+        void Idle(string what)
+        {
+            for (var i = 0; i < 300 && map.Busy; i++) Pump(100);
+            if (map.Busy) { Console.WriteLine("PROBLEM  still busy: " + what); Environment.Exit(4); }
+            Pump(700);
+        }
+        string Buttons() => string.Concat(new Control[] { tools.Cut, tools.Copy, tools.Rename, tools.Delete }.Select(b => b.IsEnabled ? "1" : "0"));
+
+        map.Select(new MapKey(project.Id, TargetType.Project, project.Id), true);
+        Pump(200);
+        Expect(Buttons() == "0100", "on a project only Copy of the four is offered");
+        tabs.SelectedIndex = 2;
+        Pump(200);
+        Expect(Buttons() == "0000", "the file tools rest on the other tabs");
+        tabs.SelectedIndex = 0;
+
+        SelectFolder("Inputs");
+        Pump(200);
+        Expect(Buttons() == "1111", "on a folder all are offered");
+        Call(window, "OpenNewMenu");
+        Pump();
+        SaveElement(tools.New.ContextMenu!, "24 new menu", Brushes.White);
+        tools.New.ContextMenu!.IsOpen = false;
+
+        Answer(app, window, "25 new Word document window", "Minutes", "Create", () => map.NewItem(NewFileKind.Word));
+        Expect(File.Exists(P("Inputs/Minutes.docx")), "new Word document");
+        var id = FileAt("Inputs/Minutes.docx").Id;
+        t.Notes.Add(project.Id, TargetType.File, id, "keep me");
+
+        Answer(app, window, "26 rename window", "Meeting.docx", "Rename", map.RenameSelected);
+        Idle("rename");
+        Expect(File.Exists(P("Inputs/Meeting.docx")) && !File.Exists(P("Inputs/Minutes.docx")) && FileAt("Inputs/Meeting.docx").Id == id, "rename");
+
+        map.CopySelected();
+        SelectFolder("Outputs");
+        map.PasteHere();
+        Idle("first paste");
+        map.PasteHere();
+        Idle("second paste");
+        Expect(File.Exists(P("Inputs/Meeting.docx")) && File.Exists(P("Outputs/Meeting.docx")) && File.Exists(P("Outputs/Meeting - Copy.docx")),
+            "copy and paste twice");
+
+        SelectFile("Inputs/Meeting.docx");
+        map.CutSelected();
+        SelectFolder("Notes");
+        map.PasteHere();
+        Idle("cut and paste");
+        Expect(!File.Exists(P("Inputs/Meeting.docx")) && FileAt("Notes/Meeting.docx").Id == id
+               && t.Notes.For(TargetType.File, id).Count == 1 && !Clipboard.ContainsFileDropList(), "cut and paste keeps the note");
+
+        SelectFolder("Emails");
+        map.CopySelected();
+        SelectFolder("Notes");
+        map.PasteHere();
+        Idle("folder paste");
+        Expect(Directory.Exists(P("Notes/Emails")) && Directory.Exists(P("Emails")), "copy a folder");
+        SelectFolder("Notes/Emails");
+        var copy = FolderAt("Notes/Emails").Id;
+        Answer(app, window, "27 rename folder window", "Mail copy", "Rename", map.RenameSelected);
+        Idle("folder rename");
+        Expect(Directory.Exists(P("Notes/Mail copy")) && FolderAt("Notes/Mail copy").Id == copy, "rename a folder");
+
+        SelectFile("Notes/Meeting.docx");
+        map.DeleteSelected();
+        Idle("delete a file");
+        Expect(!File.Exists(P("Notes/Meeting.docx")) && t.Files.File(id).Status == ItemStatus.Missing, "delete a file to the Recycle Bin");
+        SelectFolder("Notes/Mail copy");
+        map.DeleteSelected();
+        Idle("delete a folder");
+        Expect(!Directory.Exists(P("Notes/Mail copy")) && t.Files.Folder(copy).Status == ItemStatus.Missing, "delete a folder to the Recycle Bin");
+        Expect(InRecycleBin(P("Notes/Meeting.docx")) && InRecycleBin(P("Notes/Mail copy")), "both are really in the Recycle Bin");
+        Save(window, "28 after using the tools");
+
+        var wide = Find<ScrollViewer>(map).First().ViewportWidth;
+        Call(window, "ShowDetails", false);
+        Save(window, "29 details hidden");
+        Expect(Find<ScrollViewer>(map).First().ViewportWidth > wide + 200, "Details hides the left panel");
+        Call(window, "ShowDetails", true);
+        Pump();
+        Expect(Math.Abs(Find<ScrollViewer>(map).First().ViewportWidth - wide) < 2, "Details brings it back");
+
+        foreach (var info in infos) Problems.Add("Unexpected message: " + info);
+        Ui.InfoHook = null;
+        Ui.AskHook = null;
+    }
+
+    /// <summary>Looks in the Windows Recycle Bin itself: each "$I" file there remembers where its item came from.</summary>
+    private static bool InRecycleBin(string path)
+    {
+        var tail = path[path.IndexOf("pft-screens-", StringComparison.Ordinal)..];
+        foreach (var user in Directory.GetDirectories(Path.Combine(Path.GetPathRoot(path)!, "$Recycle.Bin")))
+        {
+            try
+            {
+                foreach (var info in Directory.GetFiles(user, "$I*"))
+                {
+                    var bytes = File.ReadAllBytes(info);
+                    if (bytes.Length > 28 && System.Text.Encoding.Unicode.GetString(bytes, 28, bytes.Length - 28)
+                            .TrimEnd('\0').EndsWith(tail, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch (UnauthorizedAccessException) { } // another account's bin
+        }
+        return false;
+    }
+
+    /// <summary>Opens a window that asks for a name, types one and presses the button.</summary>
+    private static void Answer(Application app, Window main, string name, string text, string button, Action open)
+    {
+        var seen = false;
+        main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            Pump();
+            var dialog = app.Windows.OfType<Window>().LastOrDefault(w => w != main && w.IsVisible);
+            if (dialog is null) return;
+            seen = true;
+            Find<TextBox>(dialog).First().Text = text;
+            Save(dialog, name);
+            Click(Find<Button>(dialog).First(b => b.Content as string == button));
+            if (!dialog.IsVisible) return;
+            Problems.Add(name + ": the answer was not accepted");
+            dialog.Close();
+        }));
+        open();
+        if (!seen) Problems.Add(name + ": the window did not open");
+        Pump();
+    }
+
+    /// <summary>Every folder and file of an open project is on the map, once, and no two overlap.</summary>
+    private static void CheckMap(Tracker t, MapCanvas canvas, string when)
+    {
+        var map = canvas.Map;
+        foreach (var node in map.Nodes.Where(n => n.Branch.IsProject && n.Branch.Open))
+        {
+            var id = node.Branch.ProjectId;
+            foreach (var f in t.Files.Folders(id))
+                if (map.IndexOf(new MapKey(id, TargetType.Folder, f.Id)) < 0) Problems.Add($"Folder not on the map {when}: {f.CurrentPath}");
+            foreach (var f in t.Files.Files(id))
+                if (map.IndexOf(new MapKey(id, TargetType.File, f.Id)) < 0) Problems.Add($"File not on the map {when}: {f.CurrentPath}");
+        }
+        for (var i = 0; i < map.Nodes.Count; i++)
+        {
+            var here = canvas.Place(i);
+            if (canvas.NodeAt(new Point(here.X + here.Width / 2, here.Y + here.Height / 2)) != i)
+                Problems.Add($"Clicking the middle of {map.Nodes[i].Branch.Entry.Name} would not pick it {when}.");
+            for (var j = i + 1; j < map.Nodes.Count; j++)
+                if (here.IntersectsWith(canvas.Place(j)))
+                    Problems.Add($"Overlap {when}: {map.Nodes[i].Branch.Entry.Name} and {map.Nodes[j].Branch.Entry.Name}");
+        }
+        Console.WriteLine($"MAP      {when}: {map.Nodes.Count} items in {map.Rows} rows and {map.Columns} columns, size {canvas.ActualWidth:0}x{canvas.ActualHeight:0}");
+    }
+
+    /// <summary>The selected item can be seen.</summary>
+    private static void InSight(MapCanvas canvas, string what)
+    {
+        Pump(200);
+        if (canvas.Selected < 0) { Problems.Add("Nothing is selected: " + what); return; }
+        var place = canvas.Place(canvas.Selected);
+        var seen = canvas.InSight;
+        if (place.Left < seen.Left - 1 || place.Top < seen.Top - 1 || place.Bottom > seen.Bottom + 1 || place.Left > seen.Right - 40)
+            Problems.Add($"Not in sight ({what}): at {place.Left:0},{place.Top:0}, seeing {seen.Left:0},{seen.Top:0} to {seen.Right:0},{seen.Bottom:0}");
+    }
+
+    private static (Project, string) Sample(Tracker t, string work)
+    {
+        var template = Path.Combine(work, "template");
+        foreach (var f in new[] { "01 Correspondence/Customer to Us", "01 Correspondence/Us to Customer", "02 Design Input/Drawings", "03 Design Output" })
+            Directory.CreateDirectory(Path.Combine(template, f));
+
+        var root = Path.Combine(work, "Sample Substation Upgrade");
+        var p = t.Projects.Create("Sample Substation Upgrade", root, "Made-up data for the screen check");
+        t.Projects.Create("Valve Control Retrofit", Path.Combine(work, "Valve Control Retrofit"));
+        string P(string relative) => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        var mails = t.Emails.AddSection(p.Id, "Customer to Us");
+        t.Emails.AddSection(p.Id, "Us to Customer");
+        File.WriteAllText(P("Emails/Customer to Us/RE Cable schedule comments.msg"), "made-up mail one");
+        File.WriteAllText(P("Emails/Us to Customer/Cable schedule revision B.msg"), "made-up mail two");
+        File.WriteAllText(P("Emails/Correspondence register.xlsx"), new string('x', 48000));
+        File.WriteAllText(P("Emails/Kickoff meeting minutes.pdf"), new string('p', 312000));
+        File.WriteAllText(P("Emails/Transmittal cover letter.docx"), "letter");
+        File.WriteAllText(P("Emails/Panel layout markup.dwg"), "drawing");
+        File.WriteAllText(P("Inputs/Single line diagram.pdf"), "same content in two places");
+        t.Scans.Scan(p.Id);
+
+        TrackedFile Named(string name) => t.Files.Files(p.Id).First(f => f.FileName == name);
+        var folder = t.Files.Folders(p.Id).First(f => f.Name == "Emails");
+        t.Notes.Add(p.Id, TargetType.Folder, folder.Id, "All project mails, sorted by who sent them. Save from Outlook into the matching sub-folder.");
+        var register = Named("Correspondence register.xlsx");
+        t.Notes.Add(p.Id, TargetType.File, register.Id, "Reply due Tuesday.");
+        t.Notes.Add(p.Id, TargetType.File, register.Id, "Customer wants the cable route lengths added before approval.");
+        t.Notes.Add(p.Id, TargetType.Project, p.Id, "Engineering VM: ask the team lead for access.");
+
+        var list = t.Emails.List(p.Id);
+        var first = list.First(e => e.Title.StartsWith("RE Cable"));
+        t.Emails.SetDetails(first.Id, EmailDirection.Received, new DateOnly(2026, 12, 1), null, null);
+        t.Emails.SetDetails(list.First(e => e.Id != first.Id).Id, EmailDirection.Sent, new DateOnly(2026, 12, 3), mails.Id, first.Id);
+
+        var milestone = t.Milestones.Add(p.Id, "Design approval", 40, new DateOnly(2026, 12, 20));
+        t.Tasks.Create(p.Id, "Update cable schedule", "Add route lengths", new DateOnly(2026, 12, 2), WorkStatus.InProgress, milestone.Id,
+            new[] { register.Id });
+        t.Tasks.Create(p.Id, "Check gland sizes", "", new DateOnly(2027, 1, 12), WorkStatus.Done, milestone.Id);
+        t.Dates.Add(p.Id, "Inputs received", new DateOnly(2026, 11, 28), "First issue");
+
+        File.Delete(P("Emails/Panel layout markup.dwg"));
+        File.Copy(P("Inputs/Single line diagram.pdf"), P("Outputs/Single line diagram copy.pdf"));
+        File.Delete(P("Inputs/Single line diagram.pdf"));
+        t.Scans.Scan(p.Id);
+        t.Scans.Scan(p.Id);
+        return (p, template);
+    }
+
+    internal static void Pump(int milliseconds = 450)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static void Save(Window window, string name)
+    {
+        Pump();
+        SaveElement((FrameworkElement)window.Content, name, window.Background);
+    }
+
+    private static void SaveElement(FrameworkElement element, string name, Brush background)
+    {
+        var width = element.ActualWidth + element.Margin.Left + element.Margin.Right;
+        var height = element.ActualHeight + element.Margin.Top + element.Margin.Bottom;
+        if (width < 1 || height < 1) { Problems.Add(name + ": nothing to draw"); return; }
+        var back = new DrawingVisual();
+        using (var context = back.RenderOpen()) context.DrawRectangle(background, null, new Rect(0, 0, width, height));
+        var picture = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
+        picture.Render(back);
+        picture.Render(element);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(picture));
+        using var file = File.Create(Path.Combine(_output, name + ".png"));
+        png.Save(file);
+        Console.WriteLine($"saved  {name}  {(int)width}x{(int)height}");
+        foreach (var line in Layout(element).Distinct().Take(25)) Console.WriteLine("       " + line);
+    }
+
+    /// <summary>Reports controls and text that do not fit: cut off, shortened with dots, or outside the window.</summary>
+    private static IEnumerable<string> Layout(FrameworkElement root)
+    {
+        foreach (var scroll in Find<ScrollViewer>(root))
+            if (scroll.IsVisible && scroll.ComputedHorizontalScrollBarVisibility == Visibility.Visible)
+                yield return $"SIDEWAYS {scroll.TemplatedParent?.GetType().Name ?? "area"} needs {scroll.ExtentWidth:0}, shows {scroll.ViewportWidth:0}";
+        foreach (var element in Find<FrameworkElement>(root))
+        {
+            if (element is not (TextBlock or ButtonBase or ComboBox or DatePicker or TextBox or DataGrid or ProgressBar)) continue;
+            if (!element.IsVisible) continue;
+            var what = element.GetType().Name + " " + element switch
+            {
+                TextBlock t => Quote(t.Text),
+                ContentControl c when c.Content is string s => Quote(s),
+                TextBox b => Quote(b.Text),
+                _ => element.Name
+            };
+            var scrolls = false;
+            for (var up = VisualTreeHelper.GetParent(element); up is not null && up != root; up = VisualTreeHelper.GetParent(up))
+                if (up is ScrollViewer) scrolls = true;
+            var size = $"{element.ActualWidth:0}x{element.ActualHeight:0}";
+
+            if (element is TextBlock { Text.Length: > 0 } text)
+            {
+                if (text.ActualWidth < 1 || text.ActualHeight < 1) { yield return $"EMPTY    {what} {size}"; continue; }
+                if (text.TextWrapping == TextWrapping.NoWrap)
+                {
+                    var full = new FormattedText(text.Text, System.Globalization.CultureInfo.CurrentCulture, text.FlowDirection,
+                        new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch), text.FontSize, Brushes.Black, 1.0).Width;
+                    if (full > text.ActualWidth + 2) yield return $"SHORT    {what} needs {full:0}, has {text.ActualWidth:0}";
+                }
+            }
+            if (LayoutInformation.GetLayoutClip(element) is { } clip &&
+                (clip.Bounds.Width < element.ActualWidth - 2 || clip.Bounds.Height < element.ActualHeight - 2))
+                yield return $"CUT      {what} {size}, shows {clip.Bounds.Width:0}x{clip.Bounds.Height:0}";
+            if (!scrolls)
+            {
+                var box = element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
+                if (box.Right > root.ActualWidth + 2 || box.Bottom > root.ActualHeight + 2)
+                    yield return $"OUTSIDE  {what} ends at {box.Right:0},{box.Bottom:0} of {root.ActualWidth:0}x{root.ActualHeight:0}";
+            }
+        }
+    }
+
+    private static string Quote(string text) => "'" + (text.Length > 40 ? text[..40] + "..." : text).Replace("\r", " ").Replace("\n", " ") + "'";
+
+    /// <summary>Opens a window that waits for an answer, takes its picture and closes it.</summary>
+    private static void Dialog(Application app, Window main, string name, Action open)
+    {
+        var seen = false;
+        main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            Pump();
+            var dialog = app.Windows.OfType<Window>().LastOrDefault(w => w != main && w.IsVisible);
+            if (dialog is null) return;
+            seen = true;
+            Save(dialog, name);
+            dialog.Close();
+        }));
+        open();
+        if (!seen) Problems.Add(name + ": the window did not open");
+        Pump();
+    }
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+    internal static T Field<T>(object owner, string name) =>
+        (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
+
+    internal static void Call(object owner, string name, params object?[] arguments) =>
+        owner.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(owner, arguments);
+
+    internal static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found) yield return found;
+            foreach (var deeper in Find<T>(child)) yield return deeper;
+        }
+    }
+
+    private sealed class Collector : TraceListener
+    {
+        public override void Write(string? message) { }
+        public override void WriteLine(string? message) { if (message is not null) BindingWarnings.Add(message); }
+    }
+}
