@@ -130,6 +130,8 @@ internal static class Freeze
             if (arrived != 4000) problems.Add("Not every file arrived: " + arrived);
         });
 
+        Speed(tracker, large, root);
+
         // Everything made above must end up recorded once, and nothing marked Missing.
         var done = Stopwatch.StartNew();
         tracker.Scans.Scan(large.Id);
@@ -158,6 +160,50 @@ internal static class Freeze
         watch.Dispose();
         Console.WriteLine($"         closing during a check: {closing.ElapsedMilliseconds} ms");
         if (closing.ElapsedMilliseconds > 3000) problems.Add("Closing waited for the check to finish.");
+    }
+
+    /// <summary>
+    /// The app against the work File Explorer has to do for the same job: read the folders from the disk.
+    /// This is not File Explorer itself (its window cannot be timed here), but it is the part it cannot skip.
+    /// </summary>
+    private static void Speed(Tracker t, Project large, string root)
+    {
+        static double Best(Action action)
+        {
+            action(); // the first run only warms things up
+            var times = new List<double>();
+            for (var i = 0; i < 5; i++)
+            {
+                var clock = Stopwatch.StartNew();
+                action();
+                times.Add(clock.Elapsed.TotalMilliseconds);
+            }
+            times.Sort();
+            return times[2]; // the middle one
+        }
+        void Report(string what, double app, double disk)
+        {
+            var faster = (1 - app / disk) * 100;
+            Console.WriteLine($"SPEED    {what}: app {app:0.0} ms, disk {disk:0.0} ms, {faster:0}% faster");
+        }
+        var small = new FoldState();
+        var layoutSize = 0;
+        Report("showing a whole project (4,100 items)",
+            Best(() => layoutSize = MapLayout.Arrange(new[] { t.Browse.Map(large, true, small) }).Nodes.Count),
+            Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
+                .Select(p => new FileInfo(p)).Count(i => i.Exists || (i.Attributes & FileAttributes.Directory) != 0)));
+        Report("finding a file by part of its name",
+            Best(() => layoutSize = t.Search.Search("Document 77", large.Id).Hits.Count),
+            Best(() => layoutSize = Directory.EnumerateFiles(root, "*Document 77*", SearchOption.AllDirectories).Count()));
+        var deep = Path.Combine(root, "Area 39", "Drawings", "Document 99.pdf");
+        var record = t.Files.Files(large.Id).First(f => PathUtil.Same(f.CurrentPath, deep));
+        Report("reaching a file three folders down",
+            Best(() => layoutSize = t.Browse.Map(large, true, new FoldState()) is { } m
+                ? MapLayout.Arrange(new[] { m }).IndexOf(new MapKey(large.Id, TargetType.File, record.Id)) : 0),
+            Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root).Count()
+                + Directory.EnumerateFileSystemEntries(Path.Combine(root, "Area 39")).Count()
+                + Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(deep)!).Count()));
+        if (layoutSize < 0) Console.WriteLine();
     }
 
     private static bool PrepareMatch(Tracker tracker, Project project, List<string> problems)
