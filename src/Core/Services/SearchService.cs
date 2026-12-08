@@ -30,7 +30,7 @@ public sealed class SearchService(SqliteConnection db, ProjectService projects, 
                 .ToLookup(n => (n.Type, n.Id), n => n.Body);
 
             // Every word must be found, in the name or spread over the name, the other text and the notes.
-            void Consider(TargetType type, long id, string name, string where, string? path, KindInfo? kind, bool missing, params string[] more)
+            void Consider(TargetType type, long id, string name, Func<string> where, string? path, Func<KindInfo?> kind, bool missing, params string[] more)
             {
                 string match;
                 if (words.All(w => Has(name, w))) match = NameMatch;
@@ -41,7 +41,7 @@ public sealed class SearchService(SqliteConnection db, ProjectService projects, 
                     var word = words.First(w => !Has(name, w));
                     match = Snippet(texts.First(t => Has(t, word)), word);
                 }
-                hits.Add(new SearchHit(project.Id, project.Name, type, id, name, where, path, kind, match, missing));
+                hits.Add(new SearchHit(project.Id, project.Name, type, id, name, where(), path, kind(), match, missing));
             }
 
             string Inside(string path)
@@ -50,22 +50,22 @@ public sealed class SearchService(SqliteConnection db, ProjectService projects, 
                 return PathUtil.Same(parent, project.RootPath) ? "Project folder" : Path.GetRelativePath(project.RootPath, parent);
             }
 
-            Consider(TargetType.Project, project.Id, project.Name, "Project", project.RootPath, FileKinds.Folder, false, project.Description);
+            Consider(TargetType.Project, project.Id, project.Name, () => "Project", project.RootPath, () => FileKinds.Folder, false, project.Description);
             foreach (var f in files.Folders(project.Id))
-                Consider(TargetType.Folder, f.Id, f.Name, Inside(f.CurrentPath), f.CurrentPath, FileKinds.Folder, f.Status == ItemStatus.Missing);
+                Consider(TargetType.Folder, f.Id, f.Name, () => Inside(f.CurrentPath), f.CurrentPath, () => FileKinds.Folder, f.Status == ItemStatus.Missing);
             foreach (var f in files.Files(project.Id))
-                Consider(TargetType.File, f.Id, f.FileName, Inside(f.CurrentPath), f.CurrentPath, FileKinds.Of(f.FileName),
+                Consider(TargetType.File, f.Id, f.FileName, () => Inside(f.CurrentPath), f.CurrentPath, () => FileKinds.Of(f.FileName),
                     f.Status == ItemStatus.Missing);
             // A mail's name is already found as a file, so only its notes can add a result here.
             foreach (var e in emails.List(project.Id))
                 if (!words.All(w => Has(e.Title, w)))
-                    Consider(TargetType.Email, e.Id, e.Title, "Mail", e.FilePath, FileKinds.Of(e.FilePath), e.FileStatus == ItemStatus.Missing);
+                    Consider(TargetType.Email, e.Id, e.Title, () => "Mail", e.FilePath, () => FileKinds.Of(e.FilePath), e.FileStatus == ItemStatus.Missing);
             foreach (var t in tasks.List(project.Id))
-                Consider(TargetType.Task, t.Id, t.Title, "Task", null, null, false, t.Description);
+                Consider(TargetType.Task, t.Id, t.Title, () => "Task", null, () => null, false, t.Description);
             foreach (var m in milestones.List(project.Id))
-                Consider(TargetType.Milestone, m.Id, m.Name, "Milestone", null, null, false);
+                Consider(TargetType.Milestone, m.Id, m.Name, () => "Milestone", null, () => null, false);
             foreach (var d in dates.List(project.Id))
-                Consider(TargetType.DatedEvent, d.Id, d.Kind, "Date: " + Time.Show(d.EnteredDate), null, null, false);
+                Consider(TargetType.DatedEvent, d.Id, d.Kind, () => "Date: " + Time.Show(d.EnteredDate), null, () => null, false);
         }
 
         var ordered = hits.OrderBy(h => h.Missing).ThenByDescending(h => h.ByName)
