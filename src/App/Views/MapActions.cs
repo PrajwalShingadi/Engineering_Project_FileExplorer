@@ -157,9 +157,12 @@ public sealed partial class MapView
 
     private void SelectPath(long projectId, string path)
     {
-        var map = _canvas.Map;
-        var i = map.Nodes.FindIndex(n => n.Branch.ProjectId == projectId && !n.Branch.Entry.Missing && PathUtil.Same(n.Branch.Entry.FullPath, path));
-        if (i >= 0) Select(map.Nodes[i].Branch.Key);
+        // Found among the records rather than on the map, because it may be inside a closed folder.
+        var t = _session.Tracker;
+        if (t.Files.Folders(projectId).FirstOrDefault(f => f.Status == ItemStatus.Present && PathUtil.Same(f.CurrentPath, path)) is { } folder)
+            Select(new MapKey(projectId, TargetType.Folder, folder.Id));
+        else if (t.Files.Files(projectId).FirstOrDefault(f => f.Status == ItemStatus.Present && PathUtil.Same(f.CurrentPath, path)) is { } file)
+            Select(new MapKey(projectId, TargetType.File, file.Id));
     }
 
     /// <summary>Does the disk work away from the window, then shows the result.</summary>

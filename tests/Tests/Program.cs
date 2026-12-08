@@ -607,6 +607,29 @@ var tests = new List<(string Name, Action<World> Body)>
         var closed = w.T.Browse.Map(w.Project, false);
         Check.True(closed.Children.Count == 0 && closed.Inside == root.Inside && root.Inside == 10, $"closed project counts, {closed.Inside}");
     }),
+    ("M1b Big folders start closed, closed folders count what is inside, and the user's choice stays", w =>
+    {
+        for (var n = 0; n < 12; n++) w.Write($"Inputs/big{n}.txt", "x" + n);
+        w.Write("Outputs/small1.txt", "a"); w.Write("Outputs/small2.txt", "b"); w.Scan();
+        var folds = new FoldState();
+        var root = w.T.Browse.Map(w.Project, true, folds);
+        var inputs = root.Children.Single(c => c.Entry.Name == "Inputs");
+        var outputs = root.Children.Single(c => c.Entry.Name == "Outputs");
+        Check.True(!inputs.Open && inputs.Children.Count == 0 && inputs.Inside == 12 && inputs.CanFold, $"a folder of 12 starts closed, {inputs.Inside}");
+        Check.True(outputs.Open && outputs.Children.Count == 2 && outputs.CanFold, "a folder of 2 stays open");
+        folds.Closed.Remove(inputs.Entry.Id!.Value);
+        Check.Equal(12, w.T.Browse.Map(w.Project, true, folds).Children.Single(c => c.Entry.Name == "Inputs").Children.Count);
+        folds.Closed.Add(outputs.Entry.Id!.Value);
+        var again = w.T.Browse.Map(w.Project, true, folds);
+        Check.True(again.Children.Single(c => c.Entry.Name == "Outputs").Inside == 2, "a folder closed by the user shows its count");
+        Check.True(again.Children.Single(c => c.Entry.Name == "Inputs").Open, "a folder opened by the user is not closed again");
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Deep");
+        w.Write("Inputs/Deep/a.txt", "a"); w.Scan();
+        folds.Closed.Add(again.Children.Single(c => c.Entry.Name == "Inputs").Entry.Id!.Value);
+        var nested = w.T.Browse.Map(w.Project, true, folds).Children.Single(c => c.Entry.Name == "Inputs");
+        Check.Equal(14, nested.Inside); // 12 files, the folder and its file
+        Check.Equal(0, w.T.Browse.Map(w.Project, true).Children.Count(c => c.Entry.Name == "Inputs" && !c.Open));
+    }),
     ("M2 Every record is on the map exactly once, including waiting and shared places", w =>
     {
         w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Old");

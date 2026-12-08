@@ -86,6 +86,12 @@ internal static class Freeze
         {
             var map = Program.Find<MapView>(window).First();
             var canvas = Program.Find<MapCanvas>(window).First();
+            Console.WriteLine($"         {canvas.Map.Nodes.Count} items on the map while its big folders are closed");
+            if (canvas.Map.Nodes.Count > 400) problems.Add("Big folders did not start closed.");
+            Program.Pump(300);
+            var watch = Stopwatch.StartNew();
+            map.FoldAll(large.Id, true);
+            Console.WriteLine($"         opening every folder: {watch.ElapsedMilliseconds} ms");
             Console.WriteLine($"         {canvas.Map.Nodes.Count} items on the map, {canvas.ActualWidth:0}x{canvas.ActualHeight:0}");
             if (canvas.Map.Nodes.Count < 4000) problems.Add("The large project is not fully on the map.");
             var scroll = Program.Find<ScrollViewer>(map).First();

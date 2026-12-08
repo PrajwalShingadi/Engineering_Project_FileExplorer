@@ -162,6 +162,7 @@ public static class Program
             () => new TemplateFoldersDialog(TemplatePlan.Read(template), new List<string>(), window, true).ShowDialog());
         var session = Field<Session>(window, "_session");
         Dialog(app, window, "14 confirm matches window", () => new MatchDialog(session, project.Id).ShowDialog());
+        TryFolding(window, tracker, project, map, canvas);
         TryTools(app, window, tracker, project, map);
 
         // A smaller window, to see that nothing important is cut off.
@@ -191,6 +192,46 @@ public static class Program
         window2.Show();
         Save(window2, "23 first start");
         window2.Close();
+    }
+
+    /// <summary>Closes and opens folders like the user: with the arrow, with the keys and for the whole project.</summary>
+    private static void TryFolding(Window window, Tracker t, Project project, MapView map, MapCanvas canvas)
+    {
+        void Expect(bool ok, string what)
+        {
+            if (ok) Console.WriteLine("FOLD     ok: " + what);
+            else Problems.Add("Folding failed: " + what);
+        }
+        int At(string name) => canvas.Map.Nodes.FindIndex(n => n.Branch.Entry.Name == name && n.Branch.Entry.IsFolder);
+        var all = canvas.Map.Nodes.Count;
+        var emails = t.Files.Folders(project.Id).First(f => f.Name == "Emails");
+        var file = t.Files.Files(project.Id).First(f => f.FileName == "Correspondence register.xlsx");
+
+        var i = At("Emails");
+        Expect(i >= 0 && canvas.Map.Nodes[i].Branch.CanFold, "a folder with something inside has an arrow");
+        Expect(canvas.OnArrow(i, new Point(canvas.Place(i).X + 12, canvas.Place(i).Y + 10)), "the arrow can be clicked");
+        Call(map, "Click", i, 1, true);
+        Pump(200);
+        Expect(canvas.Map.Nodes.Count < all && !canvas.Map.Nodes[At("Emails")].Branch.Open, "clicking the arrow closes it");
+        Expect(canvas.Map.Nodes[At("Emails")].Branch.Inside > 0, "and it says how many items are inside");
+        Save(window, "30 a folder closed");
+
+        Call(map, "Click", At("Emails"), 1, true);
+        Pump(200);
+        Expect(canvas.Map.Nodes.Count == all, "clicking again opens it");
+
+        map.Select(file);
+        map.FoldAll(project.Id, false);
+        Pump(200);
+        Expect(canvas.Map.Nodes.Count < all && map.Selected is not null, "closing all folders keeps something selected");
+        Save(window, "31 all folders closed");
+        map.Select(file);
+        Pump(200);
+        Expect(canvas.Map.IndexOf(file) >= 0 && map.Selected?.Key == file, "selecting an item inside closed folders opens the way to it");
+        map.FoldAll(project.Id, true);
+        Pump(200);
+        Expect(canvas.Map.Nodes.Count == all, "open all folders brings everything back");
+        CheckMap(t, canvas, "after folding");
     }
 
     /// <summary>Uses the toolbar on real Windows: new, rename, copy, cut, paste and delete to the Recycle Bin.</summary>

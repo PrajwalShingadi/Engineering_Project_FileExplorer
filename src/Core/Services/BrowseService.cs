@@ -12,7 +12,7 @@ public sealed class BrowseService(FileService files, NoteService notes, MatchSer
     /// A project as a tree. A closed project comes without its branches. Missing records are kept,
     /// and items waiting for a match answer are included without a record.
     /// </summary>
-    public MapBranch Map(Project project, bool open)
+    public MapBranch Map(Project project, bool open, FoldState? folds = null)
     {
         var folders = files.Folders(project.Id);
         var all = files.Files(project.Id);
@@ -71,8 +71,29 @@ public sealed class BrowseService(FileService files, NoteService notes, MatchSer
             (holder ?? root).Children.Add(branch);
         }
         Order(root);
+        if (folds is not null) Fold(root, folds);
         return root;
     }
+
+    /// <summary>Closes the folders the user closed, and the big ones that have not been seen before.</summary>
+    private static void Fold(MapBranch branch, FoldState folds)
+    {
+        foreach (var child in branch.Children)
+        {
+            if (!child.Entry.IsFolder || child.Entry.Id is not { } id) continue;
+            if (folds.Known.Add(id) && child.Children.Count > FoldState.AutoClose) folds.Closed.Add(id);
+            if (folds.Closed.Contains(id))
+            {
+                child.Inside = Inside(child);
+                child.Children.Clear();
+                child.Open = false;
+            }
+            else Fold(child, folds);
+        }
+    }
+
+    private static int Inside(MapBranch branch) =>
+        branch.Children.Count(c => !c.Entry.Missing && !c.Entry.Waiting) + branch.Children.Sum(Inside);
 
     private static void Order(MapBranch branch)
     {

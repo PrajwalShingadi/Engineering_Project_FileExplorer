@@ -62,7 +62,7 @@ public sealed class MapCanvas : FrameworkElement
     }
 
     /// <summary>Whether a point is on the arrow that opens and closes a project.</summary>
-    public bool OnArrow(int i, Point point) => _layout.Nodes[i].Branch.IsProject && point.X < Place(i).X + 26;
+    public bool OnArrow(int i, Point point) => _layout.Nodes[i].Branch.CanFold && point.X < Place(i).X + 26;
 
     public bool IsShortened(int i) => TextWidth(_layout.Nodes[i].Branch.Entry.Name, StyleOf(_layout.Nodes[i].Branch)) >= TextLimit - 1;
 
@@ -93,10 +93,10 @@ public sealed class MapCanvas : FrameworkElement
 
     private static IEnumerable<(string Text, string Back, string Ink)> Badges(MapBranch b)
     {
+        if (b.IsProject) yield return ($"{b.Percent:0}%", "LineSoft", "Muted");
+        if (!b.Open && b.Entry.IsFolder && (b.IsProject || b.Inside > 0)) yield return (b.Inside == 1 ? "1 item" : $"{b.Inside} items", "LineSoft", "Muted");
         if (b.IsProject)
         {
-            yield return ($"{b.Percent:0}%", "LineSoft", "Muted");
-            if (!b.Open) yield return (b.Inside == 1 ? "1 item" : $"{b.Inside} items", "LineSoft", "Muted");
             if (b.Questions > 0) yield return ($"{b.Questions} to confirm", "WarnSoft", "WarnInk");
         }
         if (b.Entry.Notes > 0) yield return (b.Entry.Notes == 1 ? "1 note" : $"{b.Entry.Notes} notes", "AccentSoft", "AccentDark");
@@ -105,7 +105,7 @@ public sealed class MapCanvas : FrameworkElement
     }
 
     private double NodeWidth(MapBranch b) =>
-        8 + (b.IsProject ? 18 : 0) + 18 + 8 + TextWidth(b.Entry.Name, StyleOf(b)) + 8
+        8 + (b.Entry.IsFolder ? 18 : 0) + 18 + 8 + TextWidth(b.Entry.Name, StyleOf(b)) + 8
         + Badges(b).Sum(badge => TextWidth(badge.Text, BadgeText) + 14 + 6);
 
     // ---- drawing ----
@@ -169,13 +169,16 @@ public sealed class MapCanvas : FrameworkElement
         else if (branch.IsProject) dc.DrawRoundedRectangle(Ui.Colour("Canvas"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
 
         var x = r.X + 8;
-        if (branch.IsProject)
+        if (branch.Entry.IsFolder)
         {
-            var arrow = branch.Open ? Geometry.Parse("M0,3 L4.5,7.5 L9,3") : Geometry.Parse("M2,0.5 L6.5,5 L2,9.5");
-            dc.PushTransform(new TranslateTransform(x, y - 5));
-            dc.DrawGeometry(null, new Pen(Ui.Colour("Muted"), 1.7), arrow);
-            dc.Pop();
-            x += 18;
+            if (branch.CanFold)
+            {
+                var arrow = branch.Open ? Geometry.Parse("M0,3 L4.5,7.5 L9,3") : Geometry.Parse("M2,0.5 L6.5,5 L2,9.5");
+                dc.PushTransform(new TranslateTransform(x, y - 5));
+                dc.DrawGeometry(null, new Pen(Ui.Colour("Muted"), 1.7), arrow);
+                dc.Pop();
+            }
+            x += 18; // the space is kept for folders with nothing in them, so that icons line up
         }
         var faded = branch.Entry.Missing || branch.Entry.Waiting;
         if (faded) dc.PushOpacity(0.45);
@@ -211,6 +214,7 @@ public sealed partial class MapView : Grid
     };
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly HashSet<long> _open = new();
+    private readonly FoldState _fold = new();
     private MapKey? _selected;
     private bool _started;
     private (Point Mouse, double X, double Y)? _drag;
@@ -280,7 +284,7 @@ public sealed partial class MapView : Grid
         }
         var branches = projects.Select(p =>
         {
-            var branch = t.Browse.Map(p, _open.Contains(p.Id));
+            var branch = t.Browse.Map(p, _open.Contains(p.Id), _fold);
             branch.Percent = t.Milestones.Progress(p.Id).Percent;
             branch.Questions = t.Matches.Pending(p.Id).Select(m => (m.IsFolder, m.MissingId)).Distinct().Count();
             return branch;
@@ -293,6 +297,10 @@ public sealed partial class MapView : Grid
         // An item that was waiting for a match now has a record: find it where it was.
         if (i < 0 && _selected is { Path.Length: > 0 } && before is not null)
             i = layout.Nodes.FindIndex(n => PathUtil.Same(n.Branch.Entry.FullPath, before));
+        // Something inside a folder that has just been closed: the folder takes its place.
+        if (i < 0 && before is not null)
+            for (var up = PathUtil.Parent(before); i < 0 && up.Length > 0; up = PathUtil.Parent(up))
+                i = layout.Nodes.FindIndex(n => n.Branch.Entry is { IsFolder: true, Missing: false } e && PathUtil.Same(e.FullPath, up));
         if (i < 0 && _selected is { } gone) i = layout.IndexOf(new MapKey(gone.ProjectId, TargetType.Project, gone.ProjectId));
         if (i < 0 && layout.Nodes.Count > 0) i = 0;
         _canvas.Selected = i;
@@ -303,8 +311,47 @@ public sealed partial class MapView : Grid
     public void Select(MapKey key, bool open = false)
     {
         if (open || key.Type != TargetType.Project) _open.Add(key.ProjectId);
+        Reveal(key);
         _started = true;
         _selected = key;
+        Load();
+        BringIntoSight(_canvas.Selected);
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>Opens the closed folders above an item, so that it can be seen.</summary>
+    private void Reveal(MapKey key)
+    {
+        if (key.Type == TargetType.Project || key.Id == 0 || _fold.Closed.Count == 0) return;
+        var t = _session.Tracker;
+        var path = key.Type == TargetType.Folder
+            ? t.Files.Folders(key.ProjectId).FirstOrDefault(f => f.Id == key.Id)?.CurrentPath
+            : t.Files.Files(key.ProjectId).FirstOrDefault(f => f.Id == key.Id)?.CurrentPath;
+        if (path is null) return;
+        foreach (var folder in t.Files.Folders(key.ProjectId))
+            if (_fold.Closed.Contains(folder.Id) && PathUtil.IsUnder(path, folder.CurrentPath)) _fold.Closed.Remove(folder.Id);
+    }
+
+    /// <summary>Opens or closes a folder, and selects it.</summary>
+    private void Fold(MapBranch branch)
+    {
+        if (!branch.CanFold || branch.Entry.Id is not { } id) return;
+        if (!_fold.Closed.Remove(id)) _fold.Closed.Add(id);
+        _fold.Known.Add(id);
+        _selected = branch.Key;
+        Load();
+        BringIntoSight(_canvas.Selected);
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>Opens or closes every folder of a project.</summary>
+    public void FoldAll(long projectId, bool open)
+    {
+        var ids = _session.Tracker.Files.Folders(projectId).Select(f => f.Id).ToList();
+        _fold.Known.UnionWith(ids);
+        if (open) _fold.Closed.ExceptWith(ids);
+        else _fold.Closed.UnionWith(ids);
+        _open.Add(projectId);
         Load();
         BringIntoSight(_canvas.Selected);
         SelectionChanged?.Invoke();
@@ -385,6 +432,11 @@ public sealed partial class MapView : Grid
             else Choose(i);
             return;
         }
+        if (onArrow && branch.CanFold)
+        {
+            Fold(branch);
+            return;
+        }
         Choose(i);
         if (clicks == 2) OpenSelected();
     }
@@ -461,12 +513,15 @@ public sealed partial class MapView : Grid
         {
             case Key.Up: Move(map.Up(i)); return true;
             case Key.Down: Move(map.Down(i)); return true;
+            case Key.Left when branch is { IsProject: false, CanFold: true, Open: true }: Fold(branch); return true;
             case Key.Left: Move(map.Left(i)); return true;
             case Key.Right:
                 if (branch is { IsProject: true, Open: false }) Toggle(branch.ProjectId);
+                else if (branch is { IsProject: false, CanFold: true, Open: false }) Fold(branch);
                 else Move(map.Right(i));
                 return true;
             case Key.Space when branch.IsProject: Toggle(branch.ProjectId); return true;
+            case Key.Space when branch.CanFold: Fold(branch); return true;
             case Key.Enter:
                 if (branch.IsProject) Toggle(branch.ProjectId);
                 else OpenSelected();
@@ -518,9 +573,15 @@ public sealed partial class MapView : Grid
         if (e.IsFolder && !e.Missing) Ui.Entry(menu, "New folder inside…", () => NewFolder(branch.ProjectId, e.FullPath), "", onDisk);
         Ui.Entry(menu, "Add note", () => NoteRequested?.Invoke());
         Ui.Entry(menu, "View history", () => _session.ShowHistory(branch.Key.Type, id, e.Name));
-        if (!branch.IsProject) return;
+        if (!branch.IsProject)
+        {
+            if (branch.CanFold) Ui.Entry(menu, branch.Open ? "Close folder" : "Open folder", () => Fold(branch), "Space");
+            return;
+        }
         Ui.Line(menu);
         Ui.Entry(menu, branch.Open ? "Close project" : "Open project", () => Toggle(branch.ProjectId), "Space");
+        Ui.Entry(menu, "Open all folders", () => FoldAll(branch.ProjectId, true));
+        Ui.Entry(menu, "Close all folders", () => FoldAll(branch.ProjectId, false));
         Ui.Entry(menu, "Check files now", () => _session.CheckNow(branch.ProjectId), "F5");
     }
 

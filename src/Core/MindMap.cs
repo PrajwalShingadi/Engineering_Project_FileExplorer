@@ -6,6 +6,17 @@ namespace ProjectFileTracker.Core;
 /// <param name="Path">Only for an item that is waiting for a match answer and so has no record yet.</param>
 public readonly record struct MapKey(long ProjectId, TargetType Type, long Id, string Path = "");
 
+/// <summary>
+/// Which folders the user has closed. A folder that is seen for the first time starts closed when it holds
+/// many items, so that a big folder does not push everything else out of sight.
+/// </summary>
+public sealed class FoldState
+{
+    public const int AutoClose = 10;
+    public HashSet<long> Closed { get; } = new();
+    public HashSet<long> Known { get; } = new();
+}
+
 /// <summary>A project, folder or file with whatever is inside it.</summary>
 public sealed class MapBranch(long projectId, BrowseEntry entry, bool isProject)
 {
@@ -14,10 +25,12 @@ public sealed class MapBranch(long projectId, BrowseEntry entry, bool isProject)
     public bool IsProject { get; } = isProject;
     public List<MapBranch> Children { get; } = new();
 
-    /// <summary>For a project: whether its branches are shown. Folders are always shown in full.</summary>
-    public bool Open { get; init; }
-    /// <summary>For a project: how many folders and files are on disk inside it.</summary>
-    public int Inside { get; init; }
+    /// <summary>For a project or folder: whether its branches are shown.</summary>
+    public bool Open { get; set; } = !isProject;
+    /// <summary>For a closed project or folder: how many folders and files are on disk inside it.</summary>
+    public int Inside { get; set; }
+    /// <summary>Whether there is something to open or close: a project always, a folder when it holds something.</summary>
+    public bool CanFold => IsProject || (Entry.IsFolder && Entry.Id is not null && (Open ? Children.Count > 0 : Inside > 0));
     public double Percent { get; set; }
     public int Questions { get; set; }
 
