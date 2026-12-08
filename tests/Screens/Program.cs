@@ -205,7 +205,7 @@ public static class Program
         int At(string name) => canvas.Map.Nodes.FindIndex(n => n.Branch.Entry.Name == name && n.Branch.Entry.IsFolder);
         var all = canvas.Map.Nodes.Count;
         var emails = t.Files.Folders(project.Id).First(f => f.Name == "Emails");
-        var file = t.Files.Files(project.Id).First(f => f.FileName == "Correspondence register.xlsx");
+        var file = new MapKey(project.Id, TargetType.File, t.Files.Files(project.Id).First(f => f.FileName == "Correspondence register.xlsx").Id);
 
         var i = At("Emails");
         Expect(i >= 0 && canvas.Map.Nodes[i].Branch.CanFold, "a folder with something inside has an arrow");
