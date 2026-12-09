@@ -21,16 +21,7 @@ public sealed class ProjectService(SqliteConnection db, TimelineService timeline
     public Project Create(string name, string rootPath, string description = "", string projectType = "Engineering", string generalNotes = "",
         string? templatePath = null, IReadOnlyCollection<string>? skipFolders = null)
     {
-        name = name.Trim();
-        if (name.Length == 0) throw new ArgumentException("Enter a project name.");
-        if (List().Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("A project with this name already exists.");
-        if (string.IsNullOrWhiteSpace(rootPath) || !Path.IsPathFullyQualified(rootPath.Trim()))
-            throw new ArgumentException("Enter the full folder path, for example D:\\Projects\\MyProject.");
-        var root = PathUtil.Normalize(rootPath.Trim());
-        foreach (var other in List())
-            if (PathUtil.Same(other.RootPath, root) || PathUtil.IsUnder(root, other.RootPath) || PathUtil.IsUnder(other.RootPath, root))
-                throw new ArgumentException($"This folder overlaps with the project \"{other.Name}\".");
+        (name, var root) = CheckNew(name, rootPath);
 
         // The root may be missing, but the place it goes into must exist.
         if (!Directory.Exists(root) && !Directory.Exists(PathUtil.Parent(root)))
@@ -114,6 +105,70 @@ public sealed class ProjectService(SqliteConnection db, TimelineService timeline
             }
             timeline.Recorded(id, TargetType.Project, id, EventKind.ProjectCreated, name, "Project created",
                 template is null ? root : $"{root}\nFrom template: {template.Root}" + (skipped > 0 ? $"\nFolders switched off: {skipped}" : ""));
+            if (!string.IsNullOrWhiteSpace(generalNotes))
+                new NoteService(db, timeline).Add(id, TargetType.Project, id, generalNotes);
+        });
+        return Get(id);
+    }
+
+    /// <summary>The name and folder of a new project, checked against the projects already there.</summary>
+    private (string Name, string Root) CheckNew(string name, string rootPath)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("Enter a project name.");
+        if (List().Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("A project with this name already exists.");
+        if (string.IsNullOrWhiteSpace(rootPath) || !Path.IsPathFullyQualified(rootPath.Trim()))
+            throw new ArgumentException("Enter the full folder path, for example D:\\Projects\\MyProject.");
+        var root = PathUtil.Normalize(rootPath.Trim());
+        foreach (var other in List())
+            if (PathUtil.Same(other.RootPath, root) || PathUtil.IsUnder(root, other.RootPath) || PathUtil.IsUnder(other.RootPath, root))
+                throw new ArgumentException($"This folder overlaps with the project \"{other.Name}\".");
+        return (name, root);
+    }
+
+    /// <summary>
+    /// Adds a project folder that already exists, exactly as it is: nothing is created, copied or changed on disk.
+    /// Its folders and files are found by the first check. A folder called "... Correspondence", "Emails" or "Mails"
+    /// becomes the mail folder, and its own subfolders the mail sections.
+    /// </summary>
+    public Project AddExisting(string name, string rootPath, string description = "", string projectType = "Engineering", string generalNotes = "")
+    {
+        (name, var root) = CheckNew(name, rootPath);
+        if (!Directory.Exists(root)) throw new ArgumentException("That folder was not found. Choose a folder that already exists.");
+
+        // Only the folder names are needed to find the mail folder, so files are not read here.
+        var folders = new List<string>();
+        try
+        {
+            var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true };
+            foreach (var folder in new DirectoryInfo(root).EnumerateDirectories("*", options))
+                if (folder.LinkTarget is null && !PathUtil.IsIgnored(folder.Name)) folders.Add(Path.GetRelativePath(root, folder.FullName));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new ArgumentException("The folder could not be read: " + e.Message);
+        }
+        var mail = new TemplatePlan(root, folders, new List<string>()).MailFolder();
+        var sections = mail is null ? new List<string>() : folders.Where(f => PathUtil.Same(PathUtil.Parent(f), mail)).ToList();
+
+        long id = 0;
+        db.Transaction(() =>
+        {
+            id = db.Insert("INSERT INTO Project(Name,RootPath,Description,ProjectType,CreatedRecordedAt) VALUES(?,?,?,?,?)",
+                name, root, description.Trim(), projectType, DateTime.UtcNow);
+            if (mail is not null && DiskReader.Read(Path.Combine(root, mail)) is { IsFolder: true } mailItem)
+            {
+                files.InsertFolder(id, root, mailItem, FolderRole.Mail);
+                foreach (var section in sections)
+                    if (DiskReader.Read(Path.Combine(root, section)) is { IsFolder: true } item)
+                    {
+                        var folderId = files.InsertFolder(id, root, item, FolderRole.Custom);
+                        db.Execute("INSERT INTO Section(ProjectId,Name,FolderId) VALUES(?,?,?)", id, Path.GetFileName(item.Path), folderId);
+                    }
+            }
+            timeline.Recorded(id, TargetType.Project, id, EventKind.ProjectCreated, name, "Existing project folder added",
+                mail is null ? root : $"{root}\nMail folder: {mail}");
             if (!string.IsNullOrWhiteSpace(generalNotes))
                 new NoteService(db, timeline).Add(id, TargetType.Project, id, generalNotes);
         });

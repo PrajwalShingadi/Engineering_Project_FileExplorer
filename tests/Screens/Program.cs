@@ -330,10 +330,34 @@ public static class Program
         Expect(InRecycleBin(P("Notes/Meeting.docx")) && InRecycleBin(P("Notes/Mail copy")), "both are really in the Recycle Bin");
         Save(window, "28 after using the tools");
 
+        // Several items: Ctrl+click picks a second file, Shift+click a range; copy, paste and delete act on all of them.
+        var mapCanvas = Find<MapCanvas>(map).First();
+        int Node(string r) => mapCanvas.Map.IndexOf(new MapKey(project.Id, TargetType.File, FileAt(r).Id));
+        SelectFile("Outputs/Meeting.docx");
+        Call(map, "Extend", Node("Outputs/Meeting - Copy.docx"), ModifierKeys.Control);
+        Pump();
+        Expect(map.Picked.Count == 2 && map.Tools() is { Cut: true, Copy: true, Delete: true, Rename: false }, "Ctrl+click picks two files");
+        Save(window, "28b two files selected");
+        map.CopySelected();
+        Expect(Clipboard.GetFileDropList().Count == 2, "copy puts both files on the clipboard");
+        SelectFolder("Notes");
+        map.PasteHere();
+        Idle("paste two");
+        Expect(File.Exists(P("Notes/Meeting.docx")) && File.Exists(P("Notes/Meeting - Copy.docx")), "paste two files");
+        SelectFile("Notes/Meeting.docx");
+        Call(map, "Extend", Node("Notes/Meeting - Copy.docx"), ModifierKeys.Shift);
+        Pump();
+        Expect(map.Picked.Count >= 2, "Shift+click picks a range");
+        map.DeleteSelected();
+        Idle("delete two");
+        Expect(!File.Exists(P("Notes/Meeting.docx")) && !File.Exists(P("Notes/Meeting - Copy.docx")), "delete two files");
+
         var wide = Find<ScrollViewer>(map).First().ViewportWidth;
+        var side = Field<UIElement>(window, "_side");
+        Expect(side.TranslatePoint(new Point(), window).X > map.TranslatePoint(new Point(), window).X, "the details panel is on the right");
         Call(window, "ShowDetails", false);
         Save(window, "29 details hidden");
-        Expect(Find<ScrollViewer>(map).First().ViewportWidth > wide + 200, "Details hides the left panel");
+        Expect(Find<ScrollViewer>(map).First().ViewportWidth > wide + 200, "Details hides the details panel");
         Call(window, "ShowDetails", true);
         Pump();
         Expect(Math.Abs(Find<ScrollViewer>(map).First().ViewportWidth - wide) < 2, "Details brings it back");
