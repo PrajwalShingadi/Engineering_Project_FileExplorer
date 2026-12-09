@@ -17,6 +17,8 @@ cover V2, the mind map, and the file toolbar).
   into `screens/`, checks the layout and uses the toolbar for real. `-- freeze-screens freeze` checks that the window
   stays responsive. GitHub Actions (`.github/workflows/windows-build.yml`) runs all of this on every push to `v2`.
 - Work is on branch `v2`. `main` and `v1` are older.
+- **Version:** set once in `Directory.Build.props` (now 2.1) and shown in the window title. Raise it by 0.1 with
+  every change merged into `v2` (2.2, 2.3, ...) and add a short entry to `CHANGELOG.md`.
 
 ## Layout
 - `src/Core`: all logic, no WPF. Small services in `src/Core/Services`. All file matching is in one class.

@@ -27,6 +27,12 @@ public static class Ui
 {
     public const string AppName = "Project File Tracker";
 
+    /// <summary>The version set in Directory.Build.props, such as "2.1".</summary>
+    public static readonly string Version =
+        (typeof(Ui).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "")
+        .Split('+')[0];
+
     /// <summary>Used by the screen check, so that an error fails the check instead of waiting on a message box.</summary>
     public static Action<Exception>? ErrorHook;
 

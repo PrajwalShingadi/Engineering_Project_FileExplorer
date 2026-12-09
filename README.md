@@ -7,6 +7,8 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
+Version 2.1. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+
 ## Build and start
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
 2. Double-click `build.cmd`. It runs the tests, then builds the app.
