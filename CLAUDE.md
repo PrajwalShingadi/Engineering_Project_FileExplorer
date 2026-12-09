@@ -1,0 +1,46 @@
+# Project File Tracker
+
+A Windows desktop app for one person (Prajwal). Final goal: a file explorer for engineering projects.
+Folders stay in Windows File Explorer. The app keeps notes about them, sorts project mails into sections
+with a reply timeline, shows progress as a percentage from tasks and milestones, and creates new projects
+from a folder template with folders that can be switched off.
+
+Read `README.md` for how it is used and `docs/project_file_tracker_spec_v0.4.md` for the spec (sections 24 to 26
+cover V2, the mind map, and the file toolbar).
+
+## Build and test
+- C# on .NET 10, WPF. UI is written in C# code, with one `src/App/Theme.xaml`. SQLite is called directly from
+  winsqlite3.dll. **No NuGet packages.** Do not add one.
+- `dotnet run --project tests/Tests` runs the logic tests (51 now). They run on Windows and Linux.
+- `build.cmd` runs the tests and builds `publish\ProjectFileTracker.exe` (Windows only).
+- `dotnet run --project tests/Screens -c Release -- screens` opens every screen on Windows, saves a picture of each
+  into `screens/`, checks the layout and uses the toolbar for real. `-- freeze-screens freeze` checks that the window
+  stays responsive. GitHub Actions (`.github/workflows/windows-build.yml`) runs all of this on every push to `v2`.
+- Work is on branch `v2`. `main` and `v1` are older.
+
+## Layout
+- `src/Core`: all logic, no WPF. Small services in `src/Core/Services`. All file matching is in one class.
+- `src/App`: WPF. `Views/MapView.cs` is the mind map (custom-drawn). `ToolStrip.cs` is the toolbar,
+  `Views/MapActions.cs` is what it does, `ShellDisk.cs` copies, moves and deletes through Windows itself.
+- `tests/Tests` (logic), `tests/Screens` (Windows screens and speed).
+
+## Rules to keep
+- The app never overwrites a file. Delete goes to the Recycle Bin after a question, and is refused on drives with none.
+- Never change file or folder timestamps. Never edit file contents.
+- Records are never hard-deleted: a deleted file becomes Missing. Notes and timeline entries are never edited or deleted.
+- Removing a project from the app never deletes its files. Moving between projects is refused (copy is allowed).
+- The app sends no mail and makes no network calls. Share is not built.
+- Never use the words "happened at" for a change the app only detected.
+- The database is not encrypted, and notes may hold passwords. The UI says so. Ask before adding encryption.
+- For any open question in the spec, leave a `TODO Qn` and ask the user. Do not guess. Do not add features that are not asked for.
+- Plain UI text. Short sentences. Sentence case.
+- The repo is PUBLIC. Never commit the company's template documents or company names.
+
+## Still open
+- Share: whether to build it, and what it should do.
+- New project: customer name and unit placeholders; whether template mail sections are Sent or Received.
+- Adding template folders to an existing project.
+- Where project folders live (local, OneDrive or network).
+- Rust rewrite: advised against for now (no mature native Windows toolkit, and the logic tests already cover the risky part).
+  Revisit if Mac or Linux versions are wanted.
+- The speed check in `tests/Screens/Freeze.cs` compares the app with reading the disk. Real File Explorer has not been timed.
