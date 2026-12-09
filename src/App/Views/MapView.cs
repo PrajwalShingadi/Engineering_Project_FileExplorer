@@ -16,6 +16,7 @@ public sealed class MapCanvas : FrameworkElement
     private readonly Dictionary<(string Text, int Style), double> _measured = new();
     private Rect _inSight;
     private int _selected = -1, _hovered = -1;
+    private HashSet<int> _marked = new();
 
     private const int FileText = 0, FolderText = 1, ProjectText = 2, BadgeText = 3;
 
@@ -31,11 +32,14 @@ public sealed class MapCanvas : FrameworkElement
     public Rect InSight { get => _inSight; set { _inSight = value; InvalidateVisual(); } }
     public int Selected { get => _selected; set { _selected = value; InvalidateVisual(); } }
     public int Hovered { get => _hovered; set { if (_hovered != value) { _hovered = value; InvalidateVisual(); } } }
+    /// <summary>Further nodes drawn as selected, when several are picked with Ctrl or Shift.</summary>
+    public HashSet<int> Marked { get => _marked; set { _marked = value; InvalidateVisual(); } }
 
     public void Show(MapLayout layout)
     {
         _layout = layout;
         _selected = _hovered = -1;
+        _marked = new HashSet<int>();
         _widths = layout.Nodes.Select(n => NodeWidth(n.Branch)).ToArray();
         _columns = layout.ColumnStarts(n => _widths[layout.IndexOf(n.Branch.Key)], LineSpace);
         var right = 0.0;
@@ -164,7 +168,7 @@ public sealed class MapCanvas : FrameworkElement
         var branch = _layout.Nodes[i].Branch;
         var r = Place(i);
         var y = Middle(r);
-        if (i == _selected) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 1.5), r, 8, 8);
+        if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 1.5), r, 8, 8);
         else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
         else if (branch.IsProject) dc.DrawRoundedRectangle(Ui.Colour("Canvas"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
 
@@ -202,7 +206,7 @@ public sealed class MapCanvas : FrameworkElement
 
 /// <summary>
 /// The main screen: every project as a mind map, with all its folders and files in sight.
-/// Only projects open and close. Details and notes of what is selected are shown in the panel on the left.
+/// Ctrl+click and Shift+click pick several files and folders of one project. Details and notes of what is selected are shown in the panel on the right.
 /// </summary>
 public sealed partial class MapView : Grid
 {
@@ -215,7 +219,9 @@ public sealed partial class MapView : Grid
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly HashSet<long> _open = new();
     private readonly FoldState _fold = new();
-    private MapKey? _selected;
+    private MapKey? _selected;                  // the item in focus: details, keys and New act on it
+    private readonly HashSet<MapKey> _picked = new(); // everything selected, the focus included
+    private MapKey? _anchor;                    // where a Shift range starts
     private bool _started;
     private (Point Mouse, double X, double Y)? _drag;
 
@@ -256,7 +262,16 @@ public sealed partial class MapView : Grid
         {
             var i = _canvas.NodeAt(e.GetPosition(_canvas));
             _canvas.Focus();
-            if (i >= 0) Ui.Try(() => Choose(i));
+            if (i < 0) return;
+            // Right-clicking one of several picked items keeps them all, as in File Explorer.
+            var key = _canvas.Map.Nodes[i].Branch.Key;
+            if (_picked.Count > 1 && _picked.Contains(key))
+            {
+                _selected = key;
+                _canvas.Selected = i;
+                MarkPicked();
+            }
+            else Ui.Try(() => Choose(i));
         };
         _canvas.ContextMenuOpening += (_, e) =>
         {
@@ -268,6 +283,17 @@ public sealed partial class MapView : Grid
     }
 
     public MapBranch? Selected => _canvas.Selected >= 0 ? _canvas.Map.Nodes[_canvas.Selected].Branch : null;
+
+    /// <summary>Everything selected, in map order. Several only when they are files and folders of one project.</summary>
+    public List<MapBranch> Picked
+    {
+        get
+        {
+            var map = _canvas.Map;
+            var picked = _picked.Select(map.IndexOf).Where(i => i >= 0).OrderBy(i => i).Select(i => map.Nodes[i].Branch).ToList();
+            return picked.Count > 0 ? picked : Selected is { } one ? new List<MapBranch> { one } : picked;
+        }
+    }
     public long? ProjectId => _selected?.ProjectId;
 
     // ---- what is shown ----
@@ -305,7 +331,24 @@ public sealed partial class MapView : Grid
         if (i < 0 && layout.Nodes.Count > 0) i = 0;
         _canvas.Selected = i;
         _selected = i < 0 ? null : layout.Nodes[i].Branch.Key;
+        // Picked items that are no longer on the map drop out; if the focus moved elsewhere, only it stays.
+        if (_selected is not { } now) { _picked.Clear(); _anchor = null; }
+        else if (!_picked.Contains(now)) Only(now);
+        else _picked.RemoveWhere(k => layout.IndexOf(k) < 0);
+        MarkPicked();
     }
+
+    /// <summary>Selects one item and nothing else.</summary>
+    private void Only(MapKey key)
+    {
+        _selected = key;
+        _anchor = key;
+        _picked.Clear();
+        _picked.Add(key);
+    }
+
+    private void MarkPicked() =>
+        _canvas.Marked = _picked.Count > 1 ? _picked.Select(_canvas.Map.IndexOf).Where(i => i >= 0).ToHashSet() : new HashSet<int>();
 
     /// <summary>Selects something, opening its project if needed, and brings it into sight.</summary>
     public void Select(MapKey key, bool open = false)
@@ -313,7 +356,7 @@ public sealed partial class MapView : Grid
         if (open || key.Type != TargetType.Project) _open.Add(key.ProjectId);
         Reveal(key);
         _started = true;
-        _selected = key;
+        Only(key);
         Load();
         BringIntoSight(_canvas.Selected);
         SelectionChanged?.Invoke();
@@ -338,7 +381,7 @@ public sealed partial class MapView : Grid
         if (!branch.CanFold || branch.Entry.Id is not { } id) return;
         if (!_fold.Closed.Remove(id)) _fold.Closed.Add(id);
         _fold.Known.Add(id);
-        _selected = branch.Key;
+        Only(branch.Key);
         Load();
         BringIntoSight(_canvas.Selected);
         SelectionChanged?.Invoke();
@@ -360,14 +403,66 @@ public sealed partial class MapView : Grid
     private void Choose(int i)
     {
         _canvas.Selected = i;
-        _selected = _canvas.Map.Nodes[i].Branch.Key;
+        Only(_canvas.Map.Nodes[i].Branch.Key);
+        MarkPicked();
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Ctrl adds or takes away one item; Shift picks everything from the anchor to here, and Ctrl+Shift adds that.
+    /// Only files and folders of the project in focus can be picked together. Returns false when it does not apply.
+    /// </summary>
+    private bool Extend(int i, ModifierKeys modifiers)
+    {
+        var map = _canvas.Map;
+        var branch = map.Nodes[i].Branch;
+        if (branch.IsProject || _selected is not { } focus || focus.ProjectId != branch.ProjectId) return false;
+        var key = branch.Key;
+        var ctrl = modifiers.HasFlag(ModifierKeys.Control);
+        if (modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            var from = _anchor is { } a && a.ProjectId == branch.ProjectId ? map.IndexOf(a) : -1;
+            if (from < 0) from = map.IndexOf(focus);
+            if (from < 0) return false;
+            if (!ctrl) _picked.Clear();
+            for (var n = Math.Min(from, i); n <= Math.Max(from, i); n++)
+                if (map.Nodes[n].Branch is { IsProject: false } b && b.ProjectId == branch.ProjectId) _picked.Add(b.Key);
+        }
+        else if (ctrl)
+        {
+            if (!_picked.Remove(key)) _picked.Add(key);
+            _anchor = key;
+        }
+        else return false;
+        _picked.RemoveWhere(k => k.Type == TargetType.Project); // a project cannot be picked with its items
+        if (_picked.Count == 0) _picked.Add(key);
+        _selected = _picked.Contains(key) ? key : Picked.Last().Key;
+        _anchor ??= key;
+        _canvas.Selected = map.IndexOf(_selected.Value);
+        MarkPicked();
+        SelectionChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Picks every file and folder of the project in focus that is on the map.</summary>
+    private void PickAll()
+    {
+        if (_selected is not { } focus) return;
+        var items = _canvas.Map.Nodes.Select(n => n.Branch).Where(b => !b.IsProject && b.ProjectId == focus.ProjectId).ToList();
+        if (items.Count == 0) return;
+        _picked.Clear();
+        foreach (var b in items) _picked.Add(b.Key);
+        if (focus.Type == TargetType.Project) _selected = items[0].Key;
+        _anchor = items[0].Key;
+        _canvas.Selected = _canvas.Map.IndexOf(_selected!.Value);
+        MarkPicked();
         SelectionChanged?.Invoke();
     }
 
     private void Toggle(long projectId)
     {
         if (!_open.Remove(projectId)) _open.Add(projectId);
-        _selected = new MapKey(projectId, TargetType.Project, projectId);
+        Only(new MapKey(projectId, TargetType.Project, projectId));
         Load();
         BringIntoSight(_canvas.Selected);
         SelectionChanged?.Invoke();
@@ -410,7 +505,10 @@ public sealed partial class MapView : Grid
         if (i >= 0)
         {
             e.Handled = true;
-            Click(i, e.ClickCount, _canvas.OnArrow(i, at));
+            var onArrow = _canvas.OnArrow(i, at);
+            var modifiers = Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift);
+            if (modifiers != ModifierKeys.None && !onArrow && e.ClickCount == 1 && Extend(i, modifiers)) return;
+            Click(i, e.ClickCount, onArrow);
             return;
         }
         _drag = (e.GetPosition(_scroll), _scroll.HorizontalOffset, _scroll.VerticalOffset);
@@ -420,7 +518,7 @@ public sealed partial class MapView : Grid
 
     /// <summary>
     /// A closed project opens when clicked; clicking the selected project again closes it.
-    /// Double-clicking a file or folder opens it in Windows.
+    /// Double-clicking a file or folder opens it in Windows. Ctrl and Shift clicks are handled by <see cref="Extend"/>.
     /// </summary>
     private void Click(int i, int clicks, bool onArrow)
     {
@@ -500,7 +598,15 @@ public sealed partial class MapView : Grid
         if (i < 0) return false;
         var map = _canvas.Map;
         var branch = map.Nodes[i].Branch;
-        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.C) { Ui.Copy(branch.Entry.FullPath); return true; }
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.C) { CopyPaths(); return true; }
+        if (modifiers == ModifierKeys.Control && key == Key.A) { PickAll(); return true; }
+        if (modifiers == ModifierKeys.Shift && key is Key.Up or Key.Down)
+        {
+            var next = key == Key.Up ? map.Up(i) : map.Down(i);
+            if (next != i && Extend(next, ModifierKeys.Shift)) BringIntoSight(next);
+            return true;
+        }
+        if (modifiers == ModifierKeys.None && key == Key.Escape && _picked.Count > 1) { Choose(i); return true; }
         if (modifiers == ModifierKeys.Control && key is Key.D0 or Key.NumPad0) { Zoom(1, new Point()); return true; }
         if (modifiers == ModifierKeys.Control && key == Key.X) { CutSelected(); return true; }
         if (modifiers == ModifierKeys.Control && key == Key.C) { CopySelected(); return true; }
@@ -541,7 +647,7 @@ public sealed partial class MapView : Grid
     private void OpenSelected()
     {
         if (Selected is not { Entry: var e }) return;
-        if (e.Missing) Ui.Info("This item is missing on disk. Its notes and history are still shown on the left.");
+        if (e.Missing) Ui.Info("This item is missing on disk. Its notes and history are still shown on the right.");
         else Ui.Open(e.FullPath);
     }
 
@@ -550,6 +656,17 @@ public sealed partial class MapView : Grid
         var menu = _canvas.ContextMenu!;
         menu.Items.Clear();
         if (Selected is not { } branch) return;
+        if (Picked is { Count: > 1 } many)
+        {
+            var can = Tools();
+            Ui.Entry(menu, "Cut", CutSelected, "Ctrl+X", can.Cut);
+            Ui.Entry(menu, "Copy", CopySelected, "Ctrl+C", can.Copy);
+            Ui.Entry(menu, $"Delete {many.Count} items…", DeleteSelected, "Delete", can.Delete);
+            Ui.Line(menu);
+            Ui.Entry(menu, "Copy paths", CopyPaths, "Ctrl+Shift+C");
+            Ui.Entry(menu, "Copy names", () => Ui.Copy(string.Join(Environment.NewLine, many.Select(b => b.Entry.Name))));
+            return;
+        }
         var e = branch.Entry;
         var onDisk = File.Exists(e.FullPath) || Directory.Exists(e.FullPath);
         Ui.Entry(menu, e.IsFolder ? "Open in Windows Explorer" : "Open", () => Ui.Open(e.FullPath), e.IsFolder ? "" : "Enter", onDisk);
@@ -599,16 +716,17 @@ public sealed partial class MapView : Grid
             }, "Create"))
             return;
         _open.Add(projectId);
-        _selected = new MapKey(projectId, TargetType.Folder, made!.Id);
+        Only(new MapKey(projectId, TargetType.Folder, made!.Id));
         _session.Refresh();
         BringIntoSight(_canvas.Selected);
     }
 
-    // ---- the details of the selection, for the left panel ----
+    // ---- the details of the selection, for the details panel ----
 
     public DetailItem? Details()
     {
         if (Selected is not { } branch) return null;
+        if (Picked is { Count: > 1 } many) return DetailsOfMany(branch, many);
         var e = branch.Entry;
         var t = _session.Tracker;
         var project = t.Projects.Get(branch.ProjectId);
@@ -644,5 +762,23 @@ public sealed partial class MapView : Grid
         TargetType? type = e.Id is null ? null : e.IsFolder ? TargetType.Folder : TargetType.File;
         return new DetailItem(project.Id, e.Kind, e.Name, subtitle, e.FullPath, type, e.Id ?? 0, facts, problem, onDisk,
             e.IsFolder ? "About this folder: what it is and related info" : "File notes", more);
+    }
+
+    /// <summary>What the details panel shows while several items are picked.</summary>
+    private static DetailItem DetailsOfMany(MapBranch focus, List<MapBranch> many)
+    {
+        var folders = many.Count(b => b.Entry.IsFolder);
+        var files = many.Count - folders;
+        var parts = new List<string>();
+        if (folders > 0) parts.Add(folders == 1 ? "1 folder" : $"{folders} folders");
+        if (files > 0) parts.Add(files == 1 ? "1 file" : $"{files} files");
+        var size = many.Sum(b => b.Entry.SizeBytes ?? 0);
+        if (files > 0) parts.Add(Ui.Size(size));
+        const int shown = 12;
+        var names = string.Join("\n", many.Take(shown).Select(b => b.Entry.Name)) + (many.Count > shown ? $"\n… and {many.Count - shown} more" : "");
+        var facts = new List<(string, string)> { ("Selected", names) };
+        return new DetailItem(focus.ProjectId, focus.Entry.Kind, $"{many.Count} items selected", string.Join(" · ", parts),
+            string.Join(Environment.NewLine, many.Select(b => b.Entry.FullPath)), null, 0, facts, "", false, "", new(),
+            "Select one item to see its notes");
     }
 }

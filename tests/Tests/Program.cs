@@ -547,6 +547,30 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Throws(() => w.T.Projects.Create("Four", Path.Combine(w.Base, "p4"), templatePath: Path.Combine(w.Base, "nope")));
         Check.True(!Directory.Exists(Path.Combine(w.Base, "p4")));
     }),
+    ("X2b An existing project folder is added as it is; its mail folder and sections are found", w =>
+    {
+        var root = Path.Combine(w.Base, "existing");
+        string In(string r) => Path.Combine(root, r.Replace('/', Path.DirectorySeparatorChar));
+        foreach (var d in new[] { "Drawings/Old", "Admin/7 Correspondence/From client", "Admin/7 Correspondence/To client" })
+            Directory.CreateDirectory(In(d));
+        System.IO.File.WriteAllText(In("Drawings/plan.txt"), "plan");
+        System.IO.File.WriteAllText(In("Admin/7 Correspondence/From client/q.msg"), "m");
+        var p = w.T.Projects.AddExisting("Existing", root, "about", "Engineering", "general");
+        Check.True(!Directory.Exists(In("Inputs")) && !Directory.Exists(In("Emails")), "nothing is created on disk");
+        Check.Equal(2, Directory.GetDirectories(root).Length);
+        Check.Equal("7 Correspondence", w.T.Emails.EmailsFolder(p.Id)!.Name);
+        Check.Equal("From client,To client", string.Join(",", w.T.Emails.Sections(p.Id).Select(s => s.Name)));
+        w.T.Scans.Scan(p.Id);
+        Check.Equal(6, w.T.Files.Folders(p.Id).Count);
+        Check.Equal(2, w.T.Files.Files(p.Id).Count);
+        Check.Equal("From client", w.T.Emails.List(p.Id).Single().SectionName);
+        Check.Equal(1, w.T.Notes.For(TargetType.Project, p.Id).Count);
+        Check.Throws(() => w.T.Projects.AddExisting("Again", root));
+        Check.Throws(() => w.T.Projects.AddExisting("Inside", In("Drawings")));
+        Check.Throws(() => w.T.Projects.AddExisting("Nowhere", Path.Combine(w.Base, "missing")));
+        Check.True(!Directory.Exists(Path.Combine(w.Base, "missing")));
+        Check.Throws(() => w.T.Projects.AddExisting("Demo", Path.Combine(w.Base, "other")));
+    }),
     ("X3 Switched-off template folders and their files are not created; the choice is remembered", w =>
     {
         var template = Path.Combine(w.Base, "t3");

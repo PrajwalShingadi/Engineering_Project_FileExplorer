@@ -3,11 +3,12 @@ namespace ProjectFileTracker.Desktop;
 /// <param name="Type">What notes and history belong to, or null when the item has no record yet.</param>
 /// <param name="Problem">A warning to show, or empty.</param>
 /// <param name="More">Further buttons that make sense for this item.</param>
+/// <param name="NoNotes">What the notes area says when <paramref name="Type"/> is null.</param>
 public sealed record DetailItem(long ProjectId, KindInfo Kind, string Name, string Subtitle, string Path,
     TargetType? Type, long Id, List<(string Label, string Value)> Facts, string Problem, bool CanOpen, string NotesTitle,
-    List<(string Label, Action Run)> More);
+    List<(string Label, Action Run)> More, string NoNotes = "Notes are available after you answer the match question");
 
-/// <summary>The panel on the left: facts, notes and history of what is selected on the map.</summary>
+/// <summary>The panel on the right: facts, notes and history of what is selected on the map.</summary>
 public sealed class DetailsPanel : DockPanel
 {
     private const double NotesHeight = 270; // the Notes/History switch and the room below it
@@ -116,7 +117,7 @@ public sealed class DetailsPanel : DockPanel
         }
         else
         {
-            _notes.Clear("Notes are available after you answer the match question");
+            _notes.Clear(item.NoNotes);
             _notesChoice.Content = "Notes";
         }
         Switch();
