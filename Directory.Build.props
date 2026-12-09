@@ -3,5 +3,8 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <NuGetAudit>false</NuGetAudit>
+    <!-- The app version, shown in the window title. Raise it with every change merged into v2: 2.1, 2.2, 2.3 ...
+         See CHANGELOG.md. -->
+    <Version>2.1</Version>
   </PropertyGroup>
 </Project>

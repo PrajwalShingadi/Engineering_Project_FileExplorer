@@ -358,6 +358,7 @@ public static class Program
         Expect(!File.Exists(P("Inputs/Pick one.txt")) && !File.Exists(P("Inputs/Pick two.txt")), "delete two files");
 
         var wide = Find<ScrollViewer>(map).First().ViewportWidth;
+        Expect(Ui.Version.StartsWith("2.") && window.Title == Ui.AppName + " " + Ui.Version, "the window title shows the version");
         var side = Field<UIElement>(window, "_side");
         Expect(side.TranslatePoint(new Point(), window).X > map.TranslatePoint(new Point(), window).X, "the details panel is on the right");
         Call(window, "ShowDetails", false);

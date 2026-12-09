@@ -55,7 +55,7 @@ public sealed class MainWindow : Window
         _watch = watch;
         _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches);
         Ui.Dress(this);
-        Title = Ui.AppName;
+        Title = $"{Ui.AppName} {Ui.Version}";
         Width = Math.Min(1380, SystemParameters.WorkArea.Width);
         Height = Math.Min(860, SystemParameters.WorkArea.Height);
         MinWidth = 960;
