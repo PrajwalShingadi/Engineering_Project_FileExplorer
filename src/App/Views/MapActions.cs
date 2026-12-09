@@ -33,8 +33,27 @@ public sealed partial class MapView
     public ToolState Tools()
     {
         if (Busy || Selected is not { } b || !OnDisk(b)) return ToolState.None;
+        if (Picked is { Count: > 1 } many)
+        {
+            // Several items: cut, copy and delete act on all of them; rename only on one.
+            var all = many.All(p => !p.IsProject && OnDisk(p));
+            return new ToolState(true, all, all, ClipboardHasFiles(), false, all);
+        }
         var item = !b.IsProject;
         return new ToolState(true, item, true, ClipboardHasFiles(), item, item);
+    }
+
+    /// <summary>The picked items, leaving out any that are inside a picked folder, since they go with it.</summary>
+    private List<MapBranch> Outermost()
+    {
+        var all = Picked;
+        return all.Where(b => !all.Any(o => o != b && o.Entry.IsFolder && PathUtil.IsUnder(b.Entry.FullPath, o.Entry.FullPath))).ToList();
+    }
+
+    /// <summary>Copies the full paths of everything picked, one to a line.</summary>
+    public void CopyPaths()
+    {
+        if (Picked is { Count: > 0 } all) Ui.Copy(string.Join(Environment.NewLine, all.Select(b => b.Entry.FullPath)));
     }
 
     private static bool ClipboardHasFiles()
@@ -71,14 +90,21 @@ public sealed partial class MapView
     private void ToClipboard(bool cut)
     {
         var tools = Tools();
-        if (Selected is not { } branch || !(cut ? tools.Cut : tools.Copy)) return;
-        var path = branch.Entry.FullPath;
-        if (!File.Exists(path) && !Directory.Exists(path)) throw new FileNotFoundException("This item is not on disk any more:\n" + path);
+        if (Selected is null || !(cut ? tools.Cut : tools.Copy)) return;
+        var items = Outermost();
+        var paths = new StringCollection();
+        foreach (var b in items)
+        {
+            var path = b.Entry.FullPath;
+            if (!File.Exists(path) && !Directory.Exists(path)) throw new FileNotFoundException("This item is not on disk any more:\n" + path);
+            paths.Add(path);
+        }
         var data = new DataObject();
-        data.SetFileDropList(new StringCollection { path });
+        data.SetFileDropList(paths);
         data.SetData(DropEffect, new MemoryStream(BitConverter.GetBytes(cut ? MoveEffect : CopyEffect)));
         Clipboard.SetDataObject(data, true);
-        Said?.Invoke(cut ? $"Cut {branch.Entry.Name}. Select a folder and press Paste." : $"Copied {branch.Entry.Name}.");
+        var what = items.Count == 1 ? items[0].Entry.Name : $"{items.Count} items";
+        Said?.Invoke(cut ? $"Cut {what}. Select a folder and press Paste." : $"Copied {what}.");
         ToolsChanged?.Invoke();
     }
 
@@ -141,7 +167,14 @@ public sealed partial class MapView
 
     public void DeleteSelected()
     {
-        if (!Tools().Delete || Selected is not { Entry: { Id: { } id } e } branch) return;
+        if (!Tools().Delete) return;
+        var outermost = Outermost();
+        if (outermost.Count > 1)
+        {
+            DeleteSeveral(outermost);
+            return;
+        }
+        if (outermost.FirstOrDefault() is not { Entry: { Id: { } id } e } branch) return;
         var type = branch.Key.Type;
         var t = _session.Tracker;
         var inside = e.IsFolder ? t.Actions.CountInside(id) : 0;
@@ -151,6 +184,41 @@ public sealed partial class MapView
         if (!Ui.Ask(question)) return;
         var disk = Disk();
         Run("Deleting…", branch.ProjectId, () => t.Actions.Delete(type, id, disk), () => Said?.Invoke(e.Name + " is in the Recycle Bin."));
+    }
+
+    /// <summary>Sends several items to the Recycle Bin. One that cannot go does not stop the others.</summary>
+    private void DeleteSeveral(List<MapBranch> items)
+    {
+        var t = _session.Tracker;
+        var inside = items.Where(b => b.Entry.IsFolder).Sum(b => t.Actions.CountInside(b.Entry.Id!.Value));
+        var question = $"Move these {items.Count} items to the Recycle Bin?"
+            + (inside == 0 ? "" : inside == 1 ? "\n\n1 item inside them goes too." : $"\n\n{inside} items inside them go too.")
+            + "\n\nTheir notes and history stay in the app.";
+        if (!Ui.Ask(question)) return;
+        var work = items.Select(b => (b.Key.Type, Id: b.Entry.Id!.Value, b.Entry.Name)).ToList();
+        var disk = Disk();
+        var problems = new List<string>();
+        var done = 0;
+        Run("Deleting…", items[0].ProjectId, () =>
+        {
+            foreach (var (type, id, name) in work)
+            {
+                try
+                {
+                    t.Actions.Delete(type, id, disk);
+                    done++;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
+                                              or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException)
+                {
+                    problems.Add($"{name}: {e.Message}");
+                }
+            }
+        }, () =>
+        {
+            Said?.Invoke(done == 1 ? "1 item is in the Recycle Bin." : $"{done} items are in the Recycle Bin.");
+            if (problems.Count > 0) Ui.Info("Not everything was deleted:\n\n" + string.Join("\n", problems.Take(8)));
+        });
     }
 
     private ShellDisk Disk() => new(Window.GetWindow(this) is { } window ? new WindowInteropHelper(window).Handle : IntPtr.Zero);

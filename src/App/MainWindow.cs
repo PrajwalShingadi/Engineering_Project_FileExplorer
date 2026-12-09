@@ -4,19 +4,19 @@ using System.Windows.Threading;
 
 namespace ProjectFileTracker.Desktop;
 
-/// <summary>The window: details and notes on the left; the mind map and the other screens on the right.</summary>
+/// <summary>The window: the mind map and the other screens on the left; details and notes on the right.</summary>
 public sealed class MainWindow : Window
 {
     private readonly Tracker _tracker;
     private readonly WatchService _watch;
     private readonly Session _session;
 
-    // Toolbar and left panel
+    // Toolbar and side panel
     private readonly ToolStrip _tools;
-    private readonly ColumnDefinition _leftColumn = new() { Width = new GridLength(320), MinWidth = 280, MaxWidth = 560 };
-    private readonly UIElement _left;
+    private readonly ColumnDefinition _sideColumn = new() { Width = new GridLength(320), MinWidth = 280, MaxWidth = 560 };
+    private readonly UIElement _side;
     private readonly GridSplitter _splitter = new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent };
-    private GridLength _leftWidth = new(320);
+    private GridLength _sideWidth = new(320);
     private readonly DetailsPanel _details;
     private readonly TextBlock _status;
 
@@ -55,7 +55,7 @@ public sealed class MainWindow : Window
         _watch = watch;
         _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches);
         Ui.Dress(this);
-        Title = Ui.AppName;
+        Title = $"{Ui.AppName} {Ui.Version}";
         Width = Math.Min(1380, SystemParameters.WorkArea.Width);
         Height = Math.Min(860, SystemParameters.WorkArea.Height);
         MinWidth = 960;
@@ -98,24 +98,29 @@ public sealed class MainWindow : Window
         var hello = Ui.Text("Welcome", true, 22);
         hello.HorizontalAlignment = HorizontalAlignment.Center;
         _welcome.Children.Add(hello);
-        _welcome.Children.Add(Ui.Muted("Create your first project to see it as a map, with notes on every folder and file.", 13));
+        _welcome.Children.Add(Ui.Muted("Create your first project, or open a project folder you already have, to see it as a map with notes on every folder and file.", 13));
         var start = Ui.Button("+  New project", NewProject, "Primary");
-        start.HorizontalAlignment = HorizontalAlignment.Center;
-        start.Margin = new Thickness(0, 16, 0, 0);
-        _welcome.Children.Add(start);
+        var existing = Ui.Button("Open existing project folder…", AddExistingProject);
+        existing.Margin = new Thickness(10, 0, 0, 0);
+        var starts = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
+        starts.Children.Add(start);
+        starts.Children.Add(existing);
+        _welcome.Children.Add(starts);
 
         var content = new Grid();
         content.Children.Add(_main);
         content.Children.Add(_welcome);
 
+        // The map takes the room on the left; the details sit on the right, as the details pane does in File Explorer.
         var layout = new Grid();
-        layout.ColumnDefinitions.Add(_leftColumn);
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _left = LeftPanel();
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        layout.ColumnDefinitions.Add(_sideColumn);
+        _side = SidePanel();
+        Grid.SetColumn(content, 0);
         Grid.SetColumn(_splitter, 1);
-        Grid.SetColumn(content, 2);
-        layout.Children.Add(_left);
+        Grid.SetColumn(_side, 2);
+        layout.Children.Add(_side);
         layout.Children.Add(_splitter);
         layout.Children.Add(content);
         _tools = new ToolStrip(OpenNewMenu, () => _map.CutSelected(), () => _map.CopySelected(), () => _map.PasteHere(),
@@ -190,7 +195,7 @@ public sealed class MainWindow : Window
 
     // ---- building the window ----
 
-    private UIElement LeftPanel()
+    private UIElement SidePanel()
     {
         var template = Ui.Button("Template folders…", TemplateSettings, "Quiet");
         template.Margin = new Thickness(-9, 0, 8, 0);
@@ -209,7 +214,7 @@ public sealed class MainWindow : Window
         var panel = new DockPanel { Margin = new Thickness(16, 14, 12, 10) };
         Ui.Dock(panel, foot, Dock.Bottom);
         panel.Children.Add(_details);
-        return new Border { Child = panel, Background = Ui.Colour("Surface"), BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(0, 0, 1, 0) };
+        return new Border { Child = panel, Background = Ui.Colour("Surface"), BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(1, 0, 0, 0) };
     }
 
     // ---- the toolbar ----
@@ -232,6 +237,7 @@ public sealed class MainWindow : Window
         Ui.Entry(menu, "Text document", () => _map.NewItem(NewFileKind.Text), "", here);
         Ui.Line(menu);
         Ui.Entry(menu, "Project…", NewProject);
+        Ui.Entry(menu, "Existing project folder…", AddExistingProject);
         menu.PlacementTarget = _tools.New;
         menu.Placement = PlacementMode.Bottom;
         _tools.New.ContextMenu = menu;
@@ -241,11 +247,11 @@ public sealed class MainWindow : Window
     private void ShowDetails(bool show)
     {
         _tools.Details.IsChecked = show;
-        if (show == (_left.Visibility == Visibility.Visible)) return;
-        if (!show) _leftWidth = _leftColumn.Width;
-        _leftColumn.MinWidth = show ? 280 : 0;
-        _leftColumn.Width = show ? _leftWidth : new GridLength(0);
-        _left.Visibility = _splitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show == (_side.Visibility == Visibility.Visible)) return;
+        if (!show) _sideWidth = _sideColumn.Width;
+        _sideColumn.MinWidth = show ? 280 : 0;
+        _sideColumn.Width = show ? _sideWidth : new GridLength(0);
+        _side.Visibility = _splitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private UIElement TopBar()
@@ -286,7 +292,7 @@ public sealed class MainWindow : Window
         _loading = was;
     }
 
-    /// <summary>The left panel, the project box and the warning banner follow what is selected on the map.</summary>
+    /// <summary>The details panel, the project box and the warning banner follow what is selected on the map.</summary>
     private void ShowSelection()
     {
         var choices = _tracker.Projects.List().Select(p => new Choice<long>(p.Id, p.Name)).ToList();
@@ -313,7 +319,7 @@ public sealed class MainWindow : Window
         var keys = Keyboard.Modifiers;
         if (keys == (ModifierKeys.Alt | ModifierKeys.Shift) && (e.Key == Key.System ? e.SystemKey : e.Key) == Key.P)
         {
-            ShowDetails(_left.Visibility != Visibility.Visible);
+            ShowDetails(_side.Visibility != Visibility.Visible);
             e.Handled = true;
             return;
         }
@@ -565,5 +571,37 @@ public sealed class MainWindow : Window
         RefreshView();
         _watched[created.Id] = created.RootPath;
         _watch.Start(created);
+    }
+
+    /// <summary>Adds a project folder that is already on disk, as it is. Nothing is created or copied.</summary>
+    private void AddExistingProject()
+    {
+        var dialog = new FormDialog("Open existing project folder", 560);
+        var path = dialog.AddFolderPath("Project folder");
+        dialog.AddHint("Its folders and files are added to the map as they are. Nothing on disk is created, copied or changed.\n" +
+                       "A folder called \"... Correspondence\", \"Emails\" or \"Mails\" becomes the mail folder.");
+        var name = dialog.AddText("Name");
+        // The folder's own name is offered as the project name until the user types one.
+        var offered = "";
+        path.TextChanged += (_, _) =>
+        {
+            if (name.Text != offered) return;
+            var trimmed = path.Text.Trim().TrimEnd('\\', '/');
+            offered = trimmed.Length == 0 ? "" : Path.GetFileName(trimmed);
+            name.Text = offered;
+        };
+        var description = dialog.AddText("Description (optional)", "", true);
+        var type = dialog.AddChoice("Project type", ProjectService.ProjectTypes.Select(t => new Choice<string>(t, t)), "Engineering");
+        var notes = dialog.AddText("General notes (optional)", "", true);
+        Project? added = null;
+        if (!dialog.Run(() => added = _tracker.Projects.AddExisting(name.Text, path.Text, description.Text,
+                FormDialog.Value<string>(type), notes.Text), "Open"))
+            return;
+        Switch(_mapTab);
+        _map.Select(new MapKey(added!.Id, TargetType.Project, added.Id), true);
+        RefreshView();
+        _watched[added.Id] = added.RootPath;
+        _watch.Start(added);
+        _status.Text = "Reading the folders and files of " + added.Name + "…";
     }
 }
