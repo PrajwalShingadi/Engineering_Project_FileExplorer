@@ -331,10 +331,15 @@ public static class Program
         Save(window, "28 after using the tools");
 
         // Several items: Ctrl+click picks a second file, Shift+click a range; copy, paste and delete act on all of them.
+        // Files of their own content, so that no deleted file is taken for them.
+        File.WriteAllText(P("Outputs/Pick one.txt"), "first of two");
+        File.WriteAllText(P("Outputs/Pick two.txt"), "second of two");
+        t.Scans.Scan(project.Id);
+        map.Load();
         var mapCanvas = Find<MapCanvas>(map).First();
         int Node(string r) => mapCanvas.Map.IndexOf(new MapKey(project.Id, TargetType.File, FileAt(r).Id));
-        SelectFile("Outputs/Meeting.docx");
-        Call(map, "Extend", Node("Outputs/Meeting - Copy.docx"), ModifierKeys.Control);
+        SelectFile("Outputs/Pick one.txt");
+        Call(map, "Extend", Node("Outputs/Pick two.txt"), ModifierKeys.Control);
         Pump();
         Expect(map.Picked.Count == 2 && map.Tools() is { Cut: true, Copy: true, Delete: true, Rename: false }, "Ctrl+click picks two files");
         Save(window, "28b two files selected");
@@ -343,14 +348,14 @@ public static class Program
         SelectFolder("Inputs");
         map.PasteHere();
         Idle("paste two");
-        Expect(File.Exists(P("Inputs/Meeting.docx")) && File.Exists(P("Inputs/Meeting - Copy.docx")), "paste two files");
-        SelectFile("Inputs/Meeting.docx");
-        Call(map, "Extend", Node("Inputs/Meeting - Copy.docx"), ModifierKeys.Shift);
+        Expect(File.Exists(P("Inputs/Pick one.txt")) && File.Exists(P("Inputs/Pick two.txt")), "paste two files");
+        SelectFile("Inputs/Pick one.txt");
+        Call(map, "Extend", Node("Inputs/Pick two.txt"), ModifierKeys.Shift);
         Pump();
         Expect(map.Picked.Count >= 2, "Shift+click picks a range");
         map.DeleteSelected();
         Idle("delete two");
-        Expect(!File.Exists(P("Inputs/Meeting.docx")) && !File.Exists(P("Inputs/Meeting - Copy.docx")), "delete two files");
+        Expect(!File.Exists(P("Inputs/Pick one.txt")) && !File.Exists(P("Inputs/Pick two.txt")), "delete two files");
 
         var wide = Find<ScrollViewer>(map).First().ViewportWidth;
         var side = Field<UIElement>(window, "_side");
