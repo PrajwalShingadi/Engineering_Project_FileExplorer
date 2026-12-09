@@ -340,17 +340,17 @@ public static class Program
         Save(window, "28b two files selected");
         map.CopySelected();
         Expect(Clipboard.GetFileDropList().Count == 2, "copy puts both files on the clipboard");
-        SelectFolder("Notes");
+        SelectFolder("Inputs");
         map.PasteHere();
         Idle("paste two");
-        Expect(File.Exists(P("Notes/Meeting.docx")) && File.Exists(P("Notes/Meeting - Copy.docx")), "paste two files");
-        SelectFile("Notes/Meeting.docx");
-        Call(map, "Extend", Node("Notes/Meeting - Copy.docx"), ModifierKeys.Shift);
+        Expect(File.Exists(P("Inputs/Meeting.docx")) && File.Exists(P("Inputs/Meeting - Copy.docx")), "paste two files");
+        SelectFile("Inputs/Meeting.docx");
+        Call(map, "Extend", Node("Inputs/Meeting - Copy.docx"), ModifierKeys.Shift);
         Pump();
         Expect(map.Picked.Count >= 2, "Shift+click picks a range");
         map.DeleteSelected();
         Idle("delete two");
-        Expect(!File.Exists(P("Notes/Meeting.docx")) && !File.Exists(P("Notes/Meeting - Copy.docx")), "delete two files");
+        Expect(!File.Exists(P("Inputs/Meeting.docx")) && !File.Exists(P("Inputs/Meeting - Copy.docx")), "delete two files");
 
         var wide = Find<ScrollViewer>(map).First().ViewportWidth;
         var side = Field<UIElement>(window, "_side");
