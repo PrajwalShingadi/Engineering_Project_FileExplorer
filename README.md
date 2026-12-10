@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.1. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.2. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and start
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -48,7 +48,8 @@ If the build fails, send `build-log.txt`.
 - Click a folder or file to see its details, **Notes** and **History** on the right. Double-click opens it in Windows.
 - Right-click for Open, Show in Windows Explorer, Copy path, Add note, View history and New folder.
 - Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
-- The box at the top chooses the project for the other tabs.
+- The box at the top chooses the project: the map shows only that project, and the other tabs show it too.
+  Choose **All projects** at the top of the box to see every project on the map.
 - Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
 - **Select several**: Ctrl+click adds or removes one file or folder; Shift+click selects everything from the last
   clicked item to this one (Ctrl+Shift+click adds that range). Shift+Up/Down extends from the keyboard, Ctrl+A selects

@@ -91,8 +91,16 @@ public static class Program
         SaveElement(canvas.ContextMenu, "04 right-click menu", Brushes.White);
         canvas.ContextMenu.IsOpen = false;
 
-        // Only projects open and close: by clicking a closed one, and by clicking the selected open one.
+        // At first only the selected project is on the map; "All projects" in the box shows every one.
         var other = tracker.Projects.List().First(p => p.Id != project.Id);
+        if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 1) Problems.Add("Only the selected project should be on the map.");
+        var box = Field<ComboBox>(window, "_projects");
+        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Text == "All projects");
+        Pump();
+        if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 2) Problems.Add("All projects should show every project on the map.");
+        Save(window, "04a all projects");
+
+        // Only projects open and close: by clicking a closed one, and by clicking the selected open one.
         int At(long id) => canvas.Map.IndexOf(new MapKey(id, TargetType.Project, id));
         void Expect(bool open, long id, string after)
         {
@@ -118,6 +126,10 @@ public static class Program
         Pump();
         InSight(canvas, "after the arrow keys");
         CheckMap(tracker, canvas, "after opening and closing");
+        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == project.Id);
+        Pump();
+        if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 1 || map.ProjectId != project.Id)
+            Problems.Add("Choosing a project in the box should show it alone.");
 
         map.Select(file);
         Call(map, "Zoom", 0.6, new Point(300, 200));

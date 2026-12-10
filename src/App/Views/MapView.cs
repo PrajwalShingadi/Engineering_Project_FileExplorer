@@ -222,6 +222,7 @@ public sealed partial class MapView : Grid
     private MapKey? _selected;                  // the item in focus: details, keys and New act on it
     private readonly HashSet<MapKey> _picked = new(); // everything selected, the focus included
     private MapKey? _anchor;                    // where a Shift range starts
+    private bool _showAll;                      // every project on the map, or only the one in focus
     private bool _started;
     private (Point Mouse, double X, double Y)? _drag;
 
@@ -296,6 +297,12 @@ public sealed partial class MapView : Grid
     }
     public long? ProjectId => _selected?.ProjectId;
 
+    /// <summary>
+    /// Whether every project is on the map. When false, only the project in focus is shown, and selecting
+    /// something in another project shows that one instead. Call <see cref="Load"/> after changing it.
+    /// </summary>
+    public bool ShowAll { get => _showAll; set => _showAll = value; }
+
     // ---- what is shown ----
 
     /// <summary>Reads the records again, keeping what is open and what is selected.</summary>
@@ -307,6 +314,11 @@ public sealed partial class MapView : Grid
         {
             _started = true;
             _open.Add(_selected?.ProjectId ?? projects[0].Id);
+        }
+        if (!_showAll && projects.Count > 1)
+        {
+            var only = projects.Where(p => p.Id == _selected?.ProjectId).ToList();
+            projects = only.Count > 0 ? only : projects.Take(1).ToList(); // the project in focus was removed
         }
         var branches = projects.Select(p =>
         {
