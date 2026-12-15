@@ -71,6 +71,7 @@ public sealed class BrowseService(FileService files, NoteService notes, MatchSer
             (holder ?? root).Children.Add(branch);
         }
         Order(root);
+        Count(root);
         if (folds is not null) Fold(root, folds);
         return root;
     }
@@ -84,16 +85,27 @@ public sealed class BrowseService(FileService files, NoteService notes, MatchSer
             if (folds.Known.Add(id) && child.Children.Count > FoldState.AutoClose) folds.Closed.Add(id);
             if (folds.Closed.Contains(id))
             {
-                child.Inside = Inside(child);
-                child.Children.Clear();
+                child.Children.Clear(); // its count was taken before
                 child.Open = false;
             }
             else Fold(child, folds);
         }
     }
 
-    private static int Inside(MapBranch branch) =>
-        branch.Children.Count(c => !c.Entry.Missing && !c.Entry.Waiting) + branch.Children.Sum(Inside);
+    /// <summary>
+    /// Gives every folder the number of items on disk inside it, at any depth, so that the map can show it
+    /// whether the folder is open or closed. Returns the number for the branch itself.
+    /// </summary>
+    private static int Count(MapBranch branch)
+    {
+        var inside = 0;
+        foreach (var child in branch.Children)
+        {
+            if (child.Entry.IsFolder) child.Inside = Count(child);
+            inside += (child.Entry.Missing || child.Entry.Waiting ? 0 : 1) + (child.Entry.IsFolder ? child.Inside : 0);
+        }
+        return inside;
+    }
 
     private static void Order(MapBranch branch)
     {

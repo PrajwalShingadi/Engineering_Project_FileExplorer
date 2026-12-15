@@ -7,6 +7,10 @@ public static class Database
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
         var db = new SqliteConnection(file);
         db.Script(Schema);
+        // Added in 2.2: the subject, sender and recipients of a mail. Older databases get the columns here.
+        var columns = db.Query("PRAGMA table_info(Email)", r => r.Text("name"));
+        foreach (var column in new[] { "Subject", "Sender", "Recipients" })
+            if (!columns.Contains(column)) db.Script($"ALTER TABLE Email ADD COLUMN {column} TEXT;");
         return db;
     }
 
@@ -41,7 +45,8 @@ public static class Database
         Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), Name TEXT NOT NULL, FolderId INTEGER NOT NULL REFERENCES Folder(Id));
     CREATE TABLE IF NOT EXISTS Email(
         Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), TrackedFileId INTEGER NOT NULL UNIQUE REFERENCES TrackedFile(Id),
-        Direction TEXT, MessageDate TEXT, SectionId INTEGER REFERENCES Section(Id), ReplyToId INTEGER REFERENCES Email(Id), LinkedAt TEXT NOT NULL);
+        Direction TEXT, MessageDate TEXT, SectionId INTEGER REFERENCES Section(Id), ReplyToId INTEGER REFERENCES Email(Id), LinkedAt TEXT NOT NULL,
+        Subject TEXT, Sender TEXT, Recipients TEXT);
     CREATE TABLE IF NOT EXISTS Milestone(
         Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), Name TEXT NOT NULL, Percent INTEGER NOT NULL,
         TargetDate TEXT, ReachedDate TEXT);

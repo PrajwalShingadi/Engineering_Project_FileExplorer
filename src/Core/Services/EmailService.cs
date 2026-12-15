@@ -2,7 +2,8 @@ namespace ProjectFileTracker.Core.Services;
 
 /// <summary>
 /// Emails are files the user saves into the project's mail folder. Direction, date, section and "reply to" are typed in by hand.
-/// The app never reads inside the mail, never sends mail and never moves the file.
+/// Subject, sender, recipients and date can be read from the mail file when the user asks (see <see cref="MailReader"/>);
+/// the user still checks them before they are saved. The app never sends mail and never moves the file.
 /// </summary>
 public sealed class EmailService(SqliteConnection db, TimelineService timeline, ProjectService projects, FileService files)
 {
@@ -71,13 +72,18 @@ public sealed class EmailService(SqliteConnection db, TimelineService timeline, 
                 ? sections.FirstOrDefault(s => s.Id == p)
                 : sections.Where(s => PathUtil.IsUnder(path, folders[s.FolderId].CurrentPath))
                           .OrderByDescending(s => folders[s.FolderId].CurrentPath.Length).FirstOrDefault();
-            return new Email(r.Long("Id"), projectId, r.Long("TrackedFileId"), Path.GetFileNameWithoutExtension(r.Text("FileName")),
+            // The subject is the title once it is known; until then, the file name.
+            var subject = r.Text("Subject");
+            return new Email(r.Long("Id"), projectId, r.Long("TrackedFileId"),
+                subject.Length > 0 ? subject : Path.GetFileNameWithoutExtension(r.Text("FileName")),
                 r.EnumOrNull<EmailDirection>("Direction"), r.DateOrNull("MessageDate"), section?.Id, picked, section?.Name ?? "No section",
-                r.LongOrNull("ReplyToId"), path, r.Enum<ItemStatus>("Status"), r.Utc("LinkedAt"));
+                r.LongOrNull("ReplyToId"), path, r.Enum<ItemStatus>("Status"), r.Utc("LinkedAt"), subject, r.Text("Sender"), r.Text("Recipients"));
         }, projectId).OrderBy(e => e.SortDate).ThenBy(e => e.Id).ToList();
     }
 
-    public void SetDetails(long emailId, EmailDirection direction, DateOnly date, long? sectionId, long? replyToId)
+    /// <param name="subject">The subject, sender and recipients; null keeps what is saved.</param>
+    public void SetDetails(long emailId, EmailDirection direction, DateOnly date, long? sectionId, long? replyToId,
+        string? subject = null, string? sender = null, string? recipients = null)
     {
         var projectId = db.Query("SELECT ProjectId FROM Email WHERE Id=?", r => r.Long("ProjectId"), emailId).Single();
         var all = List(projectId);
@@ -88,23 +94,50 @@ public sealed class EmailService(SqliteConnection db, TimelineService timeline, 
             if (all.All(e => e.Id != n)) throw new ArgumentException("The email being replied to belongs to another project.");
         }
         if (sectionId is { } s && Sections(projectId).All(x => x.Id != s)) throw new ArgumentException("Unknown section.");
-        if (before.Direction == direction && before.MessageDate == date && before.PickedSectionId == sectionId && before.ReplyToId == replyToId) return;
+        subject = subject?.Trim() ?? before.Subject;
+        sender = sender?.Trim() ?? before.Sender;
+        recipients = recipients?.Trim() ?? before.Recipients;
+        if (before.Direction == direction && before.MessageDate == date && before.PickedSectionId == sectionId && before.ReplyToId == replyToId
+            && before.Subject == subject && before.Sender == sender && before.Recipients == recipients) return;
 
         db.Transaction(() =>
         {
-            db.Execute("UPDATE Email SET Direction=?,MessageDate=?,SectionId=?,ReplyToId=? WHERE Id=?", direction, date, sectionId, replyToId, emailId);
+            db.Execute("UPDATE Email SET Direction=?,MessageDate=?,SectionId=?,ReplyToId=?,Subject=?,Sender=?,Recipients=? WHERE Id=?",
+                direction, date, sectionId, replyToId, subject, sender, recipients, emailId);
             var after = List(projectId).Single(e => e.Id == emailId);
             string Title(long? id) => id is null ? "none" : all.Single(e => e.Id == id).Title;
             timeline.Recorded(projectId, TargetType.Email, emailId, EventKind.EmailUpdated, after.Title, "Email details saved",
                 $"Direction: {before.Direction?.ToString() ?? "not set"} -> {direction}\n" +
                 $"Message date: {(before.MessageDate is null ? "not set" : Time.Show(before.MessageDate))} -> {Time.Show(date)}\n" +
                 $"Section: {before.SectionName} -> {after.SectionName}\n" +
-                $"Reply to: {Title(before.ReplyToId)} -> {Title(replyToId)}");
+                $"Reply to: {Title(before.ReplyToId)} -> {Title(replyToId)}" +
+                (before.Subject == subject ? "" : $"\nSubject: {Shown(before.Subject)} -> {Shown(subject)}") +
+                (before.Sender == sender ? "" : $"\nFrom: {Shown(before.Sender)} -> {Shown(sender)}") +
+                (before.Recipients == recipients ? "" : $"\nTo: {Shown(before.Recipients)} -> {Shown(recipients)}"));
             if (before.MessageDate != date)
                 timeline.Entered(projectId, TargetType.Email, emailId, EventKind.DateEntered, date, after.Title,
                     $"Email {direction.ToString().ToLowerInvariant()}", after.SectionName);
         });
     }
+
+    private static string Shown(string text) => text.Length == 0 ? "not set" : text;
+
+    /// <summary>The address in "Name &lt;name@example.com&gt;", or the text itself when it is only an address.</summary>
+    public static string Address(string sender)
+    {
+        var open = sender.LastIndexOf('<');
+        var close = sender.LastIndexOf('>');
+        var address = open >= 0 && close > open ? sender[(open + 1)..close] : sender;
+        return address.Contains('@') ? address.Trim().ToLowerInvariant() : "";
+    }
+
+    /// <summary>
+    /// The user's own addresses: those of mails the user marked Sent, in any project. A mail from one of them
+    /// is offered as Sent, for the user to confirm.
+    /// </summary>
+    public HashSet<string> OwnAddresses() =>
+        db.Query("SELECT Sender FROM Email WHERE Direction=? AND Sender IS NOT NULL", r => Address(r.Text("Sender")), EmailDirection.Sent)
+            .Where(a => a.Length > 0).ToHashSet();
 
     /// <summary>Mail conversations: first mails in date order, each with its replies under it.</summary>
     public List<EmailThreadNode> Threads(long projectId, long? sectionId = null, bool onlyWithoutSection = false)

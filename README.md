@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.1. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.2. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and start
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -28,8 +28,11 @@ If the build fails, send `build-log.txt`.
    and files appear on the map after the first check. A folder called `... Correspondence`, `Emails` or `Mails`
    becomes the mail folder, and its subfolders the mail sections.
 2. **Map**: the main screen shows your projects as a mind map (see below). Select a folder and write a note saying what it is.
-3. **Emails**: add sections, save mails from Outlook into the section folder inside the mail folder, then use **Set mail details**
-   (Received or Sent, date, "Reply to").
+3. **Emails**: a timeline of the project's mails. Sent mails are green bubbles above the line, received mails blue
+   bubbles below it, with the date and subject above each bubble and your latest note inside. Click a bubble to open
+   the mail; its details and notes show on the right. Save mails from Outlook into the mail folder (or a section
+   folder in it), or use **Add mail…** to copy saved mails in. **Set mail details** reads the subject, date, sender and
+   receiver from the mail (.msg and .eml) for you to check, and sets Sent or Received, the section and "Reply to".
 4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
 5. **Review matches** appears at the top when the app is not sure two files are the same.
 
@@ -48,7 +51,8 @@ If the build fails, send `build-log.txt`.
 - Click a folder or file to see its details, **Notes** and **History** on the right. Double-click opens it in Windows.
 - Right-click for Open, Show in Windows Explorer, Copy path, Add note, View history and New folder.
 - Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
-- The box at the top chooses the project for the other tabs.
+- The box at the top chooses the project: the map shows only that project, and the other tabs show it too.
+  Choose **All projects** at the top of the box to see every project on the map.
 - Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
 - **Select several**: Ctrl+click adds or removes one file or folder; Shift+click selects everything from the last
   clicked item to this one (Ctrl+Shift+click adds that range). Shift+Up/Down extends from the keyboard, Ctrl+A selects

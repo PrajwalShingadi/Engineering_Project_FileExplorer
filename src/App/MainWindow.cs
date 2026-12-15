@@ -44,6 +44,7 @@ public sealed class MainWindow : Window
     private readonly TabItem _progressTab;
     private readonly TabItem _timelineTab;
 
+    private const long AllProjects = 0; // record ids start at 1
     private readonly Dictionary<long, bool> _rootMissing = new();
     private readonly Dictionary<long, string> _watched = new(); // project id -> folder being watched
     private Action _bannerAction = () => { };
@@ -146,7 +147,13 @@ public sealed class MainWindow : Window
             if (_loading || _projects.SelectedItem is not Choice<long> c) return;
             Ui.Try(() =>
             {
-                _map.Select(new MapKey(c.Value, TargetType.Project, c.Value), true);
+                _map.ShowAll = c.Value == AllProjects;
+                if (_map.ShowAll)
+                {
+                    _map.Load();
+                    ShowSelection();
+                }
+                else _map.Select(new MapKey(c.Value, TargetType.Project, c.Value), true);
                 if (_results.Visibility == Visibility.Visible) RunSearch();
                 else ReloadTab();
             });
@@ -262,7 +269,7 @@ public sealed class MainWindow : Window
         _scope.Items.Add(new Choice<bool>(true, "All projects"));
         _scope.Items.Add(new Choice<bool>(false, "This project"));
         _scope.SelectedIndex = 0;
-        _projects.ToolTip = "The project shown in the other tabs";
+        _projects.ToolTip = "The project shown on the map and in the other tabs. All projects shows every project on the map.";
 
         var bar = new DockPanel { Margin = new Thickness(14, 12, 14, 4) };
         Ui.Dock(bar, _scope, Dock.Right);
@@ -295,7 +302,7 @@ public sealed class MainWindow : Window
     /// <summary>The details panel, the project box and the warning banner follow what is selected on the map.</summary>
     private void ShowSelection()
     {
-        var choices = _tracker.Projects.List().Select(p => new Choice<long>(p.Id, p.Name)).ToList();
+        var choices = _tracker.Projects.List().Select(p => new Choice<long>(p.Id, p.Name)).Prepend(new Choice<long>(AllProjects, "All projects")).ToList();
         var was = _loading;
         _loading = true;
         if (!_projects.Items.Cast<Choice<long>>().SequenceEqual(choices))
@@ -303,7 +310,8 @@ public sealed class MainWindow : Window
             _projects.Items.Clear();
             foreach (var c in choices) _projects.Items.Add(c);
         }
-        _projects.SelectedItem = _projects.Items.Cast<Choice<long>>().FirstOrDefault(c => c.Value == _map.ProjectId);
+        var shown = _map.ShowAll ? AllProjects : _map.ProjectId;
+        _projects.SelectedItem = _projects.Items.Cast<Choice<long>>().FirstOrDefault(c => c.Value == shown);
         _loading = was;
 
         var item = _map.Details();
