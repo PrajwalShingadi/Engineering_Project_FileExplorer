@@ -9,8 +9,8 @@ public sealed record BrowseEntry(bool IsFolder, long? Id, string Name, string Fu
 public sealed class BrowseService(FileService files, NoteService notes, MatchService matches)
 {
     /// <summary>
-    /// A project as a tree. A closed project comes without its branches. Missing records are kept,
-    /// and items waiting for a match answer are included without a record.
+    /// A project as a tree. A closed project comes without its branches. Missing records are kept, but only shown
+    /// when <see cref="FoldState.ShowMissing"/> holds the project. Items waiting for a match answer are included without a record.
     /// </summary>
     public MapBranch Map(Project project, bool open, FoldState? folds = null)
     {
@@ -23,6 +23,8 @@ public sealed class BrowseService(FileService files, NoteService notes, MatchSer
             Open = open,
             Inside = folders.Count(f => f.Status == ItemStatus.Present) + all.Count(f => f.Status == ItemStatus.Present)
         };
+        var showMissing = folds is null || folds.ShowMissing.Contains(project.Id);
+        if (!showMissing) root.HiddenMissing = folders.Count(f => f.Status == ItemStatus.Missing) + all.Count(f => f.Status == ItemStatus.Missing);
         if (!open) return root;
 
         var folderNotes = notes.Summaries(project.Id, TargetType.Folder);
@@ -70,6 +72,7 @@ public sealed class BrowseService(FileService files, NoteService notes, MatchSer
             while (above.Length > 0 && !holders.TryGetValue(above, out holder)) above = PathUtil.Parent(above);
             (holder ?? root).Children.Add(branch);
         }
+        if (!showMissing) Prune(root);
         Order(root);
         Count(root);
         if (folds is not null) Fold(root, folds);
@@ -105,6 +108,13 @@ public sealed class BrowseService(FileService files, NoteService notes, MatchSer
             inside += (child.Entry.Missing || child.Entry.Waiting ? 0 : 1) + (child.Entry.IsFolder ? child.Inside : 0);
         }
         return inside;
+    }
+
+    /// <summary>Takes missing items off the map. Their records, notes and history stay.</summary>
+    private static void Prune(MapBranch branch)
+    {
+        branch.Children.RemoveAll(c => c.Entry.Missing);
+        foreach (var child in branch.Children) Prune(child);
     }
 
     private static void Order(MapBranch branch)

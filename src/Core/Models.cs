@@ -15,7 +15,7 @@ public enum EventKind
     FileAdded, FileRenamed, FileMoved, FileModified, FileMissing, FileFound,
     MatchPrompted, MatchConfirmed, MatchRejected,
     NoteAdded, NoteCorrected,
-    SectionAdded, EmailAdded, EmailUpdated,
+    SectionAdded, EmailAdded, EmailUpdated, MailFolderChosen,
     TaskCreated, TaskEdited, TaskCompleted,
     MilestoneAdded, MilestoneEdited, MilestoneReached,
     DateEntered, DateCorrected,

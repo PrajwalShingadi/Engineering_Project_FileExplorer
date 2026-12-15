@@ -10,13 +10,43 @@ public sealed class EmailService(SqliteConnection db, TimelineService timeline, 
     private static bool IsMail(string path) =>
         path.EndsWith(".msg", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".eml", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The project's mail folder. A folder that is on disk always wins over a missing one, so that a mail folder
+    /// that was deleted or renamed outside the app does not hide the mails. In order: the folder the user chose,
+    /// the template's mail folder, the default "Emails" folder, then the highest folder whose name says it holds mails.
+    /// When none is on disk, the recorded one is returned so that the app can say it is missing.
+    /// </summary>
     public Folder? EmailsFolder(long projectId)
     {
         var all = files.Folders(projectId);
-        // Template projects mark their mail folder. The default folders are recorded in a fixed order.
-        // Both still work after a rename.
-        return all.FirstOrDefault(f => f.Role == FolderRole.Mail) ?? all.Where(f => f.Role == FolderRole.Default).OrderBy(f => f.Id)
+        var chosen = db.Query("SELECT MailFolderId FROM Project WHERE Id=?", r => r.LongOrNull("MailFolderId"), projectId).FirstOrDefault();
+        // The default folders are recorded in a fixed order. All of these still work after a rename.
+        var standard = all.Where(f => f.Role == FolderRole.Default).OrderBy(f => f.Id)
             .ElementAtOrDefault(Array.IndexOf(ProjectService.DefaultFolders, "Emails"));
+        var recorded = all.Where(f => f.Id == chosen)
+            .Concat(all.Where(f => f.Role == FolderRole.Mail))
+            .Concat(standard is null ? [] : [standard]).ToList();
+        var named = all.Where(f => f.Status == ItemStatus.Present && TemplatePlan.IsMailName(f.Name))
+            .OrderBy(f => f.RelativePath.Count(c => c is '\\' or '/')).ThenBy(f => f.Id);
+        return recorded.FirstOrDefault(f => f.Status == ItemStatus.Present) ?? named.FirstOrDefault() ?? recorded.FirstOrDefault();
+    }
+
+    /// <summary>Whether the project has a mail folder that is on disk.</summary>
+    public bool HasMailFolder(long projectId) =>
+        EmailsFolder(projectId) is { Status: ItemStatus.Present } f && Directory.Exists(f.CurrentPath);
+
+    /// <summary>Makes a folder of the project its mail folder, and links the mails already in it.</summary>
+    public void ChooseMailFolder(long projectId, long folderId)
+    {
+        var folder = files.Folder(folderId);
+        if (folder.ProjectId != projectId) throw new ArgumentException("That folder belongs to another project.");
+        if (folder.Status != ItemStatus.Present || !Directory.Exists(folder.CurrentPath)) throw new ArgumentException("That folder is not on disk.");
+        db.Transaction(() =>
+        {
+            db.Execute("UPDATE Project SET MailFolderId=? WHERE Id=?", folderId, projectId);
+            timeline.Recorded(projectId, TargetType.Folder, folderId, EventKind.MailFolderChosen, folder.Name, "Mail folder chosen", folder.CurrentPath);
+        });
+        Discover(projectId);
     }
 
     internal bool Discover(long projectId)

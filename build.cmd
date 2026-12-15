@@ -13,7 +13,7 @@ echo Building the app...
 dotnet publish src\App\App.csproj -c Release -o publish >> build-log.txt 2>&1
 if errorlevel 1 goto failed
 echo.
-echo Done. Start the app with publish\ProjectFileTracker.exe
+echo Done. Start publish\ProjectFileTracker.exe to install or update the app.
 pause
 exit /b 0
 :failed

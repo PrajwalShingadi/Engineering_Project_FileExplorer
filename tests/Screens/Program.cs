@@ -196,7 +196,14 @@ public static class Program
         Field<TextBox>(window, "_query").Text = "cable";
         Call(window, "RunSearch");
         Save(window, "22 smallest search");
+        window.Width = 1360;
+        window.Height = 820;
+        Field<TextBox>(window, "_query").Text = "";
+        Call(window, "RunSearch");
+        TryMailFolder(window, tracker, map, work);
+        TryRemove(window, tracker, map, work);
         window.Close();
+        TrySetup(app, work);
 
         using var empty = new Tracker(Path.Combine(work, "empty", "tracker.db"));
         using var none = new WatchService(empty);
@@ -244,6 +251,102 @@ public static class Program
         Pump(200);
         Expect(canvas.Map.Nodes.Count == all, "open all folders brings everything back");
         CheckMap(t, canvas, "after folding");
+    }
+
+    /// <summary>A project whose Emails folder was deleted and whose mails are in "Email": the mails are still found.</summary>
+    private static void TryMailFolder(MainWindow window, Tracker t, MapView map, string work)
+    {
+        var root = Path.Combine(work, "Mail check");
+        var p = t.Projects.Create("Mail check", root);
+        Directory.CreateDirectory(Path.Combine(root, "Email"));
+        Directory.Delete(Path.Combine(root, "Emails"));
+        File.WriteAllText(Path.Combine(root, "Email", "Hello.eml"), "Subject: Hello\r\nDate: Mon, 7 Dec 2026 09:30:00 +0000\r\n\r\nbody");
+        t.Scans.Scan(p.Id);
+        map.Select(new MapKey(p.Id, TargetType.Project, p.Id), true);
+        var tabs = Field<TabControl>(window, "_tabs");
+        tabs.SelectedIndex = 2;
+        Pump();
+        var view = (EmailsView)((TabItem)tabs.SelectedItem).Tag;
+        if (t.Emails.EmailsFolder(p.Id)?.Name != "Email" || Field<Dictionary<long, Border>>(view, "_bubbles").Count != 1)
+            Problems.Add("Mails in an \"Email\" folder are not shown after \"Emails\" was deleted.");
+        Save(window, "06c mails after the mail folder was deleted");
+        tabs.SelectedIndex = 0;
+        Pump();
+    }
+
+    /// <summary>Remove from app takes the project off the app and leaves its folder on disk.</summary>
+    private static void TryRemove(MainWindow window, Tracker t, MapView map, string work)
+    {
+        var p = t.Projects.List().First(x => x.Name == "Mail check");
+        map.Select(new MapKey(p.Id, TargetType.Project, p.Id), true);
+        var canvas = Find<MapCanvas>(window).First();
+        Call(map, "FillMenu");
+        var entry = canvas.ContextMenu!.Items.OfType<MenuItem>().FirstOrDefault(m => (m.Header as string)?.StartsWith("Remove project from app") == true);
+        if (entry is null) { Problems.Add("The project menu has no Remove project from app."); return; }
+        var asked = "";
+        Ui.AskHook = text => { asked = text; return true; };
+        entry.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Ui.AskHook = null;
+        Pump();
+        if (t.Projects.List().Any(x => x.Id == p.Id)) Problems.Add("Remove project from app did not remove the project.");
+        if (!File.Exists(Path.Combine(p.RootPath, "Email", "Hello.eml")))
+            Problems.Add("Remove project from app touched the files on disk.");
+        if (!asked.Contains("stay on disk")) Problems.Add("Remove project from app should say that the files stay on disk.");
+        if (canvas.Map.Nodes.Any(n => n.Branch.ProjectId == p.Id)) Problems.Add("A removed project is still on the map.");
+        Console.WriteLine("REMOVE   ok");
+    }
+
+    /// <summary>Shows the install window, then installs into a test place and uninstalls again.</summary>
+    private static void TrySetup(Application app, string work)
+    {
+        var installer = new Installer
+        {
+            Folder = Path.Combine(work, "install", "Project File Tracker"),
+            StartMenu = Path.Combine(work, "start", Ui.AppName + ".lnk"),
+            Desktop = Path.Combine(work, "desktop", Ui.AppName + ".lnk"),
+            KeyName = "ProjectFileTracker.ScreenCheck",
+            DatabaseFile = Path.Combine(work, "installed data", "tracker.db")
+        };
+        var dialog = ProjectFileTracker.Desktop.Program.SetupDialog(installer, out var projects, out _);
+        dialog.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            Pump();
+            Save(dialog, "32 install window");
+            dialog.Close();
+        }));
+        dialog.Run(() => { }, "Install", "Run without installing");
+        if (!projects.Text.EndsWith("Projects", StringComparison.OrdinalIgnoreCase)) Problems.Add("The install window should offer Documents\\Projects.");
+
+        // A pretend program to install: the real one would start the app.
+        var source = Path.Combine(work, "download");
+        Directory.CreateDirectory(source);
+        foreach (var name in new[] { Installer.ExeName, "ProjectFileTracker.dll", "Readme.txt" }) File.WriteAllText(Path.Combine(source, name), name);
+        var place = Path.Combine(work, "My projects");
+        try
+        {
+            installer.Install(source, place, true);
+            void Expect(bool ok, string what) { if (ok) Console.WriteLine("SETUP    ok: " + what); else Problems.Add("Install failed: " + what); }
+            Expect(File.Exists(installer.Exe) && File.Exists(Path.Combine(installer.Folder, "ProjectFileTracker.dll"))
+                   && !File.Exists(Path.Combine(installer.Folder, "Readme.txt")), "the program files are copied, nothing else");
+            Expect(File.Exists(installer.StartMenu) && File.Exists(installer.Desktop), "Start menu and desktop shortcuts");
+            Expect(installer.InstalledVersion == Ui.Version, "the entry in Settings, Apps has the version");
+            Expect(Directory.Exists(place) && File.ReadAllText(Tracker.ProjectsFolderFile(installer.DatabaseFile)) == place, "the projects folder is saved");
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + installer.KeyName))
+                Expect(key?.GetValue("UninstallString") as string == $"\"{installer.Exe}\" --uninstall", "uninstall runs the program with --uninstall");
+            File.WriteAllText(Path.Combine(place, "keep.txt"), "mine");
+            installer.Install(source, place, false); // an update over the installed one
+            Expect(installer.InstalledVersion == Ui.Version, "installing again works");
+            installer.Uninstall();
+            installer.RemoveFiles();
+            Expect(installer.InstalledVersion is null && !File.Exists(installer.StartMenu) && !File.Exists(installer.Desktop), "uninstall removes the entry and shortcuts");
+            Expect(!Directory.Exists(installer.Folder), "uninstall removes the program folder");
+            Expect(File.Exists(Path.Combine(place, "keep.txt")) && File.Exists(Tracker.ProjectsFolderFile(installer.DatabaseFile)),
+                "uninstall keeps the projects and the app's data");
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + installer.KeyName, false);
+        }
     }
 
     /// <summary>Uses the toolbar on real Windows: new, rename, copy, cut, paste and delete to the Recycle Bin.</summary>
@@ -342,6 +445,19 @@ public static class Program
         Expect(InRecycleBin(P("Notes/Meeting.docx")) && InRecycleBin(P("Notes/Mail copy")), "both are really in the Recycle Bin");
         Save(window, "28 after using the tools");
 
+        // Deleted items are hidden from the map until the project shows them; their records stay.
+        var onMap = Find<MapCanvas>(map).First();
+        bool Shown(long fileId) => onMap.Map.IndexOf(new MapKey(project.Id, TargetType.File, fileId)) >= 0;
+        Expect(!Shown(id) && t.Files.File(id).Status == ItemStatus.Missing, "a deleted file is hidden from the map");
+        map.ShowMissing(project.Id, true);
+        Pump();
+        Expect(Shown(id), "Show missing items brings it back");
+        map.Select(new MapKey(project.Id, TargetType.File, id));
+        Save(window, "28a missing items shown");
+        map.ShowMissing(project.Id, false);
+        Pump();
+        Expect(!Shown(id), "Hide missing items hides it again");
+
         // Several items: Ctrl+click picks a second file, Shift+click a range; copy, paste and delete act on all of them.
         // Files of their own content, so that no deleted file is taken for them.
         File.WriteAllText(P("Outputs/Pick one.txt"), "first of two");
@@ -435,9 +551,10 @@ public static class Program
         foreach (var node in map.Nodes.Where(n => n.Branch.IsProject && n.Branch.Open))
         {
             var id = node.Branch.ProjectId;
-            foreach (var f in t.Files.Folders(id))
+            var missingShown = node.Branch.HiddenMissing == 0;
+            foreach (var f in t.Files.Folders(id).Where(f => missingShown || f.Status == ItemStatus.Present))
                 if (map.IndexOf(new MapKey(id, TargetType.Folder, f.Id)) < 0) Problems.Add($"Folder not on the map {when}: {f.CurrentPath}");
-            foreach (var f in t.Files.Files(id))
+            foreach (var f in t.Files.Files(id).Where(f => missingShown || f.Status == ItemStatus.Present))
                 if (map.IndexOf(new MapKey(id, TargetType.File, f.Id)) < 0) Problems.Add($"File not on the map {when}: {f.CurrentPath}");
         }
         for (var i = 0; i < map.Nodes.Count; i++)

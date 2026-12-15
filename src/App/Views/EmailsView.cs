@@ -52,7 +52,8 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
             Ui.Button("+  Add mail…", AddMail, "Primary"),
             Ui.Button("Set mail details…", () => EditDetails(Selected())),
             Ui.Button("Add section…", AddSection),
-            Ui.Button("Open mail folder", () => Ui.Open(_session.Tracker.Emails.EmailsFolder(Current.Id)?.CurrentPath ?? Current.RootPath)),
+            Ui.Button("Open mail folder", OpenMailFolder),
+            Ui.Button("Choose mail folder…", ChooseMailFolder),
             Legend()), System.Windows.Controls.Dock.Top);
 
         _scroll.Content = _timeline;
@@ -121,7 +122,9 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _project = project;
         _loading = true;
         var mailFolder = _session.Tracker.Emails.EmailsFolder(project.Id);
-        _where.Text = $"Save mails from Outlook into \"{mailFolder?.RelativePath ?? "Emails"}\" (or a section folder inside it), or use Add mail. " +
+        _where.Text = !_session.Tracker.Emails.HasMailFolder(project.Id)
+            ? $"The mail folder \"{mailFolder?.RelativePath ?? "Emails"}\" is not on disk. Use Choose mail folder to pick the folder your mails are saved in."
+            : $"Save mails from Outlook into \"{mailFolder?.RelativePath ?? "Emails"}\" (or a section folder inside it), or use Add mail. " +
                       "Click a mail to open it. Set mail details fills in the subject, date, sender and receiver from the mail itself.";
         _filter.Items.Clear();
         _filter.Items.Add(new Choice<long>(All, "All sections"));
@@ -157,7 +160,9 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _bubbles.Clear();
         var mails = Shown();
         _empty.Visibility = mails.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _empty.Text = "No mails here yet. Save mails from Outlook into the mail folder, or use Add mail.";
+        _empty.Text = _session.Tracker.Emails.HasMailFolder(Current.Id)
+            ? "No mails here yet. Save mails from Outlook into the mail folder, or use Add mail."
+            : "The mail folder was not found on disk. Use Choose mail folder to pick the folder your mails are saved in.";
         if (mails.Count == 0) return;
 
         // Sent above the line, received below; mails without a direction yet go below too, in grey.
@@ -348,6 +353,33 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         if (dialog.Run(() => _session.Tracker.Emails.AddSection(project.Id, name.Text), "Add")) _session.Refresh();
     }
 
+    private void OpenMailFolder()
+    {
+        var emails = _session.Tracker.Emails;
+        if (!emails.HasMailFolder(Current.Id))
+        {
+            Ui.Info("The mail folder of this project was not found on disk. Use Choose mail folder to pick the folder your mails are saved in.");
+            return;
+        }
+        Ui.Open(emails.EmailsFolder(Current.Id)!.CurrentPath);
+    }
+
+    /// <summary>Lets the user point the app at the folder the mails are saved in, for example after the old one was deleted.</summary>
+    private void ChooseMailFolder()
+    {
+        var project = Current;
+        var t = _session.Tracker;
+        var folders = t.Files.Folders(project.Id).Where(f => f.Status == ItemStatus.Present)
+            .OrderBy(f => f.RelativePath, NaturalComparer.Instance).ToList();
+        if (folders.Count == 0) { Ui.Info("This project has no folders yet."); return; }
+        var current = t.Emails.EmailsFolder(project.Id);
+        var dialog = new FormDialog("Choose mail folder");
+        dialog.AddHint("Mails saved in this folder, and in folders inside it, are shown on the timeline. Nothing on disk is changed.");
+        var pick = dialog.AddChoice("Mail folder", folders.Select(f => new Choice<long>(f.Id, f.RelativePath)),
+            folders.Any(f => f.Id == current?.Id) ? current!.Id : folders[0].Id);
+        if (dialog.Run(() => t.Emails.ChooseMailFolder(project.Id, FormDialog.Value<long>(pick)), "Choose")) _session.Refresh();
+    }
+
     /// <summary>
     /// Copies mails saved anywhere (for example on the desktop) into the mail folder or a section,
     /// then asks for the details of each, read from the mail itself.
@@ -359,12 +391,14 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
             var project = Current;
             var t = _session.Tracker;
             var mailFolder = t.Emails.EmailsFolder(project.Id);
-            if (mailFolder is null || !Directory.Exists(mailFolder.CurrentPath)) throw new ArgumentException("The mail folder of this project was not found.");
+            if (mailFolder is null || !t.Emails.HasMailFolder(project.Id))
+                throw new ArgumentException("The mail folder of this project was not found. Use Choose mail folder first.");
             var pick = new OpenFileDialog { Title = "Choose saved mails", Filter = "Mail files (*.msg;*.eml)|*.msg;*.eml", Multiselect = true };
             if (pick.ShowDialog() != true) return;
 
-            var sections = t.Emails.Sections(project.Id);
-            long? sectionId = _section > 0 ? _section : null;
+            // Only sections whose folder is on disk can take a mail.
+            var sections = t.Emails.Sections(project.Id).Where(s => t.Files.Folder(s.FolderId).Status == ItemStatus.Present).ToList();
+            long? sectionId = sections.Any(s => s.Id == _section) ? _section : null;
             var dialog = new FormDialog("Add mail");
             dialog.AddHint(pick.FileNames.Length == 1 ? "The mail is copied into the project. The original stays where it is."
                 : $"{pick.FileNames.Length} mails are copied into the project. The originals stay where they are.");

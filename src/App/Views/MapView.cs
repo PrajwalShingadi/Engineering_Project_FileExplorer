@@ -104,6 +104,7 @@ public sealed class MapCanvas : FrameworkElement
         if (b.IsProject)
         {
             if (b.Questions > 0) yield return ($"{b.Questions} to confirm", "WarnSoft", "WarnInk");
+            if (b.HiddenMissing > 0) yield return ($"{b.HiddenMissing} missing hidden", "LineSoft", "Faint");
         }
         if (b.Entry.Notes > 0) yield return (b.Entry.Notes == 1 ? "1 note" : $"{b.Entry.Notes} notes", "AccentSoft", "AccentDark");
         if (b.Entry.Missing) yield return ("Missing", "WarnSoft", "WarnInk");
@@ -714,6 +715,32 @@ public sealed partial class MapView : Grid
         Ui.Entry(menu, "Open all folders", () => FoldAll(branch.ProjectId, true));
         Ui.Entry(menu, "Close all folders", () => FoldAll(branch.ProjectId, false));
         Ui.Entry(menu, "Check files now", () => _session.CheckNow(branch.ProjectId), "F5");
+        var showing = _fold.ShowMissing.Contains(branch.ProjectId);
+        Ui.Entry(menu, showing ? "Hide missing items" : "Show missing items", () => ShowMissing(branch.ProjectId, !showing));
+        Ui.Line(menu);
+        Ui.Entry(menu, "Remove project from app…", () => RemoveProject(branch.ProjectId));
+    }
+
+    /// <summary>Shows or hides the items of a project that are no longer on disk. Their notes and history are kept either way.</summary>
+    public void ShowMissing(long projectId, bool show)
+    {
+        if (show) _fold.ShowMissing.Add(projectId);
+        else _fold.ShowMissing.Remove(projectId);
+        _open.Add(projectId);
+        Load();
+    }
+
+    /// <summary>Removes a project from the app only. Its folder and files stay on disk.</summary>
+    private void RemoveProject(long projectId)
+    {
+        var project = _session.Tracker.Projects.Get(projectId);
+        if (!Ui.Ask($"Remove \"{project.Name}\" from the app?\n\nThe project folder and its files stay on disk:\n{project.RootPath}\n\n" +
+                    "The project is no longer shown in the app. Its notes and history stay in the app's data but are not shown. " +
+                    "You can open the folder again later with New, Existing project folder."))
+            return;
+        _session.Tracker.Projects.Remove(projectId);
+        _open.Remove(projectId);
+        _session.Refresh();
     }
 
     private void NewFolder(long projectId, string parent)
@@ -760,6 +787,7 @@ public sealed partial class MapView : Grid
             facts.Add(("Progress", $"{progress.Percent:0.#}%"));
             facts.Add(("Full path", e.FullPath));
             more.Add(("Check now", () => _session.CheckNow(project.Id)));
+            more.Add(("Remove from app…", () => RemoveProject(project.Id)));
             return new DetailItem(project.Id, e.Kind, e.Name, branch.Inside == 1 ? "Project · 1 item" : $"Project · {branch.Inside} items",
                 e.FullPath, TargetType.Project, project.Id, facts, onDisk ? "" : "The project folder was not found.", onDisk,
                 "General notes (VM details, notes, guidelines)", more);
