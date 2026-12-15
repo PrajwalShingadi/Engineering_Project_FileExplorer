@@ -51,8 +51,12 @@ public sealed record TimelineEntry(long Id, long ProjectId, TargetType TargetTyp
 public sealed record Section(long Id, long ProjectId, string Name, long FolderId);
 
 public sealed record Email(long Id, long ProjectId, long TrackedFileId, string Title, EmailDirection? Direction, DateOnly? MessageDate,
-    long? SectionId, long? PickedSectionId, string SectionName, long? ReplyToId, string FilePath, ItemStatus FileStatus, DateTime LinkedAt)
+    long? SectionId, long? PickedSectionId, string SectionName, long? ReplyToId, string FilePath, ItemStatus FileStatus, DateTime LinkedAt,
+    string Subject = "", string Sender = "", string Recipients = "")
 {
+    /// <summary>The name of the saved file, without its extension.</summary>
+    public string FileTitle => Path.GetFileNameWithoutExtension(FilePath);
+
     public DateOnly SortDate => MessageDate ?? DateOnly.FromDateTime(LinkedAt.ToLocalTime());
 }
 

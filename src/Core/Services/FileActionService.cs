@@ -124,6 +124,23 @@ public sealed class FileActionService(SqliteConnection db, TimelineService timel
         return result;
     }
 
+    /// <summary>
+    /// Copies one file from anywhere into a project folder, for example a mail saved on the desktop.
+    /// A name already in use gets a new one; nothing is written over, and the original stays where it is.
+    /// Returns where the copy is. The next check records it.
+    /// </summary>
+    public string CopyIn(long projectId, string targetFolder, string source)
+    {
+        var project = projects.Get(projectId);
+        var folder = Target(project, targetFolder);
+        source = PathUtil.Normalize(source);
+        if (!File.Exists(source)) throw new ArgumentException("The file was not found:\n" + source);
+        if (PathUtil.Same(PathUtil.Parent(source), folder)) return source; // it is there already
+        var target = FreeName(folder, Path.GetFileName(source), false, false);
+        File.Copy(source, target, false);
+        return target;
+    }
+
     /// <summary>How many files and folders on disk are recorded inside a folder.</summary>
     public int CountInside(long folderId)
     {
