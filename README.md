@@ -28,8 +28,11 @@ If the build fails, send `build-log.txt`.
    and files appear on the map after the first check. A folder called `... Correspondence`, `Emails` or `Mails`
    becomes the mail folder, and its subfolders the mail sections.
 2. **Map**: the main screen shows your projects as a mind map (see below). Select a folder and write a note saying what it is.
-3. **Emails**: add sections, save mails from Outlook into the section folder inside the mail folder, then use **Set mail details**
-   (Received or Sent, date, "Reply to").
+3. **Emails**: a timeline of the project's mails. Sent mails are green bubbles above the line, received mails blue
+   bubbles below it, with the date and subject above each bubble and your latest note inside. Click a bubble to open
+   the mail; its details and notes show on the right. Save mails from Outlook into the mail folder (or a section
+   folder in it), or use **Add mail…** to copy saved mails in. **Set mail details** reads the subject, date, sender and
+   receiver from the mail (.msg and .eml) for you to check, and sets Sent or Received, the section and "Reply to".
 4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
 5. **Review matches** appears at the top when the app is not sure two files are the same.
 

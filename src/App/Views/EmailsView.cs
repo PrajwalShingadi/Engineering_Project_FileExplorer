@@ -1,15 +1,39 @@
+using System.Windows.Input;
+using Shapes = System.Windows.Shapes;
+using Microsoft.Win32;
+
 namespace ProjectFileTracker.Desktop;
 
+/// <summary>
+/// The mails of a project on a timeline, oldest on the left. Sent mails are green bubbles above the line, received
+/// mails blue bubbles below it. Each bubble has the date and subject above it and the user's notes inside.
+/// Clicking a bubble opens the mail; its details and notes show on the right.
+/// </summary>
 public sealed class EmailsView : DockPanel, IProjectView, ISelects
 {
     private const long All = -1, None = 0;
+    private const double Step = 250, BubbleWidth = 224, Stem = 26;
 
     private readonly Session _session;
     private readonly ComboBox _filter = new() { Width = 200, Margin = new Thickness(0, 0, 8, 8) };
-    private readonly TreeView _tree = new();
-    private readonly TextBox _detail = Ui.ReadOnly();
+    private readonly Grid _timeline = new() { Margin = new Thickness(20, 16, 20, 16) };
+    private readonly ScrollViewer _scroll = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false
+    };
+    private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24), MaxWidth = 460 };
     private readonly TextBlock _where = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 0, 0, 10) };
+    private readonly Dictionary<long, Border> _bubbles = new();
+
+    // The details of the selected mail, on the right.
+    private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly Border _direction = new() { CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock _directionText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
+    private readonly Grid _facts = new() { Margin = new Thickness(0, 8, 0, 8) };
+    private readonly WrapPanel _actions = Ui.Bar();
+    private readonly StackPanel _about = new();
     private readonly NotesPanel _notes;
+
     private Project? _project;
     private long _section = All;
     private long? _email;
@@ -20,41 +44,76 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _session = session;
         Margin = new Thickness(14);
         _where.Foreground = Ui.Colour("Muted");
+        _empty.Foreground = Ui.Colour("Muted");
         _notes = new NotesPanel(session);
+
         Ui.Dock(this, _where, System.Windows.Controls.Dock.Top);
         Ui.Dock(this, Ui.Bar(_filter,
+            Ui.Button("+  Add mail…", AddMail, "Primary"),
+            Ui.Button("Set mail details…", () => EditDetails(Selected())),
             Ui.Button("Add section…", AddSection),
-            Ui.Button("Set mail details…", EditDetails, "Primary"),
-            Ui.Button("Open mail", () => Ui.Open(Selected().FilePath)),
-            Ui.Button("Show in Explorer", () => Ui.ShowInExplorer(Selected().FilePath)),
-            Ui.Button("Open mail folder", () => Ui.Open(_session.Tracker.Emails.EmailsFolder(Current.Id)?.CurrentPath ?? Current.RootPath))),
-            System.Windows.Controls.Dock.Top);
+            Ui.Button("Open mail folder", () => Ui.Open(_session.Tracker.Emails.EmailsFolder(Current.Id)?.CurrentPath ?? Current.RootPath)),
+            Legend()), System.Windows.Controls.Dock.Top);
 
+        _scroll.Content = _timeline;
+        var board = new Grid();
+        board.Children.Add(_scroll);
+        board.Children.Add(_empty);
+
+        _direction.Child = _directionText;
+        _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
+        _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _title.Margin = new Thickness(0, 6, 0, 0);
+        _about.Children.Add(_direction);
+        _about.Children.Add(_title);
+        _about.Children.Add(_facts);
+        _about.Children.Add(_actions);
         var detail = new DockPanel();
-        Ui.Dock(detail, _detail, System.Windows.Controls.Dock.Top);
+        Ui.Dock(detail, new ScrollViewer { Content = _about, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 330 },
+            System.Windows.Controls.Dock.Top);
         detail.Children.Add(_notes);
-        Children.Add(Ui.Split(Ui.Card(_tree, 10), Ui.Card(detail), 2.2, 1));
+        Children.Add(Ui.Split(Ui.Card(board, 0), Ui.Card(detail), 2.4, 1));
 
         _filter.SelectionChanged += (_, _) =>
         {
             if (_loading || _filter.SelectedItem is not Choice<long> c) return;
             _section = c.Value;
-            Ui.Try(() => { LoadTree(); ShowDetail(); });
+            Ui.Try(() => { Draw(); ShowDetail(); });
         };
-        _tree.SelectedItemChanged += (_, e) =>
+        // The mouse wheel moves along the timeline, which is wider than it is tall.
+        _scroll.PreviewMouseWheel += (_, e) =>
         {
-            if (_loading) return;
-            var chosen = (e.NewValue as TreeViewItem)?.Tag as long?;
-            if (chosen == _email) return; // can arrive late after a refresh
-            _email = chosen;
-            Ui.Try(ShowDetail);
+            if (Keyboard.Modifiers != ModifierKeys.None || _scroll.ScrollableWidth <= 0) return;
+            _scroll.ScrollToHorizontalOffset(_scroll.HorizontalOffset - e.Delta);
+            e.Handled = true;
         };
     }
 
     private Project Current => _project ?? throw new InvalidOperationException("Choose a project first.");
 
     private Email Selected() =>
-        _session.Tracker.Emails.List(Current.Id).FirstOrDefault(e => e.Id == _email) ?? throw new InvalidOperationException("Select a mail first.");
+        _session.Tracker.Emails.List(Current.Id).FirstOrDefault(e => e.Id == _email) ?? throw new InvalidOperationException("Click a mail first.");
+
+    private static (Brush Ink, Brush Soft, string Label) Look(EmailDirection? direction) => direction switch
+    {
+        EmailDirection.Sent => (Ui.Colour("SentInk"), Ui.Colour("SentSoft"), "Sent"),
+        EmailDirection.Received => (Ui.Colour("ReceivedInk"), Ui.Colour("ReceivedSoft"), "Received"),
+        _ => (Ui.Colour("Faint"), Ui.Colour("LineSoft"), "Sent or received not set")
+    };
+
+    private static UIElement Legend()
+    {
+        var legend = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 8) };
+        foreach (var direction in new EmailDirection?[] { EmailDirection.Sent, EmailDirection.Received })
+        {
+            var (ink, _, label) = Look(direction);
+            legend.Children.Add(new Shapes.Ellipse { Width = 10, Height = 10, Fill = ink, Margin = new Thickness(6, 0, 6, 0) });
+            legend.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Ui.Colour("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+        }
+        return legend;
+    }
+
+    // ---- loading ----
 
     public void Reload(Project project)
     {
@@ -62,15 +121,15 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _project = project;
         _loading = true;
         var mailFolder = _session.Tracker.Emails.EmailsFolder(project.Id);
-        _where.Text = $"Save mails from Outlook into \"{mailFolder?.RelativePath ?? "Emails"}\" (or a section folder inside it). " +
-                      "They appear here. Then set Received or Sent, the date, and which mail each one replies to.";
+        _where.Text = $"Save mails from Outlook into \"{mailFolder?.RelativePath ?? "Emails"}\" (or a section folder inside it), or use Add mail. " +
+                      "Click a mail to open it. Set mail details fills in the subject, date, sender and receiver from the mail itself.";
         _filter.Items.Clear();
         _filter.Items.Add(new Choice<long>(All, "All sections"));
         foreach (var s in _session.Tracker.Emails.Sections(project.Id)) _filter.Items.Add(new Choice<long>(s.Id, s.Name));
         _filter.Items.Add(new Choice<long>(None, "No section"));
         _filter.SelectedItem = _filter.Items.Cast<Choice<long>>().FirstOrDefault(c => c.Value == _section);
         _loading = false;
-        LoadTree();
+        Draw();
         ShowDetail();
     }
 
@@ -80,55 +139,205 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _section = All;
         _email = id;
         Reload(_project);
+        if (_bubbles.TryGetValue(id, out var bubble))
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => bubble.BringIntoView()));
     }
 
-    private void LoadTree()
+    /// <summary>The mails shown: all of them, or those of one section.</summary>
+    private List<Email> Shown() => _session.Tracker.Emails.List(Current.Id)
+        .Where(e => _section == All || (_section == None ? e.SectionId is null : e.SectionId == _section)).ToList();
+
+    // ---- the timeline ----
+
+    private void Draw()
     {
-        _loading = true;
-        var emails = _session.Tracker.Emails;
-        var latest = _session.Tracker.Notes.Summaries(Current.Id, TargetType.Email);
-        _tree.Items.Clear();
+        _timeline.Children.Clear();
+        _timeline.ColumnDefinitions.Clear();
+        _timeline.RowDefinitions.Clear();
+        _bubbles.Clear();
+        var mails = Shown();
+        _empty.Visibility = mails.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _empty.Text = "No mails here yet. Save mails from Outlook into the mail folder, or use Add mail.";
+        if (mails.Count == 0) return;
 
-        TreeViewItem Item(EmailThreadNode node)
+        // Sent above the line, received below; mails without a direction yet go below too, in grey.
+        _timeline.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 90 });
+        _timeline.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
+        _timeline.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 90 });
+        var notes = _session.Tracker.Notes.Summaries(Current.Id, TargetType.Email);
+        var titles = _session.Tracker.Emails.List(Current.Id).ToDictionary(e => e.Id, e => e.Title);
+
+        for (var i = 0; i < mails.Count; i++)
         {
-            var e = node.Email;
-            var date = e.MessageDate is null ? "Date not set" : Time.Show(e.MessageDate);
-            var line = $"{date}    {e.Direction?.ToString() ?? "Sent/Received not set"}    {e.Title}";
-            if (latest.TryGetValue(e.Id, out var n)) line += $"    — {(n.Latest.Length > 70 ? n.Latest[..70] + "…" : n.Latest)}";
-            if (e.FileStatus == ItemStatus.Missing) line += "    (file Missing)";
-            var item = new TreeViewItem { Header = new TextBlock { Text = line }, Tag = (long?)e.Id, IsExpanded = true, IsSelected = e.Id == _email };
-            foreach (var reply in node.Replies) item.Items.Add(Item(reply));
-            return item;
+            _timeline.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Step) });
+            var mail = mails[i];
+            notes.TryGetValue(mail.Id, out var note);
+            var above = mail.Direction == EmailDirection.Sent;
+            var card = Card(mail, note.Count, note.Latest ?? "", mail.ReplyToId is { } r ? titles.GetValueOrDefault(r) : null, above);
+            Grid.SetRow(card, above ? 0 : 2);
+            Grid.SetColumn(card, i);
+            _timeline.Children.Add(card);
+
+            var dot = new Shapes.Ellipse
+            {
+                Width = 12, Height = 12, Fill = Look(mail.Direction).Ink, Stroke = Ui.Colour("Surface"), StrokeThickness = 2,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetRow(dot, 1);
+            Grid.SetColumn(dot, i);
+            Panel.SetZIndex(dot, 1);
+            _timeline.Children.Add(dot);
         }
 
-        var groups = new List<(string Name, List<EmailThreadNode> Threads)>();
-        foreach (var s in emails.Sections(Current.Id).Where(s => _section == All || _section == s.Id))
-            groups.Add((s.Name, emails.Threads(Current.Id, s.Id)));
-        if (_section is All or None) groups.Add(("No section", emails.Threads(Current.Id, null, true)));
-
-        foreach (var (name, threads) in groups)
+        // The line itself, with an arrow at the end pointing to later mails.
+        _timeline.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        var line = new Border { Height = 1.5, Background = Ui.Colour("Muted"), VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetRow(line, 1);
+        Grid.SetColumnSpan(line, mails.Count + 1);
+        _timeline.Children.Add(line);
+        var arrow = new Shapes.Path
         {
-            if (name == "No section" && threads.Count == 0 && _section == All) continue;
-            var header = new TreeViewItem { Header = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold }, IsExpanded = true };
-            foreach (var node in threads) header.Items.Add(Item(node));
-            _tree.Items.Add(header);
-        }
-        _loading = false;
+            Data = Geometry.Parse("M0,0 L7,5 L0,10"), Stroke = Ui.Colour("Muted"), StrokeThickness = 1.5,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetRow(arrow, 1);
+        Grid.SetColumn(arrow, mails.Count);
+        _timeline.Children.Add(arrow);
     }
+
+    /// <summary>One mail: date and subject, then a bubble with the user's notes, joined to the line by a dotted stem.</summary>
+    private FrameworkElement Card(Email mail, int noteCount, string latest, string? replyTo, bool above)
+    {
+        var (ink, soft, label) = Look(mail.Direction);
+        var date = new TextBlock
+        {
+            Text = (mail.MessageDate is null ? "Date not set" : Time.Show(mail.MessageDate)) + "  ·  " + label,
+            FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ink
+        };
+        var subject = new TextBlock
+        {
+            Text = mail.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Ink"),
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 36, Margin = new Thickness(0, 2, 0, 0)
+        };
+        var heading = new StackPanel { Margin = new Thickness(2, 0, 2, 6) };
+        heading.Children.Add(date);
+        heading.Children.Add(subject);
+        if (replyTo is not null)
+            heading.Children.Add(new TextBlock
+            {
+                Text = "Reply to: " + replyTo, FontSize = 11, Foreground = Ui.Colour("Muted"), TextTrimming = TextTrimming.CharacterEllipsis
+            });
+        if (mail.FileStatus == ItemStatus.Missing)
+            heading.Children.Add(new TextBlock { Text = "The mail file is missing", FontSize = 11, Foreground = Ui.Colour("WarnInk") });
+
+        var message = new StackPanel();
+        message.Children.Add(new TextBlock
+        {
+            Text = latest.Length > 0 ? latest : "No notes yet. Add what this mail is about on the right.",
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 92, FontSize = 12.5,
+            Foreground = latest.Length > 0 ? Ui.Colour("Ink") : Ui.Colour("Muted"), FontStyle = latest.Length > 0 ? FontStyles.Normal : FontStyles.Italic
+        });
+        if (noteCount > 1)
+            message.Children.Add(new TextBlock { Text = noteCount == 2 ? "+1 more note" : $"+{noteCount - 1} more notes", FontSize = 11, Foreground = Ui.Colour("Muted"), Margin = new Thickness(0, 4, 0, 0) });
+        var selected = mail.Id == _email;
+        var bubble = new Border
+        {
+            Child = message, Background = soft, BorderBrush = selected ? ink : Ui.Colour("Line"), BorderThickness = new Thickness(selected ? 2 : 1),
+            CornerRadius = new CornerRadius(14), Padding = new Thickness(selected ? 11 : 12, selected ? 8 : 9, 12, 9)
+        };
+        _bubbles[mail.Id] = bubble;
+
+        var stem = new Shapes.Line
+        {
+            X1 = 0, Y1 = 0, X2 = 0, Y2 = Stem, Stroke = ink, StrokeThickness = 1.2, StrokeDashArray = new DoubleCollection { 2, 3 },
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        var card = new StackPanel
+        {
+            Width = BubbleWidth, HorizontalAlignment = HorizontalAlignment.Center, Background = Brushes.Transparent, Cursor = Cursors.Hand,
+            VerticalAlignment = above ? VerticalAlignment.Bottom : VerticalAlignment.Top,
+            ToolTip = "Click to open the mail\n" + mail.FilePath, Opacity = mail.FileStatus == ItemStatus.Missing ? 0.6 : 1
+        };
+        if (!above) card.Children.Add(stem);
+        card.Children.Add(heading);
+        card.Children.Add(bubble);
+        if (above) card.Children.Add(stem);
+        card.MouseLeftButtonUp += (_, e) => { e.Handled = true; Ui.Try(() => Click(mail.Id)); };
+        return card;
+    }
+
+    /// <summary>Selects the mail, shows its details and notes, and opens it.</summary>
+    private void Click(long id)
+    {
+        _email = id;
+        Draw();
+        ShowDetail();
+        var mail = Selected();
+        if (mail.FileStatus == ItemStatus.Missing || !File.Exists(mail.FilePath))
+            Ui.Info("The mail file was not found, so it cannot be opened. Its details and notes are still shown.");
+        else Ui.Open(mail.FilePath);
+    }
+
+    // ---- the details on the right ----
 
     private void ShowDetail()
     {
-        var e = _session.Tracker.Emails.List(Current.Id).FirstOrDefault(x => x.Id == _email);
+        _facts.Children.Clear();
+        _facts.RowDefinitions.Clear();
+        _actions.Children.Clear();
+        var e = _project is null ? null : _session.Tracker.Emails.List(Current.Id).FirstOrDefault(x => x.Id == _email);
         if (e is null)
         {
-            _detail.Text = "";
-            _notes.Clear("Select a mail to see its notes");
+            _direction.Visibility = Visibility.Collapsed;
+            _title.Text = "Click a mail on the timeline to open it. Its details and notes are shown here.";
+            _title.FontWeight = FontWeights.Normal;
+            _title.Foreground = Ui.Colour("Muted");
+            _notes.Clear("Mail notes");
             return;
         }
-        _detail.Text = $"{e.Title}\n\nSection: {e.SectionName}\nDirection: {e.Direction?.ToString() ?? "not set"}\n" +
-                       $"Message date (entered): {(e.MessageDate is null ? "not set" : Time.Show(e.MessageDate))}\nFile: {e.FilePath}";
-        _notes.SetTarget(Current.Id, TargetType.Email, e.Id, "Mail notes (summary, actions)");
+        var (ink, soft, label) = Look(e.Direction);
+        _direction.Visibility = Visibility.Visible;
+        _direction.Background = soft;
+        _directionText.Foreground = ink;
+        _directionText.Text = label;
+        _title.Text = e.Title;
+        _title.FontWeight = FontWeights.SemiBold;
+        _title.Foreground = Ui.Colour("Ink");
+
+        var replyTo = e.ReplyToId is { } r ? _session.Tracker.Emails.List(Current.Id).FirstOrDefault(x => x.Id == r)?.Title : null;
+        Fact("Date", e.MessageDate is null ? "not set" : Time.Show(e.MessageDate));
+        Fact("From", e.Sender.Length > 0 ? e.Sender : "not set");
+        Fact("To", e.Recipients.Length > 0 ? e.Recipients : "not set");
+        Fact("Section", e.SectionName);
+        if (replyTo is not null) Fact("Reply to", replyTo);
+        Fact("File", Path.GetFileName(e.FilePath) + (e.FileStatus == ItemStatus.Missing ? " (missing)" : ""));
+
+        _actions.Children.Add(Ui.Button("Open mail", () => Ui.Open(Selected().FilePath), "Primary"));
+        _actions.Children.Add(Ui.Button("Set mail details…", () => EditDetails(Selected())));
+        _actions.Children.Add(Ui.Button("Show in Explorer", () => Ui.ShowInExplorer(Selected().FilePath)));
+        _notes.SetTarget(Current.Id, TargetType.Email, e.Id, "Mail notes: what it says, what to do. The latest shows in the bubble.");
     }
+
+    private void Fact(string label, string value)
+    {
+        var row = _facts.RowDefinitions.Count;
+        _facts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var name = Ui.Muted(label);
+        name.Foreground = Ui.Colour("Faint");
+        name.Margin = new Thickness(0, 3, 8, 3);
+        var text = Ui.ReadOnly();
+        text.Text = value;
+        text.FontSize = 12;
+        text.MaxHeight = 52;
+        text.Margin = new Thickness(0, 3, 0, 3);
+        Grid.SetRow(name, row);
+        Grid.SetRow(text, row);
+        Grid.SetColumn(text, 1);
+        _facts.Children.Add(name);
+        _facts.Children.Add(text);
+    }
+
+    // ---- adding mails and their details ----
 
     private void AddSection()
     {
@@ -139,29 +348,122 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         if (dialog.Run(() => _session.Tracker.Emails.AddSection(project.Id, name.Text), "Add")) _session.Refresh();
     }
 
-    private void EditDetails()
+    /// <summary>
+    /// Copies mails saved anywhere (for example on the desktop) into the mail folder or a section,
+    /// then asks for the details of each, read from the mail itself.
+    /// </summary>
+    private async void AddMail()
     {
-        var mail = Selected();
-        var emails = _session.Tracker.Emails;
-        var dialog = new FormDialog("Mail details: " + mail.Title, 560);
-        var direction = dialog.AddChoice("Direction", new[]
+        try
         {
-            new Choice<EmailDirection>(EmailDirection.Received, "Received"), new Choice<EmailDirection>(EmailDirection.Sent, "Sent")
+            var project = Current;
+            var t = _session.Tracker;
+            var mailFolder = t.Emails.EmailsFolder(project.Id);
+            if (mailFolder is null || !Directory.Exists(mailFolder.CurrentPath)) throw new ArgumentException("The mail folder of this project was not found.");
+            var pick = new OpenFileDialog { Title = "Choose saved mails", Filter = "Mail files (*.msg;*.eml)|*.msg;*.eml", Multiselect = true };
+            if (pick.ShowDialog() != true) return;
+
+            var sections = t.Emails.Sections(project.Id);
+            long? sectionId = _section > 0 ? _section : null;
+            var dialog = new FormDialog("Add mail");
+            dialog.AddHint(pick.FileNames.Length == 1 ? "The mail is copied into the project. The original stays where it is."
+                : $"{pick.FileNames.Length} mails are copied into the project. The originals stay where they are.");
+            var where = dialog.AddChoice("Put into", new[] { new Choice<long?>(null, "The mail folder (no section)") }
+                .Concat(sections.Select(s => new Choice<long?>(s.Id, s.Name))), sectionId);
+            if (!dialog.Run(() => sectionId = FormDialog.Value<long?>(where), "Add")) return;
+            var folder = sectionId is { } id ? t.Files.Folder(sections.Single(s => s.Id == id).FolderId).CurrentPath : mailFolder.CurrentPath;
+
+            var copied = new List<string>();
+            var problems = new List<string>();
+            IsEnabled = false;
+            try
+            {
+                await System.Threading.Tasks.Task.Run(() =>
+                {
+                    foreach (var file in pick.FileNames)
+                    {
+                        try { copied.Add(t.Actions.CopyIn(project.Id, folder, file)); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+                        {
+                            problems.Add($"{Path.GetFileName(file)}: {e.Message}");
+                        }
+                    }
+                    if (copied.Count > 0) t.Scans.Scan(project.Id); // so that the mails are on the timeline straight away
+                });
+            }
+            finally { IsEnabled = true; }
+            _session.Refresh();
+            if (problems.Count > 0) Ui.Info("Not every mail was added:\n\n" + string.Join("\n", problems.Take(8)));
+            foreach (var path in copied)
+                if (t.Emails.List(project.Id).FirstOrDefault(e => PathUtil.Same(e.FilePath, path)) is { } mail && !EditDetails(mail))
+                    break;
+        }
+        catch (Exception e) { Ui.Error(e); }
+    }
+
+    /// <summary>The details of a mail, filled in from the mail file when they are not set yet. Returns whether they were saved.</summary>
+    private bool EditDetails(Email mail)
+    {
+        var emails = _session.Tracker.Emails;
+        var dialog = new FormDialog("Mail details: " + mail.FileTitle, 580);
+        dialog.AddHint("File: " + Path.GetFileName(mail.FilePath));
+        TextBlock? readout = null;
+        TextBox subject = null!, from = null!, to = null!;
+        ComboBox direction = null!;
+        DatePicker date = null!;
+
+        // Fills the boxes from the mail itself. The user checks them before saving.
+        void ReadMail(bool quiet)
+        {
+            try
+            {
+                var info = MailReader.Read(mail.FilePath);
+                if (info.Subject.Length > 0) subject.Text = info.Subject;
+                if (info.From.Length > 0) from.Text = info.From;
+                if (info.To.Length > 0) to.Text = info.To;
+                if (info.Date is { } d) date.SelectedDate = d.LocalDateTime.Date;
+                if (mail.Direction is null && info.From.Length > 0)
+                    direction.SelectedIndex = emails.OwnAddresses().Contains(EmailService.Address(info.From)) ? 1 : 0;
+                readout!.Text = "Filled in from the mail. Check them, then save.";
+            }
+            catch (ArgumentException e)
+            {
+                if (quiet) readout!.Text = "Could not read the details from this mail. Enter them by hand.";
+                else Ui.Info(e.Message);
+            }
+        }
+
+        dialog.AddButton("Read details from the mail", () => ReadMail(false));
+        readout = dialog.AddHint("");
+        direction = dialog.AddChoice("Sent or received", new[]
+        {
+            new Choice<EmailDirection>(EmailDirection.Received, "Received (blue, below the line)"),
+            new Choice<EmailDirection>(EmailDirection.Sent, "Sent (green, above the line)")
         }, mail.Direction ?? EmailDirection.Received);
-        var date = dialog.AddDate("Message date", mail.MessageDate);
+        date = dialog.AddDate("Date", mail.MessageDate);
+        subject = dialog.AddText("Subject", mail.Subject);
+        from = dialog.AddText("From", mail.Sender);
+        to = dialog.AddText("To", mail.Recipients);
         var section = dialog.AddChoice("Section", new[] { new Choice<long?>(null, "Automatic (from the folder it is saved in)") }
             .Concat(emails.Sections(mail.ProjectId).Select(s => new Choice<long?>(s.Id, s.Name))), mail.PickedSectionId);
         var reply = dialog.AddChoice("Reply to", new[] { new Choice<long?>(null, "Not a reply") }
             .Concat(emails.List(mail.ProjectId).Where(e => e.Id != mail.Id).Reverse()
                 .Select(e => new Choice<long?>(e.Id, $"{(e.MessageDate is null ? "no date" : Time.Show(e.MessageDate))}  {e.Title}"))), mail.ReplyToId);
-        var note = dialog.AddText("Add a note (optional)", "", true);
-        if (dialog.Run(() =>
+        var note = dialog.AddText("Note: what the mail says or asks (shown in the bubble, optional)", "", true);
+
+        // Details that were never set are read at once, so usually there is nothing to type.
+        if (mail.Subject.Length == 0 && mail.Sender.Length == 0 && MailReader.CanRead(mail.FilePath)) ReadMail(true);
+
+        if (!dialog.Run(() =>
             {
                 emails.SetDetails(mail.Id, FormDialog.Value<EmailDirection>(direction),
-                    Ui.Date(date) ?? throw new ArgumentException("Choose the message date."),
-                    FormDialog.Value<long?>(section), FormDialog.Value<long?>(reply));
+                    Ui.Date(date) ?? throw new ArgumentException("Choose the date of the mail."),
+                    FormDialog.Value<long?>(section), FormDialog.Value<long?>(reply), subject.Text, from.Text, to.Text);
                 if (!string.IsNullOrWhiteSpace(note.Text)) _session.Tracker.Notes.Add(mail.ProjectId, TargetType.Email, mail.Id, note.Text);
             }))
-            _session.Refresh();
+            return false;
+        _email = mail.Id;
+        _session.Refresh();
+        return true;
     }
 }

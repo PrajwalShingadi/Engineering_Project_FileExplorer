@@ -17,6 +17,11 @@
     <SolidColorBrush x:Key="WarnSoft" Color="#FFF4DD"/>
     <SolidColorBrush x:Key="WarnInk" Color="#8A5300"/>
     <SolidColorBrush x:Key="LateSoft" Color="#FFECEC"/>
+    <!-- The mail timeline: green for mails sent, blue for mails received. -->
+    <SolidColorBrush x:Key="SentInk" Color="#1E8A4C"/>
+    <SolidColorBrush x:Key="SentSoft" Color="#E2F5E9"/>
+    <SolidColorBrush x:Key="ReceivedInk" Color="#2563EB"/>
+    <SolidColorBrush x:Key="ReceivedSoft" Color="#E4EDFF"/>
 
     <FontFamily x:Key="UiFont">Segoe UI</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>

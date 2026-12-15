@@ -98,7 +98,9 @@ public sealed class MapCanvas : FrameworkElement
     private static IEnumerable<(string Text, string Back, string Ink)> Badges(MapBranch b)
     {
         if (b.IsProject) yield return ($"{b.Percent:0}%", "LineSoft", "Muted");
-        if (!b.Open && b.Entry.IsFolder && (b.IsProject || b.Inside > 0)) yield return (b.Inside == 1 ? "1 item" : $"{b.Inside} items", "LineSoft", "Muted");
+        // Every folder says how many items are inside it, open or closed.
+        if (b.Entry is { IsFolder: true, Missing: false } && (b.IsProject || b.Entry.Id is not null))
+            yield return (b.Inside == 1 ? "1 item" : $"{b.Inside} items", "LineSoft", "Muted");
         if (b.IsProject)
         {
             if (b.Questions > 0) yield return ($"{b.Questions} to confirm", "WarnSoft", "WarnInk");

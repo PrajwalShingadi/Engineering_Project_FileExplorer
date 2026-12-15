@@ -472,6 +472,62 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("Hardware", M("Other").SectionName);
         Check.True(System.IO.File.Exists(w.P("Emails/Other.eml")), "app must not move mail");
     }),
+    ("E2 Mail details are read from .eml and .msg files; the subject becomes the title", w =>
+    {
+        var eml = "From: =?utf-8?B?SsO8cmdlbiBNw7xsbGVy?= <jurgen@example.com>\r\nTo: Me <me@example.com>,\r\n Other <o@example.com>\r\n" +
+                  "Subject: =?utf-8?Q?Cable_schedule_=E2=80=93_rev_B?=\r\nDate: Tue, 8 Dec 2026 14:05:00 +0100 (CET)\r\n\r\nBody text";
+        System.IO.File.WriteAllText(w.P("Emails/query.eml"), eml);
+        var e = MailReader.Read(w.P("Emails/query.eml"));
+        Check.Equal("Cable schedule \u2013 rev B", e.Subject);
+        Check.Equal("J\u00fcrgen M\u00fcller <jurgen@example.com>", e.From);
+        Check.Equal("Me <me@example.com>, Other <o@example.com>", e.To);
+        Check.Equal(new DateTimeOffset(2026, 12, 8, 13, 5, 0, TimeSpan.Zero), e.Date!.Value.ToUniversalTime());
+        Check.Equal(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero), MailReader.ParseDate("1 Dec 2026 09:00:00 GMT")!.Value);
+
+        var sent = new DateTime(2026, 12, 9, 8, 30, 0, DateTimeKind.Utc);
+        var props = new byte[48];
+        BitConverter.GetBytes(0x00390040u).CopyTo(props, 32); // the time a mail was sent
+        BitConverter.GetBytes(sent.ToFileTimeUtc()).CopyTo(props, 40);
+        byte[] U(string text) => System.Text.Encoding.Unicode.GetBytes(text);
+        System.IO.File.WriteAllBytes(w.P("Emails/reply.msg"), Fake.Msg(new()
+        {
+            ["__substg1.0_0037001F"] = U("RE: Cable schedule"), ["__substg1.0_0C1A001F"] = U("Prajwal"),
+            ["__substg1.0_5D01001F"] = U("me@example.com"), ["__substg1.0_0E04001F"] = U("J\u00fcrgen M\u00fcller"),
+            ["__properties_version1.0"] = props,
+            ["__substg1.0_1000001F"] = U(new string('b', 5000)) // a long body, kept outside the small-stream area
+        }));
+        var m = MailReader.Read(w.P("Emails/reply.msg"));
+        Check.Equal("RE: Cable schedule", m.Subject);
+        Check.Equal("Prajwal <me@example.com>", m.From);
+        Check.Equal("J\u00fcrgen M\u00fcller", m.To);
+        Check.Equal(sent, m.Date!.Value.UtcDateTime);
+        System.IO.File.WriteAllText(w.P("Emails/broken.msg"), "not a mail");
+        Check.Throws(() => MailReader.Read(w.P("Emails/broken.msg")));
+
+        w.Scan();
+        var reply = w.T.Emails.List(w.Id).Single(x => x.FileTitle == "reply");
+        Check.Equal("reply", reply.Title);
+        w.T.Emails.SetDetails(reply.Id, EmailDirection.Sent, new DateOnly(2026, 12, 9), null, null, m.Subject, m.From, m.To);
+        reply = w.T.Emails.List(w.Id).Single(x => x.Id == reply.Id);
+        Check.True(reply.Title == "RE: Cable schedule" && reply.Sender == m.From && reply.Recipients == m.To, "details saved");
+        Check.True(w.T.Emails.OwnAddresses().SetEquals(new[] { "me@example.com" }), "a Sent mail's sender is the user's own address");
+        w.Reopen();
+        Check.Equal("RE: Cable schedule", w.T.Emails.List(w.Id).Single(x => x.Id == reply.Id).Title);
+        Check.True(System.IO.File.Exists(w.P("Emails/reply.msg")), "the mail is not moved");
+    }),
+    ("E3 Add mail copies a file into the project and never writes over one", w =>
+    {
+        var outside = Path.Combine(w.Base, "desktop");
+        Directory.CreateDirectory(outside);
+        System.IO.File.WriteAllText(Path.Combine(outside, "a.msg"), "one");
+        var first = w.T.Actions.CopyIn(w.Id, w.P("Emails"), Path.Combine(outside, "a.msg"));
+        var second = w.T.Actions.CopyIn(w.Id, w.P("Emails"), Path.Combine(outside, "a.msg"));
+        Check.True(PathUtil.Same(first, w.P("Emails/a.msg")) && PathUtil.Same(second, w.P("Emails/a - Copy.msg")), second);
+        Check.True(System.IO.File.Exists(Path.Combine(outside, "a.msg")), "the original stays");
+        Check.Throws(() => w.T.Actions.CopyIn(w.Id, outside, first));
+        w.Scan();
+        Check.Equal(2, w.T.Emails.List(w.Id).Count);
+    }),
     ("T1 Tasks: schedule order, overdue, edits logged with old and new", w =>
     {
         var later = w.T.Tasks.Create(w.Id, "later", "", new DateOnly(2027, 1, 1), WorkStatus.NotStarted, null);
@@ -641,6 +697,8 @@ var tests = new List<(string Name, Action<World> Body)>
         var outputs = root.Children.Single(c => c.Entry.Name == "Outputs");
         Check.True(!inputs.Open && inputs.Children.Count == 0 && inputs.Inside == 12 && inputs.CanFold, $"a folder of 12 starts closed, {inputs.Inside}");
         Check.True(outputs.Open && outputs.Children.Count == 2 && outputs.CanFold, "a folder of 2 stays open");
+        Check.True(outputs.Inside == 2, $"an open folder also counts what is inside, {outputs.Inside}");
+        Check.True(root.Children.Single(c => c.Entry.Name == "Q&A").Inside == 0, "an empty folder counts 0");
         folds.Closed.Remove(inputs.Entry.Id!.Value);
         Check.Equal(12, w.T.Browse.Map(w.Project, true, folds).Children.Single(c => c.Entry.Name == "Inputs").Children.Count);
         folds.Closed.Add(outputs.Entry.Id!.Value);
@@ -809,5 +867,91 @@ static class Check
     {
         for (var i = 0; i < 80; i++) { if (ok()) return; Thread.Sleep(100); }
         throw new Exception("Timed out");
+    }
+}
+
+/// <summary>
+/// A minimal Outlook .msg: a compound file with 512-byte sectors, as Outlook writes them. Streams under 4096 bytes
+/// go in the mini stream; larger ones in sectors of their own.
+/// </summary>
+static class Fake
+{
+    public static byte[] Msg(Dictionary<string, byte[]> streams)
+    {
+        const uint End = 0xFFFFFFFE, FreeSector = 0xFFFFFFFF, FatSector = 0xFFFFFFFD, NoEntry = 0xFFFFFFFF;
+        var names = streams.Keys.ToList();
+        var mini = new List<byte>();
+        var miniFat = new List<uint>();
+        var big = new List<(int Entry, byte[] Data)>();
+        var starts = new uint[names.Count];
+        for (var i = 0; i < names.Count; i++)
+        {
+            var data = streams[names[i]];
+            if (data.Length >= 4096) { big.Add((i, data)); continue; }
+            var first = miniFat.Count;
+            var count = Math.Max(1, (data.Length + 63) / 64);
+            for (var k = 0; k < count; k++) miniFat.Add(k == count - 1 ? End : (uint)(first + k + 1));
+            mini.AddRange(data);
+            mini.AddRange(new byte[count * 64 - data.Length]);
+            starts[i] = (uint)first;
+        }
+
+        // Sectors: 0 the allocation table, 1-2 the directory, 3 the small-stream table, then the mini stream, then big streams.
+        var sectors = new List<byte[]>();
+        var fat = new List<uint> { FatSector, 2, End, End };
+        byte[] Sector() { var s = new byte[512]; sectors.Add(s); return s; }
+        for (var i = 0; i < 4; i++) Sector();
+        uint Place(byte[] data)
+        {
+            var first = (uint)sectors.Count;
+            var count = Math.Max(1, (data.Length + 511) / 512);
+            for (var k = 0; k < count; k++)
+            {
+                var s = Sector();
+                Array.Copy(data, k * 512, s, 0, Math.Min(512, data.Length - k * 512));
+                fat.Add(k == count - 1 ? End : (uint)(first + k + 1));
+            }
+            return first;
+        }
+        var miniStart = Place(mini.ToArray());
+        foreach (var (entry, data) in big) starts[entry] = Place(data);
+
+        for (var i = 0; i < 128; i++) BitConverter.GetBytes(i < fat.Count ? fat[i] : FreeSector).CopyTo(sectors[0], i * 4);
+        for (var i = 0; i < 128; i++) BitConverter.GetBytes(i < miniFat.Count ? miniFat[i] : FreeSector).CopyTo(sectors[3], i * 4);
+
+        void Entry(int index, string name, byte type, uint right, uint child, uint start, long size)
+        {
+            var s = sectors[1 + index / 4];
+            var at = index % 4 * 128;
+            var n = System.Text.Encoding.Unicode.GetBytes(name + "\0");
+            n.CopyTo(s, at);
+            BitConverter.GetBytes((ushort)n.Length).CopyTo(s, at + 0x40);
+            s[at + 0x42] = type;
+            BitConverter.GetBytes(NoEntry).CopyTo(s, at + 0x44);
+            BitConverter.GetBytes(right).CopyTo(s, at + 0x48);
+            BitConverter.GetBytes(child).CopyTo(s, at + 0x4C);
+            BitConverter.GetBytes(start).CopyTo(s, at + 0x74);
+            BitConverter.GetBytes((uint)size).CopyTo(s, at + 0x78);
+        }
+        if (names.Count > 7) throw new ArgumentException("Up to 7 streams.");
+        Entry(0, "Root Entry", 5, NoEntry, 1, miniStart, mini.Count);
+        for (var i = 0; i < names.Count; i++)
+            Entry(i + 1, names[i], 2, i + 1 < names.Count ? (uint)(i + 2) : NoEntry, NoEntry, starts[i], streams[names[i]].Length);
+
+        var header = new byte[512];
+        BitConverter.GetBytes(0xE11AB1A1E011CFD0).CopyTo(header, 0);
+        BitConverter.GetBytes((ushort)0x3E).CopyTo(header, 0x18);
+        BitConverter.GetBytes((ushort)3).CopyTo(header, 0x1A);
+        BitConverter.GetBytes((ushort)0xFFFE).CopyTo(header, 0x1C);
+        BitConverter.GetBytes((ushort)9).CopyTo(header, 0x1E);
+        BitConverter.GetBytes((ushort)6).CopyTo(header, 0x20);
+        BitConverter.GetBytes(1u).CopyTo(header, 0x2C);
+        BitConverter.GetBytes(1u).CopyTo(header, 0x30);
+        BitConverter.GetBytes(4096u).CopyTo(header, 0x38);
+        BitConverter.GetBytes(3u).CopyTo(header, 0x3C);
+        BitConverter.GetBytes(1u).CopyTo(header, 0x40);
+        BitConverter.GetBytes(End).CopyTo(header, 0x44);
+        for (var i = 0; i < 109; i++) BitConverter.GetBytes(i == 0 ? 0u : FreeSector).CopyTo(header, 0x4C + i * 4);
+        return header.Concat(sectors.SelectMany(s => s)).ToArray();
     }
 }

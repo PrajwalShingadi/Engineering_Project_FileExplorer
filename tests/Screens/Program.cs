@@ -142,7 +142,7 @@ public static class Program
         {
             tabs.SelectedIndex = i + 1;
             Pump();
-            if (i == 1) Find<TreeViewItem>((DependencyObject)((TabItem)tabs.SelectedItem).Content).Skip(1).FirstOrDefault()?.SetValue(TreeViewItem.IsSelectedProperty, true);
+            if (i == 1 && ((TabItem)tabs.SelectedItem).Tag is EmailsView mailsView) CheckMails(app, window, tracker, project, mailsView);
             if (i == 2) Find<DataGrid>((DependencyObject)((TabItem)tabs.SelectedItem).Content).First().SelectedIndex = 0;
             Pump();
             Save(window, names[i]);
@@ -494,8 +494,13 @@ public static class Program
 
         var list = t.Emails.List(p.Id);
         var first = list.First(e => e.Title.StartsWith("RE Cable"));
-        t.Emails.SetDetails(first.Id, EmailDirection.Received, new DateOnly(2026, 12, 1), null, null);
-        t.Emails.SetDetails(list.First(e => e.Id != first.Id).Id, EmailDirection.Sent, new DateOnly(2026, 12, 3), mails.Id, first.Id);
+        var second = list.First(e => e.Id != first.Id);
+        t.Emails.SetDetails(first.Id, EmailDirection.Received, new DateOnly(2026, 12, 1), null, null,
+            "RE: Cable schedule comments", "Customer engineer <engineer@example.com>", "Project team <team@example.com>");
+        t.Emails.SetDetails(second.Id, EmailDirection.Sent, new DateOnly(2026, 12, 3), mails.Id, first.Id,
+            "Cable schedule revision B", "Project team <team@example.com>", "Customer engineer <engineer@example.com>");
+        t.Notes.Add(p.Id, TargetType.Email, first.Id, "Customer wants route lengths on every cable before they approve.");
+        t.Notes.Add(p.Id, TargetType.Email, second.Id, "Sent revision B with the route lengths. Waiting for approval.");
 
         var milestone = t.Milestones.Add(p.Id, "Design approval", 40, new DateOnly(2026, 12, 20));
         t.Tasks.Create(p.Id, "Update cable schedule", "Add route lengths", new DateOnly(2026, 12, 2), WorkStatus.InProgress, milestone.Id,
@@ -591,6 +596,27 @@ public static class Program
     private static string Quote(string text) => "'" + (text.Length > 40 ? text[..40] + "..." : text).Replace("\r", " ").Replace("\n", " ") + "'";
 
     /// <summary>Opens a window that waits for an answer, takes its picture and closes it.</summary>
+    /// <summary>The mail timeline: every mail is a bubble, sent ones above the line and received ones below.</summary>
+    private static void CheckMails(Application app, Window window, Tracker t, Project project, EmailsView view)
+    {
+        var mails = t.Emails.List(project.Id);
+        var bubbles = Field<Dictionary<long, Border>>(view, "_bubbles");
+        if (bubbles.Count != mails.Count) Problems.Add($"Mail timeline: {bubbles.Count} bubbles for {mails.Count} mails.");
+        foreach (var mail in mails.Where(m => bubbles.ContainsKey(m.Id)))
+        {
+            var row = Grid.GetRow((UIElement)bubbles[mail.Id].Parent);
+            if ((mail.Direction == EmailDirection.Sent) != (row == 0))
+                Problems.Add($"Mail timeline: {mail.Title} ({mail.Direction}) is on the wrong side of the line.");
+        }
+        var sent = mails.First(m => m.Direction == EmailDirection.Sent);
+        view.Select(sent.Id);
+        Pump();
+        if (Field<Grid>(view, "_timeline").Children.Count == 0) Problems.Add("Mail timeline is empty.");
+        Dialog(app, window, "06b mail details window", () => Call(view, "EditDetails", t.Emails.List(project.Id).First(m => m.Id == sent.Id)));
+        view.Select(sent.Id);
+        Console.WriteLine($"MAILS    {bubbles.Count} on the timeline");
+    }
+
     private static void Dialog(Application app, Window main, string name, Action open)
     {
         var seen = false;
