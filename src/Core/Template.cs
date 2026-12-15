@@ -48,17 +48,16 @@ public sealed record TemplatePlan(string Root, List<string> Folders, List<string
             Files.Where(f => PathUtil.Parent(f).Length == 0 || selection.IsOn(PathUtil.Parent(f))).ToList());
     }
 
-    /// <summary>The folder for mails: the highest one called "... Correspondence", "Emails" or "Mails".</summary>
+    /// <summary>The folder for mails: the highest one called "... Correspondence", "Emails", "Email", "Mails" or "Mail".</summary>
     public string? MailFolder() => Folders
-        .Where(f =>
-        {
-            var name = Path.GetFileName(f);
-            return name.EndsWith("Correspondence", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("Emails", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("Mails", StringComparison.OrdinalIgnoreCase);
-        })
+        .Where(f => IsMailName(Path.GetFileName(f)))
         .OrderBy(f => f.Count(c => c == Path.DirectorySeparatorChar)).ThenBy(f => f, PathUtil.Comparer)
         .FirstOrDefault();
+
+    /// <summary>Whether a folder name says it holds mails.</summary>
+    public static bool IsMailName(string name) =>
+        name.EndsWith("Correspondence", StringComparison.OrdinalIgnoreCase)
+        || new[] { "Emails", "Email", "E-mails", "E-mail", "Mails", "Mail" }.Contains(name, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>

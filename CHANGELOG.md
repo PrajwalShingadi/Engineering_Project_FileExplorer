@@ -3,6 +3,20 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 2.3 (15 December 2026)
+- **Install and uninstall like other software.** Starting `publish\ProjectFileTracker.exe` offers to install the app
+  for you (no administrator rights), with a Start menu entry, an optional desktop shortcut and an entry in
+  Settings → Apps to uninstall it. Uninstalling keeps your projects and the app's notes and history.
+  **Run without installing** still opens the app from where it is.
+- The installer asks for a **Projects folder**: new projects are created there. Projects opened from an existing
+  folder keep their own place. **Projects folder…** at the bottom of the window changes it later.
+- **Remove project from app…** on the project's right-click menu and in its details. The project folder and its
+  files stay on disk.
+- Mails were not found when the mail folder had been deleted and the mails were in another folder, such as `Email`.
+  A mail folder on disk now always wins over a missing one, `Email` and `Mail` count as mail folder names, and
+  **Choose mail folder…** on the Emails tab picks any folder of the project. "Open mail folder" no longer fails.
+- Items deleted outside the app are hidden from the map. Right-click a project → **Show missing items** shows them.
+
 ## 2.2 (10 December 2026)
 - The map shows only the project chosen in the box at the top. Choose **All projects** in that box to see every project.
   Opening something in another project, for example from search, shows that project.
