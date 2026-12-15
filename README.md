@@ -7,12 +7,24 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.2. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.3. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
-## Build and start
+## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
 2. Double-click `build.cmd`. It runs the tests, then builds the app.
-3. Start `publish\ProjectFileTracker.exe`.
+3. Start `publish\ProjectFileTracker.exe`. It offers to install the app:
+   - It is installed for you only, so no administrator rights are needed
+     (into `%LOCALAPPDATA%\Programs\Project File Tracker`).
+   - Choose the **Projects folder**: new projects are created there. A project you open from an existing folder
+     stays where it is. You can change it later with **Projects folder…** at the bottom of the window.
+   - A Start menu entry is added, and a desktop shortcut if you tick it.
+   - **Run without installing** opens the app from where it is, as before.
+4. From then on, start the app from the Start menu or the desktop.
+
+To update, build again and start `publish\ProjectFileTracker.exe`: it installs the new version in place of the old one.
+Close the app first. To uninstall, use Windows **Settings → Apps → Installed apps → Project File Tracker → Uninstall**.
+Uninstalling removes only the program: your project folders and the app's notes, history and settings are kept, so they
+come back if you install it again.
 
 If the build fails, send `build-log.txt`.
 
@@ -25,14 +37,16 @@ If the build fails, send `build-log.txt`.
    Without a template you get Inputs, Outputs, Q&A, Emails and Notes.
    **Already have a project folder?** Use **New → Existing project folder…** (or **Open existing project folder…**
    on the welcome screen). Choose the folder and a name; nothing on disk is created, copied or changed. Its folders
-   and files appear on the map after the first check. A folder called `... Correspondence`, `Emails` or `Mails`
-   becomes the mail folder, and its subfolders the mail sections.
+   and files appear on the map after the first check. A folder called `... Correspondence`, `Emails`, `Email`, `Mails`
+   or `Mail` becomes the mail folder, and its subfolders the mail sections.
 2. **Map**: the main screen shows your projects as a mind map (see below). Select a folder and write a note saying what it is.
 3. **Emails**: a timeline of the project's mails. Sent mails are green bubbles above the line, received mails blue
    bubbles below it, with the date and subject above each bubble and your latest note inside. Click a bubble to open
    the mail; its details and notes show on the right. Save mails from Outlook into the mail folder (or a section
    folder in it), or use **Add mail…** to copy saved mails in. **Set mail details** reads the subject, date, sender and
    receiver from the mail (.msg and .eml) for you to check, and sets Sent or Received, the section and "Reply to".
+   If the mail folder was deleted or renamed outside the app, a folder on disk called `Email`, `Emails`, `Mail`, `Mails`
+   or `... Correspondence` is used instead. **Choose mail folder…** points the app at any other folder of the project.
 4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
 5. **Review matches** appears at the top when the app is not sure two files are the same.
 
@@ -50,6 +64,10 @@ If the build fails, send `build-log.txt`.
 - Click a closed project to open it. Click it again, or click its arrow, to close it.
 - Click a folder or file to see its details, **Notes** and **History** on the right. Double-click opens it in Windows.
 - Right-click for Open, Show in Windows Explorer, Copy path, Add note, View history and New folder.
+- Items deleted outside the app are hidden from the map; the project shows "N missing hidden". Right-click the project →
+  **Show missing items** to see them again, with their notes and history. **Hide missing items** hides them.
+- **Remove a project from the app**: right-click the project → **Remove project from app…** (also in the details panel
+  and on the Overview tab). The project folder and its files stay on disk; the project is only no longer shown in the app.
 - Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
 - The box at the top chooses the project: the map shows only that project, and the other tabs show it too.
   Choose **All projects** at the top of the box to see every project on the map.

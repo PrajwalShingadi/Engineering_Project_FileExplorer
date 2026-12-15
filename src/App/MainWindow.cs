@@ -205,12 +205,15 @@ public sealed class MainWindow : Window
     private UIElement SidePanel()
     {
         var template = Ui.Button("Template folders…", TemplateSettings, "Quiet");
-        template.Margin = new Thickness(-9, 0, 8, 0);
+        template.Margin = new Thickness(-9, 0, 0, 0);
+        var projects = Ui.Button("Projects folder…", ProjectsFolderSettings, "Quiet");
+        projects.Margin = new Thickness(0, 0, 8, 0);
         _status.VerticalAlignment = VerticalAlignment.Center;
         _status.TextWrapping = TextWrapping.NoWrap;
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
         var bottom = new DockPanel();
         Ui.Dock(bottom, template, Dock.Left);
+        Ui.Dock(bottom, projects, Dock.Left);
         bottom.Children.Add(_status);
         var foot = new Border
         {
@@ -539,12 +542,37 @@ public sealed class MainWindow : Window
         _tracker.LastTemplate = path.Text;
     }
 
+    /// <summary>Where new projects are created. It was chosen when the app was installed.</summary>
+    private void ProjectsFolderSettings()
+    {
+        var dialog = new FormDialog("Projects folder", 560);
+        var path = dialog.AddFolderPath("Projects folder", _tracker.ProjectsFolder);
+        dialog.AddHint("New projects are created in this folder. Projects you opened from an existing folder stay where they are. " +
+                       "Changing it moves nothing.");
+        dialog.Run(() =>
+        {
+            var folder = path.Text.Trim();
+            if (folder.Length > 0 && !Path.IsPathFullyQualified(folder)) throw new ArgumentException("Enter a full path, such as D:\\Projects.");
+            _tracker.ProjectsFolder = folder;
+        });
+    }
+
     private void NewProject()
     {
         var dialog = new FormDialog("New project", 560);
         var name = dialog.AddText("Name");
-        var path = dialog.AddFolderPath("Local folder for this project");
-        dialog.AddHint("The folder is created if it does not exist.");
+        var projects = _tracker.ProjectsFolder;
+        var path = dialog.AddFolderPath("Local folder for this project", projects);
+        dialog.AddHint(projects.Length > 0 ? $"The folder is created if it does not exist. New projects go into {projects} unless you choose another place."
+            : "The folder is created if it does not exist.");
+        // The projects folder plus the name is offered until the user types a path of their own.
+        var offered = projects;
+        name.TextChanged += (_, _) =>
+        {
+            if (projects.Length == 0 || path.Text != offered) return;
+            offered = name.Text.Trim().Length == 0 ? projects : Path.Combine(projects, name.Text.Trim());
+            path.Text = offered;
+        };
         var template = dialog.AddFolderPath("Project template folder (optional)", _tracker.LastTemplate);
         dialog.AddHint("Its folders and starter files are copied into the new project. " +
                        "Leave empty to get only Inputs, Outputs, Q&A, Emails and Notes.");
@@ -587,7 +615,7 @@ public sealed class MainWindow : Window
         var dialog = new FormDialog("Open existing project folder", 560);
         var path = dialog.AddFolderPath("Project folder");
         dialog.AddHint("Its folders and files are added to the map as they are. Nothing on disk is created, copied or changed.\n" +
-                       "A folder called \"... Correspondence\", \"Emails\" or \"Mails\" becomes the mail folder.");
+                       "A folder called \"... Correspondence\", \"Emails\", \"Email\", \"Mails\" or \"Mail\" becomes the mail folder.");
         var name = dialog.AddText("Name");
         // The folder's own name is offered as the project name until the user types one.
         var offered = "";

@@ -627,6 +627,71 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.True(!Directory.Exists(Path.Combine(w.Base, "missing")));
         Check.Throws(() => w.T.Projects.AddExisting("Demo", Path.Combine(w.Base, "other")));
     }),
+    ("E4 A deleted mail folder does not hide the mails: a folder on disk named like one is used, or the one the user chooses", w =>
+    {
+        // As in a real project: the default Emails folder was deleted and the mails were saved into "Email".
+        Directory.CreateDirectory(w.P("Email")); // made first, so that it cannot be taken for the old folder renamed
+        Directory.Delete(w.P("Emails"), true);
+        w.Write("Email/one.eml", "Subject: One\r\n\r\nbody");
+        w.Scan();
+        Check.Equal(ItemStatus.Missing, w.Folder("Emails").Status);
+        Check.Equal("Email", w.T.Emails.EmailsFolder(w.Id)!.Name);
+        Check.True(w.T.Emails.HasMailFolder(w.Id), "a mail folder on disk is found");
+        Check.Equal(1, w.T.Emails.List(w.Id).Count);
+
+        // Nothing named like a mail folder: the missing one is returned so that the app can say so.
+        Directory.CreateDirectory(w.P("Letters"));
+        w.Write("Letters/two.eml", "Subject: Two\r\n\r\nbody");
+        System.IO.File.Move(w.P("Email/one.eml"), w.P("Letters/one.eml"));
+        Directory.Delete(w.P("Email"));
+        w.Scan();
+        Check.True(!w.T.Emails.HasMailFolder(w.Id) && w.T.Emails.EmailsFolder(w.Id)!.Name == "Emails", "no mail folder on disk");
+
+        w.T.Emails.ChooseMailFolder(w.Id, w.Folder("Letters").Id);
+        Check.Equal("Letters", w.T.Emails.EmailsFolder(w.Id)!.Name);
+        Check.Equal(2, w.T.Emails.List(w.Id).Count);
+        Check.Equal(1, w.Events(EventKind.MailFolderChosen).Count);
+        Check.Throws(() => w.T.Emails.ChooseMailFolder(w.Id, w.Folder("Emails").Id));
+        w.Reopen();
+        Check.Equal("Letters", w.T.Emails.EmailsFolder(w.Id)!.Name);
+        Check.True(System.IO.File.Exists(w.P("Letters/one.eml")) && !Directory.Exists(w.P("Emails")), "nothing on disk is changed");
+    }),
+    ("M1c Missing items are hidden from the map unless the project shows them; their records stay", w =>
+    {
+        w.Write("Inputs/gone.txt", "x");
+        Directory.CreateDirectory(w.P("Inputs/Old"));
+        w.Write("Inputs/Old/old.txt", "y");
+        w.Scan();
+        System.IO.File.Delete(w.P("Inputs/gone.txt"));
+        Directory.Delete(w.P("Inputs/Old"), true);
+        Directory.Delete(w.P("Q&A"));
+        w.Scan();
+        static IEnumerable<MapBranch> All(MapBranch b) => b.Children.SelectMany(c => All(c).Prepend(c));
+        var folds = new FoldState();
+        var hidden = w.T.Browse.Map(w.Project, true, folds);
+        Check.True(!All(hidden).Any(b => b.Entry.Missing), "no missing item on the map");
+        Check.Equal(4, hidden.HiddenMissing);
+        Check.True(All(hidden).Any(b => b.Entry.Name == "Inputs") && hidden.Inside == 4, "the rest is there");
+        folds.ShowMissing.Add(w.Id);
+        var shown = w.T.Browse.Map(w.Project, true, folds);
+        Check.Equal(4, All(shown).Count(b => b.Entry.Missing));
+        Check.Equal(0, shown.HiddenMissing);
+        Check.Equal(4, w.T.Browse.Map(w.Project, false, new FoldState()).HiddenMissing);
+        Check.Equal(4, w.T.Files.Folders(w.Id).Count(f => f.Status == ItemStatus.Missing) + w.T.Files.Files(w.Id).Count(f => f.Status == ItemStatus.Missing));
+    }),
+    ("X2c The projects folder chosen at install is kept with the settings", w =>
+    {
+        Check.Equal("", w.T.ProjectsFolder);
+        var folder = Path.Combine(w.Base, "My projects");
+        w.T.ProjectsFolder = folder + "  ";
+        w.Reopen();
+        Check.Equal(folder, w.T.ProjectsFolder);
+        Check.Equal(Path.Combine(w.Base, "db", "projects-folder.txt"), Tracker.ProjectsFolderFile(w.T.DatabaseFile));
+        Check.True(!Directory.Exists(folder), "setting it creates nothing");
+        // Removing a project from the app leaves its folder alone.
+        w.T.Projects.Remove(w.Id);
+        Check.True(Directory.Exists(w.Root) && Directory.Exists(w.P("Inputs")) && w.T.Projects.List().All(p => p.Id != w.Id), "removed from the app only");
+    }),
     ("X3 Switched-off template folders and their files are not created; the choice is remembered", w =>
     {
         var template = Path.Combine(w.Base, "t3");

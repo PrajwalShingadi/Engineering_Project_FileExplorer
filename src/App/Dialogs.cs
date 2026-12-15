@@ -88,6 +88,13 @@ public sealed class FormDialog : Window
         return Field(label, box);
     }
 
+    public CheckBox AddCheck(string text, bool value)
+    {
+        var box = new CheckBox { Content = text, IsChecked = value, Margin = new Thickness(0, 0, 0, 12) };
+        _fields.Children.Add(box);
+        return box;
+    }
+
     public DatePicker AddDate(string label, DateOnly? value) =>
         Field(label, new DatePicker { SelectedDate = value?.ToDateTime(TimeOnly.MinValue) });
 
@@ -105,7 +112,11 @@ public sealed class FormDialog : Window
     public static T Value<T>(ComboBox box) =>
         box.SelectedItem is Choice<T> c ? c.Value : throw new ArgumentException("Choose a value from each list.");
 
-    public bool Run(Action save, string okText = "Save")
+    /// <summary>Whether the window was closed with the button given to <see cref="Run"/> as <c>otherText</c>.</summary>
+    public bool OtherChosen { get; private set; }
+
+    /// <param name="otherText">An optional third button, left of the others. It closes the window; see <see cref="OtherChosen"/>.</param>
+    public bool Run(Action save, string okText = "Save", string? otherText = null)
     {
         var ok = new Button { Content = okText, IsDefault = true, Style = Ui.Look("Primary"), MinWidth = 96, Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 88 };
@@ -115,6 +126,12 @@ public sealed class FormDialog : Window
             catch (Exception e) { Ui.Error(e); }
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 8, 20, 20) };
+        if (otherText is not null)
+        {
+            var other = new Button { Content = otherText, MinWidth = 96, Margin = new Thickness(0, 0, 8, 0) };
+            other.Click += (_, _) => { OtherChosen = true; DialogResult = false; };
+            buttons.Children.Add(other);
+        }
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
         // The buttons stay at the bottom; only the fields scroll when the screen is short.

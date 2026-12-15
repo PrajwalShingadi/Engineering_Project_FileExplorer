@@ -11,6 +11,9 @@ public static class Database
         var columns = db.Query("PRAGMA table_info(Email)", r => r.Text("name"));
         foreach (var column in new[] { "Subject", "Sender", "Recipients" })
             if (!columns.Contains(column)) db.Script($"ALTER TABLE Email ADD COLUMN {column} TEXT;");
+        // Added in 2.3: the mail folder the user chose by hand.
+        if (!db.Query("PRAGMA table_info(Project)", r => r.Text("name")).Contains("MailFolderId"))
+            db.Script("ALTER TABLE Project ADD COLUMN MailFolderId INTEGER REFERENCES Folder(Id);");
         return db;
     }
 
@@ -20,7 +23,8 @@ public static class Database
     private const string Schema = """
     CREATE TABLE IF NOT EXISTS Project(
         Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, RootPath TEXT NOT NULL, Description TEXT NOT NULL,
-        ProjectType TEXT NOT NULL, CreatedRecordedAt TEXT NOT NULL, RemovedAt TEXT);
+        ProjectType TEXT NOT NULL, CreatedRecordedAt TEXT NOT NULL, RemovedAt TEXT,
+        MailFolderId INTEGER REFERENCES Folder(Id));
     CREATE TABLE IF NOT EXISTS Folder(
         Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), CurrentPath TEXT NOT NULL, RelativePath TEXT NOT NULL,
         VolumeSerial TEXT NOT NULL, FileId TEXT NOT NULL, Role TEXT NOT NULL, Status TEXT NOT NULL,

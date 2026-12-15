@@ -54,6 +54,20 @@ public sealed class Tracker : IDisposable
         set => File.WriteAllText(TemplateSetting, value.Trim());
     }
 
+    /// <summary>The file that holds the projects folder. The installer writes it before the database is opened.</summary>
+    public static string ProjectsFolderFile(string databaseFile) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databaseFile))!, "projects-folder.txt");
+
+    /// <summary>
+    /// Where new projects are created, chosen when the app is installed. Empty when none was chosen.
+    /// Projects that were opened from an existing folder keep their own place.
+    /// </summary>
+    public string ProjectsFolder
+    {
+        get => File.Exists(ProjectsFolderFile(DatabaseFile)) ? File.ReadAllText(ProjectsFolderFile(DatabaseFile)).Trim() : "";
+        set => File.WriteAllText(ProjectsFolderFile(DatabaseFile), value.Trim());
+    }
+
     private string SkipSetting => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(DatabaseFile))!, "template-folders.json");
 
     private Dictionary<string, List<string>> ReadSkips()

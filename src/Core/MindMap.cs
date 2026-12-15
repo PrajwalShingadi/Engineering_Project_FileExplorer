@@ -15,6 +15,8 @@ public sealed class FoldState
     public const int AutoClose = 10;
     public HashSet<long> Closed { get; } = new();
     public HashSet<long> Known { get; } = new();
+    /// <summary>Projects whose missing items are shown. Missing items of other projects are hidden.</summary>
+    public HashSet<long> ShowMissing { get; } = new();
 }
 
 /// <summary>A project, folder or file with whatever is inside it.</summary>
@@ -33,6 +35,8 @@ public sealed class MapBranch(long projectId, BrowseEntry entry, bool isProject)
     public bool CanFold => IsProject || (Entry.IsFolder && Entry.Id is not null && (Open ? Children.Count > 0 : Inside > 0));
     public double Percent { get; set; }
     public int Questions { get; set; }
+    /// <summary>For a project: how many missing items are hidden from the map.</summary>
+    public int HiddenMissing { get; set; }
 
     public MapKey Key => IsProject ? new MapKey(ProjectId, TargetType.Project, ProjectId)
         : new MapKey(ProjectId, Entry.IsFolder ? TargetType.Folder : TargetType.File, Entry.Id ?? 0, Entry.Id is null ? Entry.FullPath : "");
