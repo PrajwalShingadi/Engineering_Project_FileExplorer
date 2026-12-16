@@ -23,6 +23,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
     };
     private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24), MaxWidth = 460 };
     private readonly TextBlock _where = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 0, 0, 10) };
+    private readonly TextBlock _problems = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 0, 0, 10) };
     private readonly Dictionary<long, Border> _bubbles = new();
 
     // The details of the selected mail, on the right.
@@ -48,6 +49,8 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _notes = new NotesPanel(session);
 
         Ui.Dock(this, _where, System.Windows.Controls.Dock.Top);
+        _problems.Foreground = Ui.Colour("WarnInk");
+        Ui.Dock(this, _problems, System.Windows.Controls.Dock.Top);
         // Kept short: the everyday actions as buttons, the rest under More.
         var more = Ui.Button("More  ▾", () => { });
         more.ContextMenu = Ui.Menu();
@@ -130,6 +133,11 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _where.Text = !_session.Tracker.Emails.HasMailFolder(project.Id)
             ? $"The mail folder \"{mailFolder?.RelativePath ?? "Emails"}\" is not on disk. Use Choose mail folder to pick the folder your mails are saved in."
             : $"Mails saved in the folder \"{mailFolder?.RelativePath ?? "Emails"}\" appear here by themselves. Click a mail to open it.";
+        // Mails in the folder that could not be read are named, so that none is left out without a word.
+        var problems = _session.Tracker.Actions.MailProblems(project.Id);
+        _problems.Text = problems.Count == 0 ? "" : "Some mails in the mail folder could not be read:\n" + string.Join("\n", problems.Take(6))
+            + (problems.Count > 6 ? $"\n… and {problems.Count - 6} more" : "");
+        _problems.Visibility = problems.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         _filter.Items.Clear();
         _filter.Items.Add(new Choice<long>(All, "All mails"));
         foreach (var s in _session.Tracker.Emails.Sections(project.Id)) _filter.Items.Add(new Choice<long>(s.Id, s.Name));

@@ -99,7 +99,10 @@ public sealed class WatchService : IDisposable
     {
         try
         {
-            if (_tracker.Actions.FindNewMails(projectId)) Scanned?.Invoke(projectId, new ScanResult(false, true, false));
+            var before = string.Join("\n", _tracker.Actions.MailProblems(projectId));
+            var added = _tracker.Actions.FindNewMails(projectId);
+            if (added || before != string.Join("\n", _tracker.Actions.MailProblems(projectId)))
+                Scanned?.Invoke(projectId, new ScanResult(false, true, false));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }
     }

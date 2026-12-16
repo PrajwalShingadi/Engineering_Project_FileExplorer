@@ -149,6 +149,18 @@ public sealed class FileActionService(SqliteConnection db, TimelineService timel
     /// </summary>
     public bool FindNewMails(long projectId)
     {
+        var problems = new List<string>();
+        try { return FindNewMails(projectId, problems); }
+        finally { _mailProblems[projectId] = problems; }
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, List<string>> _mailProblems = new();
+
+    /// <summary>Mail files in the mail folder that could not be read at the last look, each with the reason.</summary>
+    public List<string> MailProblems(long projectId) => _mailProblems.GetValueOrDefault(projectId) ?? new();
+
+    private bool FindNewMails(long projectId, List<string> problems)
+    {
         var folder = emails.EmailsFolder(projectId);
         if (folder is not { Status: ItemStatus.Present } || !Directory.Exists(folder.CurrentPath)) return false;
         List<string> onDisk;
@@ -157,7 +169,11 @@ public sealed class FileActionService(SqliteConnection db, TimelineService timel
             onDisk = Directory.EnumerateFiles(folder.CurrentPath, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
                 .Where(f => EmailService.IsMail(f) && !PathUtil.IsIgnored(Path.GetFileName(f))).ToList();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            problems.Add($"{folder.Name}: {e.Message}");
+            return false;
+        }
 
         var known = files.Files(projectId);
         var places = known.Where(f => f.Status == ItemStatus.Present).Select(f => f.CurrentPath).ToHashSet(PathUtil.Comparer);
@@ -169,10 +185,20 @@ public sealed class FileActionService(SqliteConnection db, TimelineService timel
         {
             foreach (var path in fresh)
             {
-                var item = DiskReader.Read(path);
+                DiskItem? item;
+                try { item = DiskReader.Read(path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
+                {
+                    problems.Add($"{Path.GetFileName(path)}: {e.Message}");
+                    continue;
+                }
                 if (item is null || item.IsFolder || identities.Contains(item.Identity)) continue;
                 var sha = DiskReader.TryHash(item);
-                if (sha is null && !item.CloudOnly) continue; // still being saved: the next check takes it
+                if (sha is null && !item.CloudOnly)
+                {
+                    if (!DiskReader.Settled(item)) continue; // still being saved: the next look takes it
+                    problems.Add($"{Path.GetFileName(path)}: it is open in another program, so its contents could not be read yet. It is shown anyway.");
+                }
                 db.NoteFileChange(projectId);
                 db.Transaction(() =>
                 {
