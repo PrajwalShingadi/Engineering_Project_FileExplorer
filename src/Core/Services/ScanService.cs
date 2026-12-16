@@ -224,9 +224,14 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
                         var sha = Hash(d);
                         if (sha is null && !d.CloudOnly)
                         {
-                            changed |= Warn(projectId, name, $"Could not read yet: {d.Path}. It will be tried again.");
                             retry = true;
-                            continue;
+                            // Still being written: wait. Kept open by another program but not changing: record it now,
+                            // so that it is not left out for as long as the other program keeps it; its contents are read later.
+                            if (!DiskReader.Settled(d))
+                            {
+                                changed |= Warn(projectId, name, $"Could not read yet: {d.Path}. It will be tried again.");
+                                continue;
+                            }
                         }
                         var id = files.InsertFile(projectId, d, sha);
                         timeline.Detected(projectId, TargetType.File, id, EventKind.FileAdded, name, "Added",

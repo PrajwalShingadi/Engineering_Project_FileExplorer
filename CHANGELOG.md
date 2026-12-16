@@ -3,6 +3,17 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 2.4 (16 December 2026)
+- Mails saved into the mail folder now appear on the Emails tab within a few seconds, even while the app is still
+  checking a big project. Before, they waited for the check of every file in the project.
+- A mail file that another program keeps open (Outlook, for example) could not be read, so it was never added:
+  not on the map and not on the Emails tab. Now a file that is no longer being written is added anyway and read
+  later. The Emails tab names any mail it cannot read, with the reason.
+- **Add mail…** no longer waits for that check either, so the Emails tab no longer stays greyed out after adding mails.
+- The Emails tab is simpler: **Add mail…**, **Open mail folder** and **More** (Set mail details, New section,
+  Choose mail folder). The list of sections only shows when the project has sections, and New section explains
+  what a section is. Add mail only asks where to put the mail when there are sections.
+
 ## 2.3 (15 December 2026)
 - **Install and uninstall like other software.** Starting `publish\ProjectFileTracker.exe` offers to install the app
   for you (no administrator rights), with a Start menu entry, an optional desktop shortcut and an entry in

@@ -7,7 +7,7 @@ namespace ProjectFileTracker.Core.Services;
 /// </summary>
 public sealed class EmailService(SqliteConnection db, TimelineService timeline, ProjectService projects, FileService files)
 {
-    private static bool IsMail(string path) =>
+    public static bool IsMail(string path) =>
         path.EndsWith(".msg", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".eml", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>

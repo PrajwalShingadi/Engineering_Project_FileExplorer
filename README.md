@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.3. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.4. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -42,11 +42,16 @@ If the build fails, send `build-log.txt`.
 2. **Map**: the main screen shows your projects as a mind map (see below). Select a folder and write a note saying what it is.
 3. **Emails**: a timeline of the project's mails. Sent mails are green bubbles above the line, received mails blue
    bubbles below it, with the date and subject above each bubble and your latest note inside. Click a bubble to open
-   the mail; its details and notes show on the right. Save mails from Outlook into the mail folder (or a section
-   folder in it), or use **Add mail…** to copy saved mails in. **Set mail details** reads the subject, date, sender and
-   receiver from the mail (.msg and .eml) for you to check, and sets Sent or Received, the section and "Reply to".
-   If the mail folder was deleted or renamed outside the app, a folder on disk called `Email`, `Emails`, `Mail`, `Mails`
-   or `... Correspondence` is used instead. **Choose mail folder…** points the app at any other folder of the project.
+   the mail; its details and notes show on the right.
+   - **Getting mails in**: save them from Outlook into the mail folder (usually `Emails`). They appear by themselves
+     within a few seconds. Or use **Add mail…** to copy saved mails in.
+   - **Mail details**: the app reads the subject, date, sender and receiver from the mail (.msg and .eml) for you to
+     check, and you set Sent or Received. Use **Set mail details…** in the panel on the right, or under **More**.
+   - **Sections** (optional): sort mails by topic or by who they are with, for example Client or Supplier. Each section
+     is a folder inside the mail folder. **More → New section…** makes one; the list at the top left then shows one
+     section at a time. Without sections, all mails are shown together.
+   - If the mail folder was deleted or renamed outside the app, a folder on disk called `Email`, `Emails`, `Mail`,
+     `Mails` or `... Correspondence` is used instead. **More → Choose mail folder…** points the app at any other folder.
 4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
 5. **Review matches** appears at the top when the app is not sure two files are the same.
 
