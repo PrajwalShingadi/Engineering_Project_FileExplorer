@@ -122,6 +122,12 @@ public static class DiskReader
         return new DiskSnapshot(items, unreadable);
     }
 
+    /// <summary>
+    /// Whether a file has not been written to for a while. A file that cannot be read but is settled is kept open
+    /// by another program rather than being saved.
+    /// </summary>
+    public static bool Settled(DiskItem item) => DateTime.UtcNow - item.ModifiedUtc > TimeSpan.FromSeconds(30);
+
     public static DiskItem? Read(string path)
     {
         FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);

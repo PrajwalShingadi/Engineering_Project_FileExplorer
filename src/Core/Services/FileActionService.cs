@@ -141,6 +141,79 @@ public sealed class FileActionService(SqliteConnection db, TimelineService timel
         return target;
     }
 
+    /// <summary>
+    /// Records mails saved in the mail folder straight away, without waiting for a full check of the project,
+    /// which can take long on a big project. Only new files at new places are recorded: a mail that may have been
+    /// moved (its file is known under another path) is left to the full check, so that its notes follow it.
+    /// Returns whether a mail was added.
+    /// </summary>
+    public bool FindNewMails(long projectId)
+    {
+        var problems = new List<string>();
+        try { return FindNewMails(projectId, problems); }
+        finally { _mailProblems[projectId] = problems; }
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, List<string>> _mailProblems = new();
+
+    /// <summary>Mail files in the mail folder that could not be read at the last look, each with the reason.</summary>
+    public List<string> MailProblems(long projectId) => _mailProblems.GetValueOrDefault(projectId) ?? new();
+
+    private bool FindNewMails(long projectId, List<string> problems)
+    {
+        var folder = emails.EmailsFolder(projectId);
+        if (folder is not { Status: ItemStatus.Present } || !Directory.Exists(folder.CurrentPath)) return false;
+        List<string> onDisk;
+        try
+        {
+            onDisk = Directory.EnumerateFiles(folder.CurrentPath, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                .Where(f => EmailService.IsMail(f) && !PathUtil.IsIgnored(Path.GetFileName(f))).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            problems.Add($"{folder.Name}: {e.Message}");
+            return false;
+        }
+
+        var known = files.Files(projectId);
+        var places = known.Where(f => f.Status == ItemStatus.Present).Select(f => f.CurrentPath).ToHashSet(PathUtil.Comparer);
+        var fresh = onDisk.Where(f => !places.Contains(f)).ToList();
+        if (fresh.Count == 0) return false;
+        var identities = known.Select(f => new FileIdentity(f.VolumeSerial, f.FileId)).ToHashSet();
+        var added = false;
+        lock (db.FileGate)
+        {
+            foreach (var path in fresh)
+            {
+                DiskItem? item;
+                try { item = DiskReader.Read(path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
+                {
+                    problems.Add($"{Path.GetFileName(path)}: {e.Message}");
+                    continue;
+                }
+                if (item is null || item.IsFolder || identities.Contains(item.Identity)) continue;
+                var sha = DiskReader.TryHash(item);
+                if (sha is null && !item.CloudOnly)
+                {
+                    if (!DiskReader.Settled(item)) continue; // still being saved: the next look takes it
+                    problems.Add($"{Path.GetFileName(path)}: it is open in another program, so its contents could not be read yet. It is shown anyway.");
+                }
+                db.NoteFileChange(projectId);
+                db.Transaction(() =>
+                {
+                    var id = files.InsertFile(projectId, item, sha);
+                    timeline.Detected(projectId, TargetType.File, id, EventKind.FileAdded, Path.GetFileName(path), "Added",
+                        $"{path}\nWindows created: {Time.Show(item.CreatedUtc)}\nWindows last modified: {Time.Show(item.ModifiedUtc)}");
+                    files.RefreshParents(projectId);
+                    emails.Discover(projectId);
+                });
+                added = true;
+            }
+        }
+        return added;
+    }
+
     /// <summary>How many files and folders on disk are recorded inside a folder.</summary>
     public int CountInside(long folderId)
     {

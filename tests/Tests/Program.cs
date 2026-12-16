@@ -656,6 +656,34 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("Letters", w.T.Emails.EmailsFolder(w.Id)!.Name);
         Check.True(System.IO.File.Exists(w.P("Letters/one.eml")) && !Directory.Exists(w.P("Emails")), "nothing on disk is changed");
     }),
+    ("E5 New mails are recorded straight away without a full check; a moved mail is left to the check", w =>
+    {
+        w.Scan();
+        Directory.CreateDirectory(w.P("Emails/Client"));
+        w.Write("Emails/one.eml", "Subject: One\r\n\r\nbody");
+        w.Write("Emails/Client/two.msg", "not really a msg");
+        w.Write("Emails/note.txt", "not a mail");
+        w.Write("Inputs/three.eml", "Subject: Three\r\n\r\nbody");
+        Check.True(w.T.Actions.FindNewMails(w.Id), "mails found");
+        Check.Equal(2, w.T.Emails.List(w.Id).Count);
+        Check.Equal(2, w.T.Files.Files(w.Id).Count);
+        Check.True(!w.T.Actions.FindNewMails(w.Id), "nothing new the second time");
+        w.Scan();
+        Check.Equal(4, w.T.Files.Files(w.Id).Count);
+        Check.Equal(4, w.T.Files.Files(w.Id).Select(f => f.CurrentPath).Distinct().Count());
+        Check.Equal(0, w.T.Matches.Pending(w.Id).Count);
+        Check.Equal(2, w.T.Emails.List(w.Id).Count);
+        Check.Equal("No section", w.T.Emails.List(w.Id).Single(e => e.FilePath.EndsWith("two.msg")).SectionName);
+        // A mail moved into the mail folder keeps its record: the quick look leaves it to the full check.
+        var three = w.File("three.eml").Id;
+        w.T.Notes.Add(w.Id, TargetType.File, three, "keep me");
+        w.Move("Inputs/three.eml", "Emails/three.eml");
+        Check.True(!w.T.Actions.FindNewMails(w.Id), "a moved mail is not added as new");
+        w.Scan();
+        Check.Equal(w.P("Emails/three.eml"), w.T.Files.File(three).CurrentPath);
+        Check.Equal(4, w.T.Files.Files(w.Id).Count);
+        Check.Equal(3, w.T.Emails.List(w.Id).Count);
+    }),
     ("M1c Missing items are hidden from the map unless the project shows them; their records stay", w =>
     {
         w.Write("Inputs/gone.txt", "x");

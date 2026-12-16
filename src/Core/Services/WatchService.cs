@@ -74,6 +74,8 @@ public sealed class WatchService : IDisposable
     private void Run(long projectId, Watch watch)
     {
         if (_disposed) return;
+        // New mails are shown at once, even while a long check of the whole project is still running.
+        Mails(projectId);
         // A check of this project is still running: come back shortly instead of queuing up behind it.
         if (Interlocked.Exchange(ref watch.Busy, 1) == 1) { Request(projectId); return; }
         try
@@ -91,6 +93,18 @@ public sealed class WatchService : IDisposable
             Request(projectId, _retry);
         }
         finally { Interlocked.Exchange(ref watch.Busy, 0); }
+    }
+
+    private void Mails(long projectId)
+    {
+        try
+        {
+            var before = string.Join("\n", _tracker.Actions.MailProblems(projectId));
+            var added = _tracker.Actions.FindNewMails(projectId);
+            if (added || before != string.Join("\n", _tracker.Actions.MailProblems(projectId)))
+                Scanned?.Invoke(projectId, new ScanResult(false, true, false));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }
     }
 
     public void Dispose()
