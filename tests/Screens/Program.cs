@@ -485,6 +485,40 @@ public static class Program
         Idle("delete two");
         Expect(!File.Exists(P("Inputs/Pick one.txt")) && !File.Exists(P("Inputs/Pick two.txt")), "delete two files");
 
+        // Drag and drop on the map: onto a folder moves, with Ctrl copies; some drops are refused with a reason.
+        File.WriteAllText(P("Inputs/Drag me.txt"), "dragged around");
+        t.Scans.Scan(project.Id);
+        map.Load();
+        var dragged = FileAt("Inputs/Drag me.txt").Id;
+        t.Notes.Add(project.Id, TargetType.File, dragged, "travels with the file");
+        var draggedKey = new MapKey(project.Id, TargetType.File, dragged);
+        MapKey FolderKey(string r) => new(project.Id, TargetType.Folder, FolderAt(r).Id);
+        string Over(MapKey k, bool copy) => (string)typeof(MapView).GetMethod("CarryOver", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(map, new object[] { mapCanvas.Map.IndexOf(k), copy })!;
+        map.Select(draggedKey);
+        Call(map, "BeginCarry", draggedKey);
+        Expect(Over(FolderKey("Inputs"), false) == "Already in this folder.", "a drop where it already is, is refused");
+        Expect(Over(new MapKey(project.Id, TargetType.Project, project.Id), false).StartsWith("Move Drag me.txt to "), "the project folder takes a drop");
+        Expect(Over(FolderKey("Outputs"), false) == "Move Drag me.txt to Outputs" && mapCanvas.DropTarget == mapCanvas.Map.IndexOf(FolderKey("Outputs")),
+            "dragging over a folder lights it up and offers to move there");
+        Expect(Field<TextBlock>(map, "_hint").Text.StartsWith("Move Drag me.txt to Outputs"), "the line under the map says where the drop goes");
+        Save(window, "28c dragging a file onto a folder");
+        Call(map, "FinishCarry", false);
+        Idle("drag to move");
+        Expect(File.Exists(P("Outputs/Drag me.txt")) && !File.Exists(P("Inputs/Drag me.txt")) && FileAt("Outputs/Drag me.txt").Id == dragged
+               && t.Notes.For(TargetType.File, dragged).Count == 1 && mapCanvas.DropTarget < 0, "a drop moves the file and keeps its note");
+        map.Select(draggedKey);
+        Call(map, "BeginCarry", draggedKey);
+        Expect(Over(FolderKey("Inputs"), true) == "Copy Drag me.txt to Inputs", "with Ctrl the drop copies");
+        Call(map, "FinishCarry", true);
+        Idle("drag to copy");
+        Expect(File.Exists(P("Inputs/Drag me.txt")) && File.Exists(P("Outputs/Drag me.txt")) && FileAt("Outputs/Drag me.txt").Id == dragged,
+            "Ctrl+drop copies and leaves the original");
+        SelectFolder("Inputs");
+        Call(map, "BeginCarry", FolderKey("Inputs"));
+        Expect(Over(FolderKey("Inputs"), false) == "A folder cannot go inside itself.", "a folder cannot be dropped into itself");
+        Call(map, "StopCarry");
+
         var wide = Find<ScrollViewer>(map).First().ViewportWidth;
         Expect(Ui.Version.StartsWith("2.") && window.Title == Ui.AppName + " " + Ui.Version, "the window title shows the version");
         var side = Field<UIElement>(window, "_side");

@@ -211,10 +211,14 @@ public sealed class MainWindow : Window
         _status.VerticalAlignment = VerticalAlignment.Center;
         _status.TextWrapping = TextWrapping.NoWrap;
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
+        // The status line has a row of its own, so that it is never squeezed by the buttons.
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(template);
+        buttons.Children.Add(projects);
+        _status.Margin = new Thickness(0, 0, 0, 4);
         var bottom = new DockPanel();
-        Ui.Dock(bottom, template, Dock.Left);
-        Ui.Dock(bottom, projects, Dock.Left);
-        bottom.Children.Add(_status);
+        Ui.Dock(bottom, _status, Dock.Top);
+        bottom.Children.Add(buttons);
         var foot = new Border
         {
             Child = bottom, BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(0, 1, 0, 0),

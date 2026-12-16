@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.4. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.5. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -73,6 +73,11 @@ If the build fails, send `build-log.txt`.
   **Show missing items** to see them again, with their notes and history. **Hide missing items** hides them.
 - **Remove a project from the app**: right-click the project → **Remove project from app…** (also in the details panel
   and on the Overview tab). The project folder and its files stay on disk; the project is only no longer shown in the app.
+- **Drag and drop**: drag a file or folder (or several selected ones) onto a folder of the same project to move it
+  there. Hold **Ctrl** while dropping to copy instead. The folder under the mouse lights up; where a drop is not
+  possible, the cursor shows a no-entry sign and the line at the bottom says why. **Esc** cancels. As with Paste,
+  Windows does the move, nothing is written over, and notes and history go with the item. Moving into another project
+  is refused (copy with Ctrl instead).
 - Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
 - The box at the top chooses the project: the map shows only that project, and the other tabs show it too.
   Choose **All projects** at the top of the box to see every project on the map.
@@ -92,6 +97,7 @@ If the build fails, send `build-log.txt`.
 | Ctrl+A | Select every file and folder of the project |
 | Esc | Back to one selected item |
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
+| Drag onto a folder, Ctrl+drag | Move there, copy there |
 | F2, Delete | Rename, delete to the Recycle Bin |
 | Ctrl+Shift+N | New folder |
 | Alt+Shift+P | Show or hide details |

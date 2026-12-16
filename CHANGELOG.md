@@ -3,6 +3,12 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 2.5 (16 December 2026)
+- **Drag and drop on the map.** Drag a file or folder, or several selected ones, onto a folder of the same project
+  to move them there. Hold Ctrl to copy instead. The folder under the mouse lights up; where a drop is not possible
+  the cursor says no and the line at the bottom says why. Esc cancels. Moving into another project is refused, as with
+  Paste. Dragging empty space still moves the view.
+
 ## 2.4 (16 December 2026)
 - Mails saved into the mail folder now appear on the Emails tab within a few seconds, even while the app is still
   checking a big project. Before, they waited for the check of every file in the project.
