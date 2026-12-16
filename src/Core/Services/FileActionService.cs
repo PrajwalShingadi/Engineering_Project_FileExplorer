@@ -141,6 +141,53 @@ public sealed class FileActionService(SqliteConnection db, TimelineService timel
         return target;
     }
 
+    /// <summary>
+    /// Records mails saved in the mail folder straight away, without waiting for a full check of the project,
+    /// which can take long on a big project. Only new files at new places are recorded: a mail that may have been
+    /// moved (its file is known under another path) is left to the full check, so that its notes follow it.
+    /// Returns whether a mail was added.
+    /// </summary>
+    public bool FindNewMails(long projectId)
+    {
+        var folder = emails.EmailsFolder(projectId);
+        if (folder is not { Status: ItemStatus.Present } || !Directory.Exists(folder.CurrentPath)) return false;
+        List<string> onDisk;
+        try
+        {
+            onDisk = Directory.EnumerateFiles(folder.CurrentPath, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                .Where(f => EmailService.IsMail(f) && !PathUtil.IsIgnored(Path.GetFileName(f))).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+
+        var known = files.Files(projectId);
+        var places = known.Where(f => f.Status == ItemStatus.Present).Select(f => f.CurrentPath).ToHashSet(PathUtil.Comparer);
+        var fresh = onDisk.Where(f => !places.Contains(f)).ToList();
+        if (fresh.Count == 0) return false;
+        var identities = known.Select(f => new FileIdentity(f.VolumeSerial, f.FileId)).ToHashSet();
+        var added = false;
+        lock (db.FileGate)
+        {
+            foreach (var path in fresh)
+            {
+                var item = DiskReader.Read(path);
+                if (item is null || item.IsFolder || identities.Contains(item.Identity)) continue;
+                var sha = DiskReader.TryHash(item);
+                if (sha is null && !item.CloudOnly) continue; // still being saved: the next check takes it
+                db.NoteFileChange(projectId);
+                db.Transaction(() =>
+                {
+                    var id = files.InsertFile(projectId, item, sha);
+                    timeline.Detected(projectId, TargetType.File, id, EventKind.FileAdded, Path.GetFileName(path), "Added",
+                        $"{path}\nWindows created: {Time.Show(item.CreatedUtc)}\nWindows last modified: {Time.Show(item.ModifiedUtc)}");
+                    files.RefreshParents(projectId);
+                    emails.Discover(projectId);
+                });
+                added = true;
+            }
+        }
+        return added;
+    }
+
     /// <summary>How many files and folders on disk are recorded inside a folder.</summary>
     public int CountInside(long folderId)
     {

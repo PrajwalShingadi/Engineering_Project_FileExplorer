@@ -48,12 +48,17 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _notes = new NotesPanel(session);
 
         Ui.Dock(this, _where, System.Windows.Controls.Dock.Top);
+        // Kept short: the everyday actions as buttons, the rest under More.
+        var more = Ui.Button("More  ▾", () => { });
+        more.ContextMenu = Ui.Menu();
+        Ui.Entry(more.ContextMenu, "Set mail details…", () => EditDetails(Selected()));
+        Ui.Entry(more.ContextMenu, "New section…", AddSection);
+        Ui.Entry(more.ContextMenu, "Choose mail folder…", ChooseMailFolder);
+        more.Click += (_, _) => { more.ContextMenu.PlacementTarget = more; more.ContextMenu.IsOpen = true; };
         Ui.Dock(this, Ui.Bar(_filter,
             Ui.Button("+  Add mail…", AddMail, "Primary"),
-            Ui.Button("Set mail details…", () => EditDetails(Selected())),
-            Ui.Button("Add section…", AddSection),
             Ui.Button("Open mail folder", OpenMailFolder),
-            Ui.Button("Choose mail folder…", ChooseMailFolder),
+            more,
             Legend()), System.Windows.Controls.Dock.Top);
 
         _scroll.Content = _timeline;
@@ -124,13 +129,15 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         var mailFolder = _session.Tracker.Emails.EmailsFolder(project.Id);
         _where.Text = !_session.Tracker.Emails.HasMailFolder(project.Id)
             ? $"The mail folder \"{mailFolder?.RelativePath ?? "Emails"}\" is not on disk. Use Choose mail folder to pick the folder your mails are saved in."
-            : $"Save mails from Outlook into \"{mailFolder?.RelativePath ?? "Emails"}\" (or a section folder inside it), or use Add mail. " +
-                      "Click a mail to open it. Set mail details fills in the subject, date, sender and receiver from the mail itself.";
+            : $"Mails saved in the folder \"{mailFolder?.RelativePath ?? "Emails"}\" appear here by themselves. Click a mail to open it.";
         _filter.Items.Clear();
-        _filter.Items.Add(new Choice<long>(All, "All sections"));
+        _filter.Items.Add(new Choice<long>(All, "All mails"));
         foreach (var s in _session.Tracker.Emails.Sections(project.Id)) _filter.Items.Add(new Choice<long>(s.Id, s.Name));
-        _filter.Items.Add(new Choice<long>(None, "No section"));
-        _filter.SelectedItem = _filter.Items.Cast<Choice<long>>().FirstOrDefault(c => c.Value == _section);
+        if (_filter.Items.Count > 1) _filter.Items.Add(new Choice<long>(None, "No section"));
+        if (_filter.Items.Cast<Choice<long>>().All(c => c.Value != _section)) _section = All;
+        _filter.SelectedItem = _filter.Items.Cast<Choice<long>>().First(c => c.Value == _section);
+        // The list of sections is only shown when there are sections to choose from.
+        _filter.Visibility = _filter.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _loading = false;
         Draw();
         ShowDetail();
@@ -347,8 +354,10 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
     private void AddSection()
     {
         var project = Current;
-        var dialog = new FormDialog("Add email section");
-        dialog.AddHint("A folder with this name is created inside the mail folder.");
+        var dialog = new FormDialog("New section");
+        dialog.AddHint("Sections sort mails by topic or by who they are with, for example Client, Supplier or Site. " +
+                       "Each section is a folder inside the mail folder. Mails saved in it are shown together: " +
+                       "choose the section in the list at the top left.\n\nYou do not need sections. Without them, all mails are shown together.");
         var name = dialog.AddText("Section name");
         if (dialog.Run(() => _session.Tracker.Emails.AddSection(project.Id, name.Text), "Add")) _session.Refresh();
     }
@@ -399,12 +408,16 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
             // Only sections whose folder is on disk can take a mail.
             var sections = t.Emails.Sections(project.Id).Where(s => t.Files.Folder(s.FolderId).Status == ItemStatus.Present).ToList();
             long? sectionId = sections.Any(s => s.Id == _section) ? _section : null;
-            var dialog = new FormDialog("Add mail");
-            dialog.AddHint(pick.FileNames.Length == 1 ? "The mail is copied into the project. The original stays where it is."
-                : $"{pick.FileNames.Length} mails are copied into the project. The originals stay where they are.");
-            var where = dialog.AddChoice("Put into", new[] { new Choice<long?>(null, "The mail folder (no section)") }
-                .Concat(sections.Select(s => new Choice<long?>(s.Id, s.Name))), sectionId);
-            if (!dialog.Run(() => sectionId = FormDialog.Value<long?>(where), "Add")) return;
+            if (sections.Count > 0)
+            {
+                // Only asked when the project has sections; otherwise the mails go into the mail folder.
+                var dialog = new FormDialog("Add mail");
+                dialog.AddHint(pick.FileNames.Length == 1 ? "The mail is copied into the project. The original stays where it is."
+                    : $"{pick.FileNames.Length} mails are copied into the project. The originals stay where they are.");
+                var where = dialog.AddChoice("Put into", new[] { new Choice<long?>(null, "The mail folder (no section)") }
+                    .Concat(sections.Select(s => new Choice<long?>(s.Id, s.Name))), sectionId);
+                if (!dialog.Run(() => sectionId = FormDialog.Value<long?>(where), "Add")) return;
+            }
             var folder = sectionId is { } id ? t.Files.Folder(sections.Single(s => s.Id == id).FolderId).CurrentPath : mailFolder.CurrentPath;
 
             var copied = new List<string>();
@@ -422,7 +435,8 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
                             problems.Add($"{Path.GetFileName(file)}: {e.Message}");
                         }
                     }
-                    if (copied.Count > 0) t.Scans.Scan(project.Id); // so that the mails are on the timeline straight away
+                    // Only the mail folder is looked at, so this is quick even on a big project.
+                    if (copied.Count > 0) t.Actions.FindNewMails(project.Id);
                 });
             }
             finally { IsEnabled = true; }

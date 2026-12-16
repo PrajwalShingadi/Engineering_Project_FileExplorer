@@ -732,6 +732,21 @@ public static class Program
         Dialog(app, window, "06b mail details window", () => Call(view, "EditDetails", t.Emails.List(project.Id).First(m => m.Id == sent.Id)));
         view.Select(sent.Id);
         Console.WriteLine($"MAILS    {bubbles.Count} on the timeline");
+
+        // A mail saved into the mail folder from outside the app appears by itself, without a click.
+        var before = bubbles.Count;
+        File.WriteAllText(Path.Combine(t.Emails.EmailsFolder(project.Id)!.CurrentPath, "Saved from Outlook.eml"),
+            "Subject: Saved from Outlook\r\nDate: Tue, 15 Dec 2026 10:00:00 +0000\r\n\r\nbody");
+        var waited = 0;
+        for (; waited < 150 && Field<Dictionary<long, Border>>(view, "_bubbles").Count == before; waited++) Pump(100);
+        if (Field<Dictionary<long, Border>>(view, "_bubbles").Count != before + 1)
+            Problems.Add("A mail saved into the mail folder did not appear on the timeline by itself.");
+        else Console.WriteLine($"MAILS    a saved mail appeared by itself after {waited * 100} ms");
+        var more = Find<Button>(view).First(b => (b.Content as string)?.StartsWith("More") == true);
+        Click(more);
+        Pump();
+        SaveElement(more.ContextMenu!, "06d mail more menu", Brushes.White);
+        more.ContextMenu!.IsOpen = false;
     }
 
     private static void Dialog(Application app, Window main, string name, Action open)
