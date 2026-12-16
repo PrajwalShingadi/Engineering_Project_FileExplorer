@@ -501,6 +501,7 @@ public static class Program
         Expect(Over(new MapKey(project.Id, TargetType.Project, project.Id), false).StartsWith("Move Drag me.txt to "), "the project folder takes a drop");
         Expect(Over(FolderKey("Outputs"), false) == "Move Drag me.txt to Outputs" && mapCanvas.DropTarget == mapCanvas.Map.IndexOf(FolderKey("Outputs")),
             "dragging over a folder lights it up and offers to move there");
+        Expect(Field<TextBlock>(map, "_hint").Text.StartsWith("Move Drag me.txt to Outputs"), "the line under the map says where the drop goes");
         Save(window, "28c dragging a file onto a folder");
         Call(map, "FinishCarry", false);
         Idle("drag to move");

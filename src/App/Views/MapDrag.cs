@@ -74,7 +74,7 @@ public sealed partial class MapView
         var items = Outermost();
         if (items.Count == 0 || items.Any(b => b.IsProject || !OnDisk(b))) return false;
         _carried = items;
-        Said?.Invoke("Drop onto a folder to move here. Hold Ctrl to copy. Esc cancels.");
+        Hint("Drop onto a folder to move it there. Hold Ctrl to copy. Esc cancels.", true);
         return true;
     }
 
@@ -88,7 +88,7 @@ public sealed partial class MapView
         _canvas.Cursor = target is null ? Cursors.No : Cursors.Hand;
         var what = items.Count == 1 ? items[0].Entry.Name : $"{items.Count} items";
         var line = target is not null ? $"{(copy ? "Copy" : "Move")} {what} to {target.Entry.Name}" : why;
-        Said?.Invoke(line);
+        Hint(line + (target is null ? "" : "   ·   Ctrl copies, Esc cancels"), true);
         return line;
     }
 
@@ -148,8 +148,17 @@ public sealed partial class MapView
         _into = null;
         _canvas.DropTarget = -1;
         if (!was) return;
+        Hint(HintText, false);
         _canvas.Cursor = null;
         if (_canvas.IsMouseCaptured) _canvas.ReleaseMouseCapture();
+    }
+
+    /// <summary>The line under the map: while dragging it says, in the accent colour, where a drop would go.</summary>
+    private void Hint(string text, bool dragging)
+    {
+        _hint.Text = text;
+        _hint.Foreground = Ui.Colour(dragging ? "AccentDark" : "Faint");
+        _hint.FontWeight = dragging ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
     /// <summary>Scrolls the map while an item is dragged near its edge, so that any folder can be reached.</summary>

@@ -231,6 +231,9 @@ public sealed partial class MapView : Grid
     private bool _showAll;                      // every project on the map, or only the one in focus
     private bool _started;
     private (Point Mouse, double X, double Y)? _drag;
+    private const string HintText = "Click a project to open or close it · Double-click to open a file · " +
+        "Drag a file or folder onto a folder to move it, Ctrl to copy · Drag empty space to look around · Ctrl+wheel to zoom";
+    private readonly TextBlock _hint = new(); // also says, while dragging, where a drop would go
 
     /// <summary>Something else was selected on the map.</summary>
     public event Action? SelectionChanged;
@@ -246,7 +249,9 @@ public sealed partial class MapView : Grid
         _canvas.VerticalAlignment = VerticalAlignment.Top;
         _canvas.ContextMenu = Ui.Menu();
         _scroll.Content = _canvas;
-        var hint = Ui.Muted("Click a project to open or close it · Double-click to open a file · Drag a file or folder onto a folder to move it, Ctrl to copy · Drag empty space to look around · Ctrl+wheel to zoom", 11);
+        var hint = _hint;
+        hint.Text = HintText;
+        hint.FontSize = 11;
         hint.Foreground = Ui.Colour("Faint");
         hint.TextWrapping = TextWrapping.NoWrap;
         hint.TextTrimming = TextTrimming.CharacterEllipsis;
