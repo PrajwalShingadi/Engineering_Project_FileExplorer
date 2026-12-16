@@ -15,7 +15,7 @@ public sealed class MapCanvas : FrameworkElement
     private Size _size;
     private readonly Dictionary<(string Text, int Style), double> _measured = new();
     private Rect _inSight;
-    private int _selected = -1, _hovered = -1;
+    private int _selected = -1, _hovered = -1, _dropTarget = -1;
     private HashSet<int> _marked = new();
 
     private const int FileText = 0, FolderText = 1, ProjectText = 2, BadgeText = 3;
@@ -32,13 +32,15 @@ public sealed class MapCanvas : FrameworkElement
     public Rect InSight { get => _inSight; set { _inSight = value; InvalidateVisual(); } }
     public int Selected { get => _selected; set { _selected = value; InvalidateVisual(); } }
     public int Hovered { get => _hovered; set { if (_hovered != value) { _hovered = value; InvalidateVisual(); } } }
+    /// <summary>The folder that dragged items would go into if dropped now, or -1.</summary>
+    public int DropTarget { get => _dropTarget; set { if (_dropTarget != value) { _dropTarget = value; InvalidateVisual(); } } }
     /// <summary>Further nodes drawn as selected, when several are picked with Ctrl or Shift.</summary>
     public HashSet<int> Marked { get => _marked; set { _marked = value; InvalidateVisual(); } }
 
     public void Show(MapLayout layout)
     {
         _layout = layout;
-        _selected = _hovered = -1;
+        _selected = _hovered = _dropTarget = -1;
         _marked = new HashSet<int>();
         _widths = layout.Nodes.Select(n => NodeWidth(n.Branch)).ToArray();
         _columns = layout.ColumnStarts(n => _widths[layout.IndexOf(n.Branch.Key)], LineSpace);
@@ -171,7 +173,8 @@ public sealed class MapCanvas : FrameworkElement
         var branch = _layout.Nodes[i].Branch;
         var r = Place(i);
         var y = Middle(r);
-        if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 1.5), r, 8, 8);
+        if (i == _dropTarget) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 2.5), r, 8, 8);
+        else if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 1.5), r, 8, 8);
         else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
         else if (branch.IsProject) dc.DrawRoundedRectangle(Ui.Colour("Canvas"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
 
@@ -228,6 +231,9 @@ public sealed partial class MapView : Grid
     private bool _showAll;                      // every project on the map, or only the one in focus
     private bool _started;
     private (Point Mouse, double X, double Y)? _drag;
+    private const string HintText = "Click a project to open or close it · Double-click to open a file · " +
+        "Drag a file or folder onto a folder to move it, Ctrl to copy · Drag empty space to look around · Ctrl+wheel to zoom";
+    private readonly TextBlock _hint = new(); // also says, while dragging, where a drop would go
 
     /// <summary>Something else was selected on the map.</summary>
     public event Action? SelectionChanged;
@@ -243,7 +249,9 @@ public sealed partial class MapView : Grid
         _canvas.VerticalAlignment = VerticalAlignment.Top;
         _canvas.ContextMenu = Ui.Menu();
         _scroll.Content = _canvas;
-        var hint = Ui.Muted("Click a project to open or close it · Double-click to open a file · Drag to move · Ctrl+wheel to zoom", 11);
+        var hint = _hint;
+        hint.Text = HintText;
+        hint.FontSize = 11;
         hint.Foreground = Ui.Colour("Faint");
         hint.TextWrapping = TextWrapping.NoWrap;
         hint.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -260,7 +268,7 @@ public sealed partial class MapView : Grid
         _canvas.MouseLeftButtonDown += (_, e) => Ui.Try(() => MouseDownAt(e));
         _canvas.MouseMove += (_, e) => MouseMoved(e);
         _canvas.MouseLeftButtonUp += (_, _) => EndDrag();
-        _canvas.LostMouseCapture += (_, _) => { _drag = null; _canvas.Cursor = null; };
+        _canvas.LostMouseCapture += (_, _) => { _drag = null; _canvas.Cursor = null; StopCarry(); };
         _canvas.MouseLeave += (_, _) => _canvas.Hovered = -1;
         _canvas.MouseRightButtonDown += (_, e) =>
         {
@@ -283,7 +291,8 @@ public sealed partial class MapView : Grid
             if (_canvas.Selected < 0 || (e.CursorLeft >= 0 && _canvas.NodeAt(Mouse.GetPosition(_canvas)) < 0)) e.Handled = true;
             else Ui.Try(FillMenu);
         };
-        _canvas.KeyDown += (_, e) => Ui.Try(() => { if (Press(e.Key, Keyboard.Modifiers)) e.Handled = true; });
+        _canvas.KeyDown += (_, e) => Ui.Try(() => { if (CarryKey(e.Key) || Press(e.Key, Keyboard.Modifiers)) e.Handled = true; });
+        _canvas.KeyUp += (_, e) => { if (CarryKey(e.Key)) e.Handled = true; };
     }
 
     public MapBranch? Selected => _canvas.Selected >= 0 ? _canvas.Map.Nodes[_canvas.Selected].Branch : null;
@@ -522,8 +531,20 @@ public sealed partial class MapView : Grid
             e.Handled = true;
             var onArrow = _canvas.OnArrow(i, at);
             var modifiers = Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift);
+            var key = _canvas.Map.Nodes[i].Branch.Key;
+            // Pressing one of several picked items keeps them all, so that they can be dragged together.
+            // A plain click without a drag picks that one alone when the button is let go, as in File Explorer.
+            if (modifiers == ModifierKeys.None && !onArrow && e.ClickCount == 1 && _picked.Count > 1 && _picked.Contains(key))
+            {
+                _selected = key;
+                _canvas.Selected = i;
+                MarkPicked();
+                PressItem(key, at, true);
+                return;
+            }
             if (modifiers != ModifierKeys.None && !onArrow && e.ClickCount == 1 && Extend(i, modifiers)) return;
             Click(i, e.ClickCount, onArrow);
+            if (modifiers == ModifierKeys.None && !onArrow && e.ClickCount == 1) PressItem(key, at, false);
             return;
         }
         _drag = (e.GetPosition(_scroll), _scroll.HorizontalOffset, _scroll.VerticalOffset);
@@ -556,6 +577,7 @@ public sealed partial class MapView : Grid
 
     private void MouseMoved(MouseEventArgs e)
     {
+        if (DragMoved(e)) return;
         if (_drag is { } from)
         {
             var now = e.GetPosition(_scroll);
@@ -572,6 +594,7 @@ public sealed partial class MapView : Grid
 
     private void EndDrag()
     {
+        if (DragEnded()) return;
         if (_drag is null) return;
         _drag = null;
         _canvas.ReleaseMouseCapture();
