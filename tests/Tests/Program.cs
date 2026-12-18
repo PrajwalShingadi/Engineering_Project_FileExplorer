@@ -507,6 +507,37 @@ var tests = new List<(string Name, Action<World> Body)>
         }
         Check.True(wrong.Count == 0, string.Join("\n", wrong));
     }),
+    ("C1 The fast copy copies many files at once, keeps their dates, never writes over anything and leaves a file in use to Windows", w =>
+    {
+        var source = Path.Combine(w.Base, "Drawings");
+        for (var d = 0; d < 3; d++)
+        {
+            Directory.CreateDirectory(Path.Combine(source, $"Area {d}"));
+            for (var f = 0; f < 40; f++) System.IO.File.WriteAllText(Path.Combine(source, $"Area {d}", $"Sheet {f}.pdf"), $"sheet {d} {f}");
+        }
+        Directory.CreateDirectory(Path.Combine(source, "Empty"));
+        var old = new DateTime(2025, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        System.IO.File.SetLastWriteTimeUtc(Path.Combine(source, "Area 0", "Sheet 0.pdf"), old);
+        Check.True(FastCopy.Suits(Path.Combine(source, "Area 1")) is not null);
+        Directory.CreateDirectory(Path.Combine(w.Base, "Few"));
+        System.IO.File.WriteAllText(Path.Combine(w.Base, "Few", "a.txt"), "a");
+        Check.True(FastCopy.Suits(Path.Combine(w.Base, "Few")) is null); // few files: Windows' copy is quick enough
+        var plan = FastCopy.Suits(source)!;
+        Check.Equal(120, plan.Files.Count);
+        var target = Path.Combine(w.Base, "Copy");
+        FastCopy.Result result;
+        using (new FileStream(Path.Combine(source, "Area 2", "Sheet 5.pdf"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            result = FastCopy.Copy(plan, target);
+        Check.Equal(1, result.Retry.Count);
+        Check.True(result.Retry[0].Target.EndsWith("Sheet 5.pdf"));
+        Check.True(!System.IO.File.Exists(result.Retry[0].Target));
+        Check.Equal(119, Directory.GetFiles(target, "*", SearchOption.AllDirectories).Length);
+        Check.True(Directory.Exists(Path.Combine(target, "Empty")));
+        Check.Equal("sheet 1 7", System.IO.File.ReadAllText(Path.Combine(target, "Area 1", "Sheet 7.pdf")));
+        Check.Equal(old, System.IO.File.GetLastWriteTimeUtc(Path.Combine(target, "Area 0", "Sheet 0.pdf")));
+        Check.Equal(old, System.IO.File.GetLastWriteTimeUtc(Path.Combine(source, "Area 0", "Sheet 0.pdf")));
+        Check.Throws(() => FastCopy.Copy(plan, target)); // never into something that is there
+    }),
     ("M1 Sections come from subfolders, replies form a timeline", w =>
     {
         var io = w.T.Emails.AddSection(w.Id, "Hardware");

@@ -221,7 +221,10 @@ public sealed partial class MapView
         });
     }
 
-    private ShellDisk Disk() => new(Window.GetWindow(this) is { } window ? new WindowInteropHelper(window).Handle : IntPtr.Zero);
+    private ShellDisk Disk() => new(Window.GetWindow(this) is { } window ? new WindowInteropHelper(window).Handle : IntPtr.Zero)
+    {
+        Progress = line => Dispatcher.BeginInvoke(() => { if (Busy) Said?.Invoke(line); })
+    };
 
     private void SelectPath(long projectId, string path)
     {
@@ -236,6 +239,7 @@ public sealed partial class MapView
     /// <summary>Does the disk work away from the window, then shows the result.</summary>
     private async void Run(string doing, long projectId, Action work, Action after)
     {
+        PreviewPane.ReleaseAll(); // a file being previewed may be held open by its preview program
         Busy = true;
         Said?.Invoke(doing);
         ToolsChanged?.Invoke();

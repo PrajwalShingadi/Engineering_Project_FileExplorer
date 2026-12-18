@@ -200,6 +200,7 @@ public static class Program
         window.Height = 820;
         Field<TextBox>(window, "_query").Text = "";
         Call(window, "RunSearch");
+        TryPreviewAndMenu(window, tracker, project, map);
         TryMailFolder(window, tracker, map, work);
         TryRemove(window, tracker, map, work);
         window.Close();
@@ -251,6 +252,47 @@ public static class Program
         Pump(200);
         Expect(canvas.Map.Nodes.Count == all, "open all folders brings everything back");
         CheckMap(t, canvas, "after folding");
+    }
+
+    /// <summary>The preview tab of the details panel, and the Windows right-click menu.</summary>
+    private static void TryPreviewAndMenu(MainWindow window, Tracker t, Project project, MapView map)
+    {
+        var path = Path.Combine(project.RootPath, "Preview check.txt");
+        File.WriteAllText(path, "Cable schedule, revision B.\r\nChecked by the site team.");
+        t.Scans.Scan(project.Id);
+        var file = t.Files.Files(project.Id).First(f => PathUtil.Same(f.CurrentPath, path));
+        var tabs = Field<TabControl>(window, "_tabs");
+        tabs.SelectedIndex = 0;
+        map.Select(new MapKey(project.Id, TargetType.File, file.Id));
+        Pump();
+        var panel = Find<DetailsPanel>(window).First();
+        Field<RadioButton>(panel, "_previewChoice").IsChecked = true;
+        Pump(4000);
+        var message = Field<TextBlock>(panel.Preview, "_message").Text;
+        Console.WriteLine(panel.Preview.Showing ? "PREVIEW  showing the text file" : "PREVIEW  none: " + message);
+        if (message.Contains("could not be previewed")) Problems.Add("The preview of a text file failed: " + message);
+        Save(window, "06d preview of a text file");
+        // Nothing may hold the file while the app renames it.
+        PreviewPane.ReleaseAll();
+        if (panel.Preview.Showing) Problems.Add("The preview did not let go of the file.");
+        map.Select(new MapKey(project.Id, TargetType.Folder, t.Files.Folders(project.Id).First(f => f.Name == "Emails").Id));
+        Pump();
+        if (panel.Preview.Showing) Problems.Add("A folder shows a file preview.");
+        Field<RadioButton>(panel, "_notesChoice").IsChecked = true;
+        Pump();
+
+        map.Select(new MapKey(project.Id, TargetType.File, file.Id));
+        Pump();
+        Call(map, "FillMenu");
+        var canvas = Find<MapCanvas>(window).First();
+        if (!canvas.ContextMenu!.Items.OfType<MenuItem>().Any(m => m.Header as string == "Windows menu…" && m.IsEnabled))
+            Problems.Add("The right-click menu has no Windows menu.");
+        var items = ShellMenu.Items(new System.Windows.Interop.WindowInteropHelper(window).Handle, new[] { path });
+        Console.WriteLine("WINMENU  " + string.Join(" | ", items.Select(i => i.Verb.Length > 0 ? $"{i.Text} [{i.Verb}]" : i.Text)));
+        if (items.Count(i => i.Text.Length > 0) < 3) Problems.Add("The Windows menu is nearly empty.");
+        foreach (var verb in new[] { "delete", "rename", "cut", "paste" })
+            if (items.Any(i => i.Verb.Equals(verb, StringComparison.OrdinalIgnoreCase))) Problems.Add("The Windows menu still has " + verb + ".");
+        if (!items.Any(i => i.Verb.Equals("properties", StringComparison.OrdinalIgnoreCase))) Problems.Add("The Windows menu has no Properties.");
     }
 
     /// <summary>A project whose Emails folder was deleted and whose mails are in "Email": the mails are still found.</summary>

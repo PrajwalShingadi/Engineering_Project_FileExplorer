@@ -11,7 +11,7 @@ cover V2, the mind map, and the file toolbar).
 ## Build and test
 - C# on .NET 10, WPF. UI is written in C# code, with one `src/App/Theme.xaml`. SQLite is called directly from
   winsqlite3.dll. **No NuGet packages.** Do not add one.
-- `dotnet run --project tests/Tests` runs the logic tests (61 now). They run on Windows and Linux.
+- `dotnet run --project tests/Tests` runs the logic tests (62 now). They run on Windows and Linux.
 - `build.cmd` runs the tests and builds `publish\ProjectFileTracker.exe` (Windows only). Starting that copy offers to install
   the app for the current user (`src/App/Installer.cs`: Start menu, Settings Apps entry, no admin). `--no-setup` skips it.
 - `dotnet run --project tests/Screens -c Release -- screens` opens every screen on Windows, saves a picture of each
@@ -24,7 +24,9 @@ cover V2, the mind map, and the file toolbar).
 ## Layout
 - `src/Core`: all logic, no WPF. Small services in `src/Core/Services`. All file matching is in one class.
 - `src/App`: WPF. `Views/MapView.cs` is the mind map (custom-drawn). `ToolStrip.cs` is the toolbar,
-  `Views/MapActions.cs` is what it does, `ShellDisk.cs` copies, moves and deletes through Windows itself.
+  `Views/MapActions.cs` is what it does, `ShellDisk.cs` copies, moves and deletes through Windows itself
+  (many small files go through `src/Core/FastCopy.cs`). `ShellMenu.cs` is the Windows right-click menu,
+  `PreviewPane.cs` the file preview (Windows preview handlers, out of process).
 - `tests/Tests` (logic), `tests/Screens` (Windows screens and speed).
 
 ## Rules to keep
