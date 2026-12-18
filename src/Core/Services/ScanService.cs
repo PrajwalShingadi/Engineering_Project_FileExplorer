@@ -97,12 +97,7 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
                 lock (db.FileGate)
                     db.Transaction(() =>
                     {
-                        foreach (var (f, d, sha) in read)
-                        {
-                            var now = files.File(f.Id);
-                            if (now.Sha256 is null && now.Status == ItemStatus.Present && PathUtil.Same(now.CurrentPath, f.CurrentPath) && Same(now, d))
-                                files.SetFingerprint(f.Id, sha);
-                        }
+                        foreach (var (f, d, sha) in read) files.SetFingerprint(f.Id, d, sha);
                     });
                 if (quietly) DiskReader.ReadQuietly(true);
                 read.Clear();

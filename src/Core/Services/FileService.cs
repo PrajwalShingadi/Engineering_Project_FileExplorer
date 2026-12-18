@@ -90,8 +90,12 @@ public sealed class FileService(SqliteConnection db)
     }
 
     /// <summary>Saves a file's fingerprint (SHA-256 of its contents), read after the check that recorded it.</summary>
-    internal void SetFingerprint(long id, string sha) =>
-        db.Execute("UPDATE TrackedFile SET Sha256=? WHERE Id=? AND Sha256 IS NULL", sha, id);
+    /// Saved only if the record still points at that file as it was when read.
+    internal void SetFingerprint(long id, DiskItem read, string sha) =>
+        db.Execute("""
+            UPDATE TrackedFile SET Sha256=? WHERE Id=? AND Sha256 IS NULL AND Status=? AND CurrentPath=?
+            AND SizeBytes=? AND WindowsModifiedUtc=? AND VolumeSerial=? AND FileId=?
+            """, sha, id, ItemStatus.Present, read.Path, read.Size, read.ModifiedUtc, read.Identity.VolumeSerial, read.Identity.FileId);
 
     internal void RefreshParents(long projectId)
     {

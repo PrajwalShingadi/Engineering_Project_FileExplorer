@@ -162,8 +162,9 @@ internal static class Freeze
         Program.Pump(1500);
         var closing = Stopwatch.StartNew();
         window.Close();
+        var closed = closing.ElapsedMilliseconds;
         watch.Dispose();
-        Console.WriteLine($"         closing during a check: {closing.ElapsedMilliseconds} ms");
+        Console.WriteLine($"         closing during a check: {closing.ElapsedMilliseconds} ms (window {closed} ms)");
         if (closing.ElapsedMilliseconds > 3000) problems.Add("Closing waited for the check to finish.");
     }
 
@@ -208,6 +209,20 @@ internal static class Freeze
             Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root).Count()
                 + Directory.EnumerateFileSystemEntries(Path.Combine(root, "Area 39")).Count()
                 + Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(deep)!).Count()));
+        var reading = Best(() => layoutSize = DiskReader.Scan(root).Items.Count);
+        var oneGo = typeof(DiskReader).GetMethod("TryReadFolder", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, new object[] { root, new List<DiskItem>(), new List<(string, string)>() });
+        Console.WriteLine($"         reading the folders: {reading:0.0} ms, one call per folder: {oneGo}");
+        var before = t.Scans.BeforeApply;
+        for (var i = 0; i < 3; i++)
+        {
+            var lap = Stopwatch.StartNew();
+            double toApply = 0;
+            t.Scans.BeforeApply = _ => toApply = lap.Elapsed.TotalMilliseconds;
+            t.Scans.Scan(large.Id, false);
+            Console.WriteLine($"         check: {toApply:0} ms to read and match, {lap.Elapsed.TotalMilliseconds - toApply:0} ms to save");
+        }
+        t.Scans.BeforeApply = before;
         Report("checking a project where nothing changed",
             Best(() => t.Scans.Scan(large.Id, false)),
             Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
