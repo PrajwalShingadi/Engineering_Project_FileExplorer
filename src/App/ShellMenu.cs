@@ -32,7 +32,8 @@ public static class ShellMenu
                 var text = new System.Text.StringBuilder(256);
                 GetMenuString(menu, (uint)i, text, text.Capacity, 0x400);
                 var id = GetMenuItemID(menu, i);
-                found.Add((text.ToString().Replace("&", ""), id == -1 ? "(submenu)" : Verb(context, id) ?? ""));
+                // Only real commands are asked for their verb: lines have no number, and submenus have none of their own.
+                found.Add((text.ToString().Replace("&", ""), id == -1 ? "(submenu)" : id >= First ? Verb(context, id) ?? "" : ""));
             }
             return 0;
         });
