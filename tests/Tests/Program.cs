@@ -495,16 +495,20 @@ var tests = new List<(string Name, Action<World> Body)>
         w.Write("Inputs/a.txt", "one"); w.Write("Inputs/Deep/b.txt", "two two"); w.Write("Outputs/c.pdf", "");
         var snapshot = DiskReader.Scan(w.Root);
         Check.True(snapshot.Items.Count >= 5);
+        var wrong = new List<string>();
         foreach (var d in snapshot.Items)
         {
             var one = DiskReader.Read(d.Path)!;
-            Check.Equal(one.Identity, d.Identity);
-            Check.Equal(one.IsFolder, d.IsFolder);
-            Check.Equal(one.Size, d.Size);
-            Check.Equal(one.ModifiedUtc, d.ModifiedUtc);
-            Check.Equal(one.CreatedUtc, d.CreatedUtc);
-            Check.Equal(one.CloudOnly, d.CloudOnly);
+            void Same<T>(string what, T a, T b) { if (!EqualityComparer<T>.Default.Equals(a, b)) wrong.Add($"{d.Path} {what}: {a} / {b}"); }
+            Same("ID", one.Identity, d.Identity);
+            Same("folder", one.IsFolder, d.IsFolder);
+            Same("size", one.Size, d.Size);
+            Same("created", one.CreatedUtc.Ticks, d.CreatedUtc.Ticks);
+            Same("cloud", one.CloudOnly, d.CloudOnly);
+            // A folder's own date is not used. Windows may keep an older one in the folder above it.
+            if (!d.IsFolder) Same("modified", one.ModifiedUtc.Ticks, d.ModifiedUtc.Ticks);
         }
+        Check.True(wrong.Count == 0, string.Join("\n", wrong));
     }),
     ("M1 Sections come from subfolders, replies form a timeline", w =>
     {
