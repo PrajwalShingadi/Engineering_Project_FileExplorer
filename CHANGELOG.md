@@ -3,6 +3,15 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 2.6 (18 December 2026)
+- **Faster checking.** A check no longer reads every new or changed file whole before it shows anything.
+  It records the changes first, from the size, date and Windows file ID, so new and changed files appear on the map
+  straight away, even in a big project. Then it reads the files in the background, smallest first, to make the
+  fingerprint that recognises copied files. It stops reading as soon as something else changes, and carries on later.
+- On Windows a folder is now read in one go, with the file ID of every item in it, instead of opening each file
+  to ask for its ID.
+- A check no longer writes every record just to note that it was seen.
+
 ## 2.5 (16 December 2026)
 - **Drag and drop on the map.** Drag a file or folder, or several selected ones, onto a folder of the same project
   to move them there. Hold Ctrl to copy instead. The folder under the mouse lights up; where a drop is not possible

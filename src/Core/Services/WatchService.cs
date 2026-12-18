@@ -43,6 +43,13 @@ public sealed class WatchService : IDisposable
             catch (ObjectDisposedException) { }
     }
 
+    /// <summary>Something changed on the disk: check soon, and stop reading files whole until then.</summary>
+    private void Changed(long projectId)
+    {
+        _tracker.Scans.Wanted();
+        Request(projectId);
+    }
+
     public void Stop(long projectId)
     {
         if (_watches.TryRemove(projectId, out var w)) w.Close();
@@ -59,11 +66,11 @@ public sealed class WatchService : IDisposable
                 InternalBufferSize = 64 * 1024,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
             };
-            FileSystemEventHandler changed = (_, _) => Request(projectId);
+            FileSystemEventHandler changed = (_, _) => Changed(projectId);
             w.Created += changed;
             w.Changed += changed;
             w.Deleted += changed;
-            w.Renamed += (_, _) => Request(projectId);
+            w.Renamed += (_, _) => Changed(projectId);
             w.Error += (_, _) => { watch.Watcher?.Dispose(); watch.Watcher = null; Request(projectId); };
             w.EnableRaisingEvents = true;
             watch.Watcher = w;
@@ -80,11 +87,13 @@ public sealed class WatchService : IDisposable
         if (Interlocked.Exchange(ref watch.Busy, 1) == 1) { Request(projectId); return; }
         try
         {
-            var result = _tracker.Scans.Scan(projectId);
+            var result = _tracker.Scans.Scan(projectId, false);
             if (result.RootMissing) { watch.Watcher?.Dispose(); watch.Watcher = null; }
             else Attach(projectId, watch);
             Scanned?.Invoke(projectId, result);
             if (result.Retry || result.RootMissing) Request(projectId, _retry);
+            // Shown first, read whole afterwards. A change seen meanwhile stops this, and the next check carries on.
+            else if (!_disposed && _tracker.Scans.Fingerprint(projectId) > 0) Request(projectId, _retry);
         }
         catch (Exception e)
         {

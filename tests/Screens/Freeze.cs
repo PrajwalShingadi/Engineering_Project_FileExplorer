@@ -130,7 +130,7 @@ internal static class Freeze
             if (arrived != 4000) problems.Add("Not every file arrived: " + arrived);
         });
 
-        Speed(tracker, large, root);
+        Speed(tracker, large, root, problems);
 
         // Everything made above must end up recorded once, and nothing marked Missing.
         var done = Stopwatch.StartNew();
@@ -166,7 +166,7 @@ internal static class Freeze
     /// The app against the work File Explorer has to do for the same job: read the folders from the disk.
     /// This is not File Explorer itself (its window cannot be timed here), but it is the part it cannot skip.
     /// </summary>
-    private static void Speed(Tracker t, Project large, string root)
+    private static void Speed(Tracker t, Project large, string root, List<string> problems)
     {
         static double Best(Action action)
         {
@@ -203,6 +203,12 @@ internal static class Freeze
             Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root).Count()
                 + Directory.EnumerateFileSystemEntries(Path.Combine(root, "Area 39")).Count()
                 + Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(deep)!).Count()));
+        Report("checking a project where nothing changed",
+            Best(() => t.Scans.Scan(large.Id)),
+            Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
+                .Select(p => new FileInfo(p)).Count(i => i.Exists || (i.Attributes & FileAttributes.Directory) != 0)));
+        if (t.Files.Files(large.Id).Any(f => f.Status == ItemStatus.Present && f.SizeBytes > 0 && f.Sha256 is null))
+            problems.Add("Some files still have no fingerprint after a full check.");
         if (layoutSize < 0) Console.WriteLine();
     }
 

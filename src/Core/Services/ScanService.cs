@@ -13,16 +13,83 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
     /// <summary>Called after the disk has been read and before records are changed. Used by the tests.</summary>
     public Action<long>? BeforeApply { get; set; }
 
-    public ScanResult Scan(long projectId)
+    private int _waiting;              // checks waiting for the one running
+    private long _wants;               // changes seen on the disk so far
+    private long _wantsAtCheck;        // ... when the last check began reading the disk
+    private volatile CancellationTokenSource _fingerprinting = new();
+
+    /// <summary>
+    /// Checks the project folder against the records, then fills in the fingerprints of files that have none yet.
+    /// The records are saved before any file is read whole, so a check of a big project shows its changes quickly.
+    /// Filling in fingerprints stops early when another check is wanted. Pass false to leave it for later.
+    /// </summary>
+    public ScanResult Scan(long projectId, bool fingerprints = true)
     {
+        Interlocked.Increment(ref _waiting);
+        _fingerprinting.Cancel();
+        ScanResult result;
         lock (_oneAtATime)
         {
+            Interlocked.Decrement(ref _waiting);
             // Files already read are not read again if the scan has to start over.
             var read = new Dictionary<DiskItem, string>();
             while (true)
-                if (Attempt(projectId, read, _stopping.Token) is { } result) return result;
+                if (Attempt(projectId, read, _stopping.Token) is { } done) { result = done; break; }
+            if (fingerprints && !result.RootMissing) Fingerprint(projectId);
+        }
+        return result;
+    }
+
+    /// <summary>Tells a running check to stop filling in fingerprints, because a change is waiting to be checked.</summary>
+    public void Wanted()
+    {
+        Interlocked.Increment(ref _wants);
+        _fingerprinting.Cancel();
+    }
+
+    private bool Interrupted => Volatile.Read(ref _waiting) > 0 || Interlocked.Read(ref _wants) != _wantsAtCheck;
+
+    /// <summary>
+    /// The fingerprint (SHA-256 of the contents) lets the app recognise a file that was copied, or moved in a way
+    /// that changed its Windows file ID. Reading every file whole is the slow part of a check, so it is done
+    /// after the records are saved, smallest files first. Returns how many files were left because it was stopped;
+    /// files that cannot be read now (open in another program, or kept only online) are not counted.
+    /// </summary>
+    public int Fingerprint(long projectId)
+    {
+        lock (_oneAtATime)
+        {
+            var stopFingerprints = new CancellationTokenSource();
+            _fingerprinting = stopFingerprints;
+            if (Interrupted) stopFingerprints.Cancel();
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(stopFingerprints.Token, _stopping.Token);
+            var todo = files.Files(projectId).Where(f => f.Status == ItemStatus.Present && f.Sha256 is null && f.SizeBytes > 0)
+                .OrderBy(f => f.SizeBytes).ToList();
+            for (var i = 0; i < todo.Count; i++)
+            {
+                var f = todo[i];
+                if (stop.IsCancellationRequested || Interrupted) return todo.Count - i;
+                DiskItem? d;
+                try { d = DiskReader.Read(f.CurrentPath); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { continue; }
+                if (d is null || d.IsFolder || !Same(f, d)) continue; // changed since the check: the next check sees it
+                string? sha;
+                try { sha = DiskReader.TryHash(d, stop.Token); }
+                catch (OperationCanceledException) { return todo.Count - i; }
+                if (sha is null) continue;
+                lock (db.FileGate)
+                {
+                    var now = files.File(f.Id);
+                    if (now.Sha256 is null && now.Status == ItemStatus.Present && PathUtil.Same(now.CurrentPath, f.CurrentPath) && Same(now, d))
+                        files.SetFingerprint(f.Id, sha);
+                }
+            }
+            return 0;
         }
     }
+
+    private static bool Same(TrackedFile f, DiskItem d) =>
+        f.SizeBytes == d.Size && f.WindowsModifiedUtc == d.ModifiedUtc && new FileIdentity(f.VolumeSerial, f.FileId) == d.Identity;
 
     /// <summary>
     /// Keeps checks of a project from changing its records while the app itself is moving files about,
@@ -62,6 +129,7 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
     private ScanResult? Attempt(long projectId, Dictionary<DiskItem, string> read, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
+        _wantsAtCheck = Interlocked.Read(ref _wants);
         long changesBefore;
         lock (db.FileGate)
         {
@@ -104,10 +172,11 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
 
         var plan = Matcher.Plan(stored, snapshot.Items, prompts, Hash);
 
-        // Read file contents before opening the database transaction.
+        // Read what must be read before opening the database transaction. Other files are read afterwards (Fingerprint).
         foreach (var (s, d) in plan.Links) if (!s.IsFolder && NeedsHash(s, d)) Hash(d);
-        foreach (var d in plan.New) if (!d.IsFolder) Hash(d);
         foreach (var (_, c) in plan.Prompts) foreach (var x in c) if (!x.Item.IsFolder) Hash(x.Item);
+        var busy = plan.Links.Where(l => !l.Stored.IsFolder && Changed(l.Stored, l.Disk) && !NeedsHash(l.Stored, l.Disk)).Select(l => l.Disk)
+            .Concat(plan.New.Where(d => !d.IsFolder)).Where(DiskReader.BeingWritten).ToHashSet(ReferenceEqualityComparer.Instance);
 
         BeforeApply?.Invoke(projectId);
         var changed = false;
@@ -151,13 +220,14 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
                         if (moved || newId || !s.Present) { files.UpdateFolder(s.Id, root, d); changed = true; }
                         continue;
                     }
-                    if (!NeedsHash(s, d))
+                    if (!Changed(s, d))
                     {
                         if (moved || !s.Present) files.UpdateFile(s.Id, d, s.Sha256);
                         continue;
                     }
-                    var sha = Hash(d);
-                    if (sha is null && !d.CloudOnly)
+                    // Changed in place: the old fingerprint no longer fits, and a new one is made after the check.
+                    var sha = NeedsHash(s, d) ? Hash(d) : null;
+                    if (busy.Contains(d) || (NeedsHash(s, d) && sha is null && !d.CloudOnly))
                     {
                         // Locked or still being written: keep the old details and try again.
                         files.UpdateFilePath(s.Id, d.Path);
@@ -221,19 +291,14 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
                     }
                     else
                     {
-                        var sha = Hash(d);
-                        if (sha is null && !d.CloudOnly)
+                        // Still being written: wait. Its contents are read after the check (Fingerprint).
+                        if (busy.Contains(d))
                         {
                             retry = true;
-                            // Still being written: wait. Kept open by another program but not changing: record it now,
-                            // so that it is not left out for as long as the other program keeps it; its contents are read later.
-                            if (!DiskReader.Settled(d))
-                            {
-                                changed |= Warn(projectId, name, $"Could not read yet: {d.Path}. It will be tried again.");
-                                continue;
-                            }
+                            changed |= Warn(projectId, name, $"Could not read yet: {d.Path}. It will be tried again.");
+                            continue;
                         }
-                        var id = files.InsertFile(projectId, d, sha);
+                        var id = files.InsertFile(projectId, d, null);
                         timeline.Detected(projectId, TargetType.File, id, EventKind.FileAdded, name, "Added",
                             $"{d.Path}\nWindows created: {Time.Show(d.CreatedUtc)}\nWindows last modified: {Time.Show(d.ModifiedUtc)}");
                     }
@@ -241,15 +306,21 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
                 }
 
                 files.RefreshParents(projectId);
-                files.TouchSeen(projectId, snapshot.Items);
+                files.TouchSeen(projectId, snapshot.Items, snapshot.Unreadable.Count == 0);
                 changed |= emails.Discover(projectId);
             });
         }
         return new ScanResult(false, changed, retry);
     }
 
-    private static bool NeedsHash(StoredItem s, DiskItem d) =>
-        d.Identity != s.Identity || d.Size != s.Size || d.ModifiedUtc != s.ModifiedUtc || (s.Sha256 is null && !d.CloudOnly);
+    private static bool Changed(StoredItem s, DiskItem d) =>
+        d.Identity != s.Identity || d.Size != s.Size || d.ModifiedUtc != s.ModifiedUtc;
+
+    /// <summary>
+    /// A file with a new Windows file ID is read during the check, to tell whether only its ID changed (some programs
+    /// save that way) or its contents too. A file changed in place is not: its size or date already says so.
+    /// </summary>
+    private static bool NeedsHash(StoredItem s, DiskItem d) => d.Identity != s.Identity && s.Sha256 is not null;
 
     private void MarkMissing(long projectId, StoredItem s)
     {

@@ -68,15 +68,26 @@ public sealed class FileService(SqliteConnection db)
         db.Execute($"UPDATE {(isFolder ? "Folder" : "TrackedFile")} SET Status=? WHERE Id=?", ItemStatus.Missing, id);
 
     /// <summary>Remembers when each item was last seen on disk.</summary>
-    internal void TouchSeen(long projectId, IReadOnlyList<DiskItem> disk)
+    /// <param name="all">Every folder could be read, so every present record was seen.</param>
+    internal void TouchSeen(long projectId, IReadOnlyList<DiskItem> disk, bool all = false)
     {
-        var seen = disk.Select(d => d.Path).ToHashSet(PathUtil.Comparer);
         var now = DateTime.UtcNow;
+        if (all)
+        {
+            db.Execute("UPDATE TrackedFile SET LastSeenAt=? WHERE ProjectId=? AND Status=?", now, projectId, ItemStatus.Present);
+            db.Execute("UPDATE Folder SET LastSeenAt=? WHERE ProjectId=? AND Status=?", now, projectId, ItemStatus.Present);
+            return;
+        }
+        var seen = disk.Select(d => d.Path).ToHashSet(PathUtil.Comparer);
         foreach (var f in Files(projectId).Where(f => f.Status == ItemStatus.Present && seen.Contains(f.CurrentPath)))
             db.Execute("UPDATE TrackedFile SET LastSeenAt=? WHERE Id=?", now, f.Id);
         foreach (var f in Folders(projectId).Where(f => f.Status == ItemStatus.Present && seen.Contains(f.CurrentPath)))
             db.Execute("UPDATE Folder SET LastSeenAt=? WHERE Id=?", now, f.Id);
     }
+
+    /// <summary>Saves a file's fingerprint (SHA-256 of its contents), read after the check that recorded it.</summary>
+    internal void SetFingerprint(long id, string sha) =>
+        db.Execute("UPDATE TrackedFile SET Sha256=? WHERE Id=? AND Sha256 IS NULL", sha, id);
 
     internal void RefreshParents(long projectId)
     {

@@ -455,6 +455,57 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal(ItemStatus.Present, w.File("a.txt").Status);
         Check.Equal(1, w.Events(EventKind.FileFound).Count);
     }),
+    ("E11 A check records new and changed files without reading them; fingerprints follow, and copies are still recognised", w =>
+    {
+        w.Write("Inputs/a.txt", "first contents");
+        w.T.Scans.Scan(w.Id, false);
+        Check.True(w.File("a.txt").Sha256 is null);
+        Check.Equal(0, w.T.Scans.Fingerprint(w.Id));
+        var first = w.File("a.txt").Sha256;
+        Check.True(first is not null);
+        System.IO.File.AppendAllText(w.P("Inputs/a.txt"), " and more");
+        System.IO.File.SetLastWriteTimeUtc(w.P("Inputs/a.txt"), DateTime.UtcNow.AddMinutes(-5));
+        w.T.Scans.Scan(w.Id, false);
+        Check.True(w.File("a.txt").Sha256 is null);
+        Check.Equal(1, w.Events(EventKind.FileModified).Count);
+        w.T.Scans.Fingerprint(w.Id);
+        Check.True(w.File("a.txt").Sha256 is { } second && second != first);
+        // The fingerprint still finds a file that was copied and deleted (its Windows file ID changed).
+        var id = w.File("a.txt").Id;
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/b.txt"));
+        System.IO.File.Delete(w.P("Inputs/a.txt"));
+        w.Scan();
+        Check.Equal(1, w.T.Matches.Pending(w.Id).Count);
+        Check.Equal(id, w.T.Matches.Pending(w.Id).Single().MissingId);
+    }),
+    ("E12 Filling in fingerprints stops when a change is waiting, and the next check carries on", w =>
+    {
+        for (var i = 0; i < 5; i++) w.Write($"Inputs/f{i}.txt", "file " + i);
+        w.T.Scans.Scan(w.Id, false);
+        w.T.Scans.Wanted();
+        Check.Equal(5, w.T.Scans.Fingerprint(w.Id));
+        Check.True(w.T.Files.Files(w.Id).All(f => f.Sha256 is null));
+        w.T.Scans.Scan(w.Id);
+        Check.True(w.T.Files.Files(w.Id).All(f => f.Sha256 is not null));
+        Check.Equal(0, w.Events(EventKind.FileModified).Count);
+    }),
+    ("D9 Reading a folder in one go gives the same details as reading each item", w =>
+    {
+        Directory.CreateDirectory(w.P("Inputs/Deep"));
+        w.Write("Inputs/a.txt", "one"); w.Write("Inputs/Deep/b.txt", "two two"); w.Write("Outputs/c.pdf", "");
+        var snapshot = DiskReader.Scan(w.Root);
+        Check.True(snapshot.Items.Count >= 5);
+        foreach (var d in snapshot.Items)
+        {
+            var one = DiskReader.Read(d.Path)!;
+            Check.Equal(one.Identity, d.Identity);
+            Check.Equal(one.IsFolder, d.IsFolder);
+            Check.Equal(one.Size, d.Size);
+            Check.Equal(one.ModifiedUtc, d.ModifiedUtc);
+            Check.Equal(one.CreatedUtc, d.CreatedUtc);
+            Check.Equal(one.CloudOnly, d.CloudOnly);
+        }
+    }),
     ("M1 Sections come from subfolders, replies form a timeline", w =>
     {
         var io = w.T.Emails.AddSection(w.Id, "Hardware");

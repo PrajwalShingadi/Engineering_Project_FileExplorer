@@ -127,7 +127,7 @@ public sealed partial class MapView
         Run(move ? "Moving…" : "Copying…", project, () =>
         {
             result = t.Actions.Paste(project, folder, sources, move, disk);
-            if (result.Pasted.Count > 0) t.Scans.Scan(project); // so that what arrived is on the map straight away
+            if (result.Pasted.Count > 0) t.Scans.Scan(project, false); // so that what arrived is on the map straight away
         }, () =>
         {
             if (result is null) return;
