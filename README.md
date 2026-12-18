@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.5. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.6. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -58,7 +58,10 @@ If the build fails, send `build-log.txt`.
 ## The toolbar
 - **New**: a folder, Word document, Excel workbook or text document in the selected folder, a new project, or an existing project folder.
 - **Cut, Copy, Paste**: act on everything selected, and work with File Explorer too, so you can copy in one and paste in the other.
-  A name already in use gets a new one ("name - Copy", "name (2)").
+  A name already in use gets a new one ("name - Copy", "name (2)"). A folder of many small files (up to 1 GB) is
+  copied several files at a time, which is much faster; the line at the bottom counts the files. Larger copies use
+  Windows' own copy with its progress window. A file that cannot be copied (open in another program, say) is handed
+  to Windows' copy, which asks what to do.
 - **Rename** (one item) and **Delete** (one or several): for files and folders. Notes and history stay with the item.
   Delete uses the Recycle Bin; on network and USB drives, which have none, the app will not delete.
 - Moving between two projects is not allowed, because notes belong to one project. Copying is.
@@ -67,8 +70,15 @@ If the build fails, send `build-log.txt`.
 ## The mind map
 - Every project is a branch. Inside an open project, all its folders and files are shown; folders have no open or close buttons.
 - Click a closed project to open it. Click it again, or click its arrow, to close it.
-- Click a folder or file to see its details, **Notes** and **History** on the right. Double-click opens it in Windows.
+- Click a folder or file to see its details, **Notes**, **History** and **Preview** on the right. Double-click opens it in Windows.
+- **Preview** shows the selected file as File Explorer's preview pane does, with the preview programs installed in
+  Windows (Word, Excel, PDF, pictures, text). Web pages and shortcuts are not previewed. The file is only read, and it
+  is let go before the app renames, moves or deletes anything.
 - Right-click for Open, Show in Windows Explorer, Copy path, Add note, View history and New folder.
+- Right-click → **Windows menu…** opens File Explorer's own right-click menu ("Show more options") for the selected
+  items of one folder: Open with, Send to, Properties, and what other programs add, such as 7-Zip. Those are done by
+  Windows and those programs. Cut, Paste, Rename, Delete and Share are left out of it: the app does the first four
+  itself, so that notes stay with their items, and it does not share.
 - Items deleted outside the app are hidden from the map; the project shows "N missing hidden". Right-click the project →
   **Show missing items** to see them again, with their notes and history. **Hide missing items** hides them.
 - **Remove a project from the app**: right-click the project → **Remove project from app…** (also in the details panel

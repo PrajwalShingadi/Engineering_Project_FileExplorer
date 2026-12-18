@@ -3,6 +3,28 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 2.6 (18 December 2026)
+- **Faster checking.** A check no longer reads every new or changed file whole before it shows anything.
+  It records the changes first, from the size, date and Windows file ID, so new and changed files appear on the map
+  straight away, even in a big project. Then it reads the files in the background, smallest first, to make the
+  fingerprint that recognises copied files. That reading has low priority, as Windows search indexing does, so the
+  window and the next check never wait for it.
+- On Windows a folder is now read in one go, with the file ID of every item in it, instead of opening each file
+  to ask for its ID.
+- A check no longer writes every record just to note that it was seen. "Last seen" is now right to within
+  ten minutes.
+- The database saves through a write-ahead log: one write to the disk per save instead of several. Nothing saved
+  is lost if the computer stops, and backups include everything.
+- Matching thousands of files after a check is faster, and so is finding new mails in the records.
+- The speed test now also times a full check of a 4,100-item project.
+- **Faster copying.** Paste copies a folder of many small files (up to 1 GB) several files at a time instead of one
+  after another, and counts the files on the line at the bottom. Larger copies still use Windows' copy with its
+  progress window. A file that cannot be copied goes to Windows' copy, which asks what to do. Nothing is written over.
+- **Windows menu.** Right-click → **Windows menu…** opens File Explorer's own right-click menu for the selected items:
+  Open with, Send to, Properties and what other programs add. Cut, Paste, Rename, Delete and Share are left out.
+- **Preview.** A third tab in the details panel shows the selected file with the preview programs of Windows, as in
+  File Explorer's preview pane. Web pages and shortcuts are not previewed, since their previews may go online.
+
 ## 2.5 (16 December 2026)
 - **Drag and drop on the map.** Drag a file or folder, or several selected ones, onto a folder of the same project
   to move them there. Hold Ctrl to copy instead. The folder under the mouse lights up; where a drop is not possible

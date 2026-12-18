@@ -455,6 +455,89 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal(ItemStatus.Present, w.File("a.txt").Status);
         Check.Equal(1, w.Events(EventKind.FileFound).Count);
     }),
+    ("E11 A check records new and changed files without reading them; fingerprints follow, and copies are still recognised", w =>
+    {
+        w.Write("Inputs/a.txt", "first contents");
+        w.T.Scans.Scan(w.Id, false);
+        Check.True(w.File("a.txt").Sha256 is null);
+        w.T.Scans.Fingerprint(w.Id);
+        var first = w.File("a.txt").Sha256;
+        Check.True(first is not null);
+        System.IO.File.AppendAllText(w.P("Inputs/a.txt"), " and more");
+        System.IO.File.SetLastWriteTimeUtc(w.P("Inputs/a.txt"), DateTime.UtcNow.AddMinutes(-5));
+        w.T.Scans.Scan(w.Id, false);
+        Check.True(w.File("a.txt").Sha256 is null);
+        Check.Equal(1, w.Events(EventKind.FileModified).Count);
+        w.T.Scans.Fingerprint(w.Id);
+        Check.True(w.File("a.txt").Sha256 is { } second && second != first);
+        // The fingerprint still finds a file that was copied and deleted (its Windows file ID changed).
+        var id = w.File("a.txt").Id;
+        System.IO.File.Copy(w.P("Inputs/a.txt"), w.P("Inputs/b.txt"));
+        System.IO.File.Delete(w.P("Inputs/a.txt"));
+        w.Scan();
+        Check.Equal(1, w.T.Matches.Pending(w.Id).Count);
+        Check.Equal(id, w.T.Matches.Pending(w.Id).Single().MissingId);
+    }),
+    ("E12 Fingerprints are filled in on a background thread after the check, which does not wait for them", w =>
+    {
+        for (var i = 0; i < 5; i++) w.Write($"Inputs/f{i}.txt", "file " + i);
+        w.T.Scans.Scan(w.Id, false);
+        Check.Eventually(() => w.T.Files.Files(w.Id).All(f => f.Sha256 is not null));
+        Check.Equal(5, w.T.Files.Files(w.Id).Count);
+        Check.Equal(0, w.Events(EventKind.FileModified).Count);
+    }),
+    ("D9 Reading a folder in one go gives the same details as reading each item", w =>
+    {
+        Directory.CreateDirectory(w.P("Inputs/Deep"));
+        w.Write("Inputs/a.txt", "one"); w.Write("Inputs/Deep/b.txt", "two two"); w.Write("Outputs/c.pdf", "");
+        var snapshot = DiskReader.Scan(w.Root);
+        Check.True(snapshot.Items.Count >= 5);
+        var wrong = new List<string>();
+        foreach (var d in snapshot.Items)
+        {
+            var one = DiskReader.Read(d.Path)!;
+            void Same<T>(string what, T a, T b) { if (!EqualityComparer<T>.Default.Equals(a, b)) wrong.Add($"{d.Path} {what}: {a} / {b}"); }
+            Same("ID", one.Identity, d.Identity);
+            Same("folder", one.IsFolder, d.IsFolder);
+            Same("size", one.Size, d.Size);
+            Same("created", one.CreatedUtc.Ticks, d.CreatedUtc.Ticks);
+            Same("cloud", one.CloudOnly, d.CloudOnly);
+            // A folder's own date is not used. Windows may keep an older one in the folder above it.
+            if (!d.IsFolder) Same("modified", one.ModifiedUtc.Ticks, d.ModifiedUtc.Ticks);
+        }
+        Check.True(wrong.Count == 0, string.Join("\n", wrong));
+    }),
+    ("C1 The fast copy copies many files at once, keeps their dates, never writes over anything and leaves a file in use to Windows", w =>
+    {
+        var source = Path.Combine(w.Base, "Drawings");
+        for (var d = 0; d < 3; d++)
+        {
+            Directory.CreateDirectory(Path.Combine(source, $"Area {d}"));
+            for (var f = 0; f < 40; f++) System.IO.File.WriteAllText(Path.Combine(source, $"Area {d}", $"Sheet {f}.pdf"), $"sheet {d} {f}");
+        }
+        Directory.CreateDirectory(Path.Combine(source, "Empty"));
+        var old = new DateTime(2025, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        System.IO.File.SetLastWriteTimeUtc(Path.Combine(source, "Area 0", "Sheet 0.pdf"), old);
+        Check.True(FastCopy.Suits(Path.Combine(source, "Area 1")) is not null);
+        Directory.CreateDirectory(Path.Combine(w.Base, "Few"));
+        System.IO.File.WriteAllText(Path.Combine(w.Base, "Few", "a.txt"), "a");
+        Check.True(FastCopy.Suits(Path.Combine(w.Base, "Few")) is null); // few files: Windows' copy is quick enough
+        var plan = FastCopy.Suits(source)!;
+        Check.Equal(120, plan.Files.Count);
+        var target = Path.Combine(w.Base, "Copy");
+        FastCopy.Result result;
+        using (new FileStream(Path.Combine(source, "Area 2", "Sheet 5.pdf"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            result = FastCopy.Copy(plan, target);
+        Check.Equal(1, result.Retry.Count);
+        Check.True(result.Retry[0].Target.EndsWith("Sheet 5.pdf"));
+        Check.True(!System.IO.File.Exists(result.Retry[0].Target));
+        Check.Equal(119, Directory.GetFiles(target, "*", SearchOption.AllDirectories).Length);
+        Check.True(Directory.Exists(Path.Combine(target, "Empty")));
+        Check.Equal("sheet 1 7", System.IO.File.ReadAllText(Path.Combine(target, "Area 1", "Sheet 7.pdf")));
+        Check.Equal(old, System.IO.File.GetLastWriteTimeUtc(Path.Combine(target, "Area 0", "Sheet 0.pdf")));
+        Check.Equal(old, System.IO.File.GetLastWriteTimeUtc(Path.Combine(source, "Area 0", "Sheet 0.pdf")));
+        Check.Throws(() => FastCopy.Copy(plan, target)); // never into something that is there
+    }),
     ("M1 Sections come from subfolders, replies form a timeline", w =>
     {
         var io = w.T.Emails.AddSection(w.Id, "Hardware");

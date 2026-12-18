@@ -2,6 +2,7 @@ using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace ProjectFileTracker.Core;
@@ -90,37 +91,53 @@ public static class DiskReader
         {
             stop.ThrowIfCancellationRequested();
             var folder = pending.Pop();
-            List<FileSystemInfo> entries;
-            try
-            {
-                var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
-                entries = new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options).ToList();
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                unreadable.Add((folder, e.Message));
-                continue;
-            }
-            foreach (var entry in entries)
-            {
-                if (PathUtil.IsIgnored(entry.Name)) continue;
-                try
-                {
-                    // Shortcut-style folders (links, junctions) are not followed, to avoid loops.
-                    if (entry.LinkTarget is not null) continue;
-                    var item = Read(entry.FullName);
-                    if (item is null) continue;
-                    items.Add(item);
-                    if (item.IsFolder) pending.Push(item.Path);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
-                {
-                    unreadable.Add((entry.FullName, e.Message));
-                }
-            }
+            var start = items.Count;
+            // On Windows a whole folder, with the ID of every item in it, is read in one go.
+            if (!OperatingSystem.IsWindows() || !TryReadFolder(folder, items, unreadable)) ReadFolder(folder, items, unreadable);
+            for (var i = start; i < items.Count; i++) if (items[i].IsFolder) pending.Push(items[i].Path);
         }
         return new DiskSnapshot(items, unreadable);
     }
+
+    /// <summary>Reads a folder item by item. Used where a folder cannot be read in one go.</summary>
+    private static void ReadFolder(string folder, List<DiskItem> items, List<(string, string)> unreadable)
+    {
+        List<FileSystemInfo> entries;
+        try
+        {
+            var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
+            entries = new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            unreadable.Add((folder, e.Message));
+            return;
+        }
+        foreach (var entry in entries)
+        {
+            if (PathUtil.IsIgnored(entry.Name)) continue;
+            try
+            {
+                // Shortcut-style folders (links, junctions) are not followed, to avoid loops.
+                if (entry.LinkTarget is not null) continue;
+                if (!entry.Exists) continue;
+                items.Add(Item(entry, Identity(entry.FullName)));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
+            {
+                unreadable.Add((entry.FullName, e.Message));
+            }
+        }
+    }
+
+    private static DiskItem Item(FileSystemInfo info, FileIdentity identity)
+    {
+        var isFolder = info is DirectoryInfo;
+        return new DiskItem(info.FullName, isFolder, identity, isFolder ? 0 : ((FileInfo)info).Length,
+            info.CreationTimeUtc, info.LastWriteTimeUtc, IsCloudOnly(info.Attributes));
+    }
+
+    private static bool IsCloudOnly(FileAttributes a) => (a & (FileAttributes.Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
 
     /// <summary>
     /// Whether a file has not been written to for a while. A file that cannot be read but is settled is kept open
@@ -132,10 +149,25 @@ public static class DiskReader
     {
         FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
         if (!info.Exists) return null;
-        var isFolder = info is DirectoryInfo;
-        var cloudOnly = (info.Attributes & (FileAttributes.Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
-        return new DiskItem(info.FullName, isFolder, Identity(info.FullName), isFolder ? 0 : ((FileInfo)info).Length,
-            info.CreationTimeUtc, info.LastWriteTimeUtc, cloudOnly);
+        return Item(info, Identity(info.FullName));
+    }
+
+    /// <summary>
+    /// Whether another program is writing the file right now: it was changed in the last moments and cannot be opened
+    /// without letting others write to it. Nothing is read.
+    /// </summary>
+    public static bool BeingWritten(DiskItem item)
+    {
+        if (item.IsFolder || item.CloudOnly || Settled(item)) return false;
+        try
+        {
+            using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var now = new FileInfo(item.Path);
+            return !now.Exists || now.Length != item.Size || now.LastWriteTimeUtc != item.ModifiedUtc;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     }
 
     /// <summary>SHA-256 of the file, or null if the file is locked or still being written.</summary>
@@ -144,7 +176,8 @@ public static class DiskReader
         if (item.IsFolder || item.CloudOnly) return null; // never trigger a cloud download
         try
         {
-            using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // Read once from start to end: Windows need not keep the file in memory afterwards.
+            using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
             // Read in pieces, so that closing the app does not have to wait for a very large file.
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = ArrayPool<byte>.Shared.Rent(1 << 17);
@@ -162,6 +195,19 @@ public static class DiskReader
             return after.Exists && after.Length == item.Size && after.LastWriteTimeUtc == item.ModifiedUtc ? hash : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentThread();
+    [DllImport("kernel32.dll")] private static extern bool SetThreadPriority(IntPtr thread, int priority);
+
+    /// <summary>
+    /// Lets this thread read the disk and use the processor only when nothing else wants them, as Windows' own
+    /// search indexing does. Used for reading whole files in the background.
+    /// </summary>
+    public static void ReadQuietly(bool quiet)
+    {
+        const int backgroundBegin = 0x00010000, backgroundEnd = 0x00020000;
+        if (OperatingSystem.IsWindows()) SetThreadPriority(GetCurrentThread(), quiet ? backgroundBegin : backgroundEnd);
     }
 
     public static FileIdentity Identity(string path) => OperatingSystem.IsWindows() ? WindowsIdentity(path) : LinuxIdentity(path);
@@ -187,12 +233,74 @@ public static class DiskReader
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleInfo info);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, byte[] buffer, uint size);
+
+    private static string LongPath(string path) =>
+        path.Length < 248 || path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
+            : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+
+    /// <summary>
+    /// Reads every item in a folder, with its file ID, through one open folder handle (FileIdExtdDirectoryInfo),
+    /// instead of opening each item. Returns false, having added nothing, where the drive does not support this.
+    /// </summary>
+    private static bool TryReadFolder(string folder, List<DiskItem> items, List<(string, string)> unreadable)
+    {
+        const uint listDirectory = 1, shareAll = 7, openExisting = 3, backupSemantics = 0x02000000;
+        const int restartClass = 20, nextClass = 19, noMoreFiles = 18, accessDenied = 5;
+        const uint symlink = 0xA000000C, mountPoint = 0xA0000003;
+        using var handle = CreateFileW(LongPath(folder), listDirectory, shareAll, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (error != accessDenied) return false;
+            unreadable.Add((folder, new Win32Exception(error).Message));
+            return true;
+        }
+        if (!GetFileInformationByHandleEx(handle, 18 /* FileIdInfo */, out var volume, (uint)Marshal.SizeOf<FileIdInfo>())) return false;
+        var serial = volume.VolumeSerialNumber.ToString("X16");
+        var found = new List<DiskItem>();
+        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            for (var infoClass = restartClass; ; infoClass = nextClass)
+            {
+                if (!GetFileInformationByHandleEx(handle, infoClass, buffer, (uint)buffer.Length))
+                {
+                    if (Marshal.GetLastWin32Error() == noMoreFiles) break;
+                    return false;
+                }
+                for (var at = 0; ; )
+                {
+                    var span = buffer.AsSpan(at);
+                    var next = BitConverter.ToInt32(span);
+                    var nameBytes = BitConverter.ToInt32(span[60..]);
+                    var name = Encoding.Unicode.GetString(span.Slice(88, nameBytes));
+                    var attributes = (FileAttributes)BitConverter.ToUInt32(span[56..]);
+                    var tag = BitConverter.ToUInt32(span[68..]);
+                    var isLink = (attributes & FileAttributes.ReparsePoint) != 0 && (tag == symlink || tag == mountPoint);
+                    if (name != "." && name != ".." && !isLink && !PathUtil.IsIgnored(name))
+                    {
+                        var isFolder = (attributes & FileAttributes.Directory) != 0;
+                        var id = new FileIdentity(serial, BitConverter.ToUInt64(span[80..]).ToString("X16") + BitConverter.ToUInt64(span[72..]).ToString("X16"));
+                        found.Add(new DiskItem(Path.Combine(folder, name), isFolder, id, isFolder ? 0 : BitConverter.ToInt64(span[40..]),
+                            DateTime.FromFileTimeUtc(BitConverter.ToInt64(span[8..])), DateTime.FromFileTimeUtc(BitConverter.ToInt64(span[24..])),
+                            IsCloudOnly(attributes)));
+                    }
+                    if (next == 0) break;
+                    at += next;
+                }
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        items.AddRange(found);
+        return true;
+    }
+
     private static FileIdentity WindowsIdentity(string path)
     {
         const uint readAttributes = 0x80, shareAll = 7, openExisting = 3, backupSemantics = 0x02000000;
-        var full = path.Length < 248 || path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
-            : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
-        using var handle = CreateFileW(full, readAttributes, shareAll, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
+        using var handle = CreateFileW(LongPath(path), readAttributes, shareAll, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
         if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
         if (GetFileInformationByHandleEx(handle, 18 /* FileIdInfo */, out var id, (uint)Marshal.SizeOf<FileIdInfo>()))
             return new FileIdentity(id.VolumeSerialNumber.ToString("X16"), id.IdHigh.ToString("X16") + id.IdLow.ToString("X16"));

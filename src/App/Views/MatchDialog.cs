@@ -99,7 +99,7 @@ public sealed class MatchDialog : Window
             try { _session.Tracker.Matches.Confirm(row.PromptId); }
             catch
             {
-                _session.Tracker.Scans.Scan(_projectId); // bring the list up to date before showing the message
+                _session.Tracker.Scans.Scan(_projectId, false); // bring the list up to date before showing the message
                 throw;
             }
         });

@@ -130,13 +130,18 @@ internal static class Freeze
             if (arrived != 4000) problems.Add("Not every file arrived: " + arrived);
         });
 
-        Speed(tracker, large, root);
+        Speed(tracker, large, root, problems);
 
         // Everything made above must end up recorded once, and nothing marked Missing.
         var done = Stopwatch.StartNew();
-        tracker.Scans.Scan(large.Id);
-        tracker.Scans.Scan(small.Id);
+        tracker.Scans.Scan(large.Id, false);
+        tracker.Scans.Scan(small.Id, false);
         Console.WriteLine($"         full check afterwards: {done.ElapsedMilliseconds} ms");
+        // Fingerprints are read in the background, with the window in use meanwhile.
+        bool Unread() => new[] { small, large }.Any(p => tracker.Files.Files(p.Id).Any(f => f.Status == ItemStatus.Present && f.SizeBytes > 0 && f.Sha256 is null));
+        while (Unread() && done.Elapsed.TotalSeconds < 120) Program.Pump(500);
+        Console.WriteLine($"         every fingerprint read {done.Elapsed.TotalSeconds:0.0} s after that check started");
+        if (Unread()) problems.Add("Some files still have no fingerprint two minutes after a full check.");
         foreach (var project in new[] { small, large })
         {
             var folders = tracker.Files.Folders(project.Id);
@@ -157,8 +162,9 @@ internal static class Freeze
         Program.Pump(1500);
         var closing = Stopwatch.StartNew();
         window.Close();
+        var closed = closing.ElapsedMilliseconds;
         watch.Dispose();
-        Console.WriteLine($"         closing during a check: {closing.ElapsedMilliseconds} ms");
+        Console.WriteLine($"         closing during a check: {closing.ElapsedMilliseconds} ms (window {closed} ms)");
         if (closing.ElapsedMilliseconds > 3000) problems.Add("Closing waited for the check to finish.");
     }
 
@@ -166,7 +172,7 @@ internal static class Freeze
     /// The app against the work File Explorer has to do for the same job: read the folders from the disk.
     /// This is not File Explorer itself (its window cannot be timed here), but it is the part it cannot skip.
     /// </summary>
-    private static void Speed(Tracker t, Project large, string root)
+    private static void Speed(Tracker t, Project large, string root, List<string> problems)
     {
         static double Best(Action action)
         {
@@ -203,6 +209,24 @@ internal static class Freeze
             Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root).Count()
                 + Directory.EnumerateFileSystemEntries(Path.Combine(root, "Area 39")).Count()
                 + Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(deep)!).Count()));
+        var reading = Best(() => layoutSize = DiskReader.Scan(root).Items.Count);
+        var oneGo = typeof(DiskReader).GetMethod("TryReadFolder", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, new object[] { root, new List<DiskItem>(), new List<(string, string)>() });
+        Console.WriteLine($"         reading the folders: {reading:0.0} ms, one call per folder: {oneGo}");
+        var before = t.Scans.BeforeApply;
+        for (var i = 0; i < 3; i++)
+        {
+            var lap = Stopwatch.StartNew();
+            double toApply = 0;
+            t.Scans.BeforeApply = _ => toApply = lap.Elapsed.TotalMilliseconds;
+            t.Scans.Scan(large.Id, false);
+            Console.WriteLine($"         check: {toApply:0} ms to read and match, {lap.Elapsed.TotalMilliseconds - toApply:0} ms to save");
+        }
+        t.Scans.BeforeApply = before;
+        Report("checking a project where nothing changed",
+            Best(() => t.Scans.Scan(large.Id, false)),
+            Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
+                .Select(p => new FileInfo(p)).Count(i => i.Exists || (i.Attributes & FileAttributes.Directory) != 0)));
         if (layoutSize < 0) Console.WriteLine();
     }
 
