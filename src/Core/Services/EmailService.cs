@@ -55,7 +55,7 @@ public sealed class EmailService(SqliteConnection db, TimelineService timeline, 
         if (folder is null || folder.Status != ItemStatus.Present) return false;
         var known = db.Query("SELECT TrackedFileId FROM Email WHERE ProjectId=?", r => r.Long("TrackedFileId"), projectId).ToHashSet();
         var added = false;
-        foreach (var f in files.Files(projectId))
+        foreach (var f in files.Mails(projectId))
         {
             if (f.Status != ItemStatus.Present || known.Contains(f.Id) || !IsMail(f.CurrentPath) || !PathUtil.IsUnder(f.CurrentPath, folder.CurrentPath)) continue;
             var id = db.Insert("INSERT INTO Email(ProjectId,TrackedFileId,LinkedAt) VALUES(?,?,?)", projectId, f.Id, DateTime.UtcNow);

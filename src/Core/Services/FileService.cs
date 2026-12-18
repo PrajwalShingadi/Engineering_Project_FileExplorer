@@ -15,6 +15,10 @@ public sealed class FileService(SqliteConnection db)
     public List<TrackedFile> Files(long projectId) =>
         db.Query("SELECT * FROM TrackedFile WHERE ProjectId=? ORDER BY CurrentPath", MapFile, projectId);
 
+    /// <summary>Files whose names end in .msg or .eml. Checked again with EmailService.IsMail.</summary>
+    internal List<TrackedFile> Mails(long projectId) =>
+        db.Query("SELECT * FROM TrackedFile WHERE ProjectId=? AND (FileName LIKE '%.msg' OR FileName LIKE '%.eml') ORDER BY CurrentPath", MapFile, projectId);
+
     public TrackedFile File(long id) => db.Query("SELECT * FROM TrackedFile WHERE Id=?", MapFile, id).Single();
 
     public List<Folder> Folders(long projectId) =>

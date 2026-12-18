@@ -55,7 +55,7 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
 
     private void Fingerprinter()
     {
-        DiskReader.ReadQuietly();
+        DiskReader.ReadQuietly(true);
         while (true)
         {
             long projectId;
@@ -66,7 +66,7 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
                 _toFingerprint.Remove(projectId);
             }
             // A fingerprint is only a help for recognising files later: a problem here must not stop the app.
-            try { Fingerprint(projectId); }
+            try { Fingerprint(projectId, true); }
             catch (Exception) { }
         }
     }
@@ -77,31 +77,52 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
     /// after the records are saved, smallest files first. Files that cannot be read now (open in another program,
     /// or kept only online) are tried again after the next check.
     /// </summary>
-    public void Fingerprint(long projectId)
+    public void Fingerprint(long projectId) => Fingerprint(projectId, false);
+
+    private void Fingerprint(long projectId, bool quietly)
     {
         lock (_fingerprintGate)
         {
             var stop = _stopping.Token;
             var todo = files.Files(projectId).Where(f => f.Status == ItemStatus.Present && f.Sha256 is null && f.SizeBytes > 0)
                 .OrderBy(f => f.SizeBytes).ToList();
-            foreach (var f in todo)
+            // Saved a batch at a time: saving each on its own made the window wait for the disk thousands of times.
+            var read = new List<(TrackedFile File, DiskItem Disk, string Sha)>();
+            var since = System.Diagnostics.Stopwatch.StartNew();
+            void Save()
             {
-                if (stop.IsCancellationRequested) return;
-                DiskItem? d;
-                try { d = DiskReader.Read(f.CurrentPath); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { continue; }
-                if (d is null || d.IsFolder || !Same(f, d)) continue; // changed since the check: the next check sees it
-                string? sha;
-                try { sha = DiskReader.TryHash(d, stop); }
-                catch (OperationCanceledException) { return; }
-                if (sha is null) continue;
+                if (read.Count == 0) return;
+                // A slow write here would hold up the window, which waits for the database: write at normal priority.
+                if (quietly) DiskReader.ReadQuietly(false);
                 lock (db.FileGate)
+                    db.Transaction(() =>
+                    {
+                        foreach (var (f, d, sha) in read)
+                        {
+                            var now = files.File(f.Id);
+                            if (now.Sha256 is null && now.Status == ItemStatus.Present && PathUtil.Same(now.CurrentPath, f.CurrentPath) && Same(now, d))
+                                files.SetFingerprint(f.Id, sha);
+                        }
+                    });
+                if (quietly) DiskReader.ReadQuietly(true);
+                read.Clear();
+                since.Restart();
+            }
+            try
+            {
+                foreach (var f in todo)
                 {
-                    var now = files.File(f.Id);
-                    if (now.Sha256 is null && now.Status == ItemStatus.Present && PathUtil.Same(now.CurrentPath, f.CurrentPath) && Same(now, d))
-                        files.SetFingerprint(f.Id, sha);
+                    if (stop.IsCancellationRequested) return;
+                    if (read.Count >= 500 || since.ElapsedMilliseconds > 2000) Save();
+                    DiskItem? d;
+                    try { d = DiskReader.Read(f.CurrentPath); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { continue; }
+                    if (d is null || d.IsFolder || !Same(f, d)) continue; // changed since the check: the next check sees it
+                    if (DiskReader.TryHash(d, stop) is { } sha) read.Add((f, d, sha));
                 }
             }
+            catch (OperationCanceledException) { }
+            finally { Save(); }
         }
     }
 

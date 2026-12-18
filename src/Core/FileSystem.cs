@@ -204,10 +204,10 @@ public static class DiskReader
     /// Lets this thread read the disk and use the processor only when nothing else wants them, as Windows' own
     /// search indexing does. Used for reading whole files in the background.
     /// </summary>
-    public static void ReadQuietly()
+    public static void ReadQuietly(bool quiet)
     {
-        const int backgroundBegin = 0x00010000;
-        if (OperatingSystem.IsWindows()) SetThreadPriority(GetCurrentThread(), backgroundBegin);
+        const int backgroundBegin = 0x00010000, backgroundEnd = 0x00020000;
+        if (OperatingSystem.IsWindows()) SetThreadPriority(GetCurrentThread(), quiet ? backgroundBegin : backgroundEnd);
     }
 
     public static FileIdentity Identity(string path) => OperatingSystem.IsWindows() ? WindowsIdentity(path) : LinuxIdentity(path);
