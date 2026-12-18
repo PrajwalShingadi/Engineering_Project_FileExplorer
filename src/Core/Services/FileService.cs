@@ -15,6 +15,10 @@ public sealed class FileService(SqliteConnection db)
     public List<TrackedFile> Files(long projectId) =>
         db.Query("SELECT * FROM TrackedFile WHERE ProjectId=? ORDER BY CurrentPath", MapFile, projectId);
 
+    /// <summary>Files whose names end in .msg or .eml. Checked again with EmailService.IsMail.</summary>
+    internal List<TrackedFile> Mails(long projectId) =>
+        db.Query("SELECT * FROM TrackedFile WHERE ProjectId=? AND (FileName LIKE '%.msg' OR FileName LIKE '%.eml') ORDER BY CurrentPath", MapFile, projectId);
+
     public TrackedFile File(long id) => db.Query("SELECT * FROM TrackedFile WHERE Id=?", MapFile, id).Single();
 
     public List<Folder> Folders(long projectId) =>
@@ -67,16 +71,37 @@ public sealed class FileService(SqliteConnection db)
     internal void MarkMissing(bool isFolder, long id) =>
         db.Execute($"UPDATE {(isFolder ? "Folder" : "TrackedFile")} SET Status=? WHERE Id=?", ItemStatus.Missing, id);
 
-    /// <summary>Remembers when each item was last seen on disk.</summary>
-    internal void TouchSeen(long projectId, IReadOnlyList<DiskItem> disk)
+    public static readonly TimeSpan SeenPrecision = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Remembers when each item was last seen on disk, to within ten minutes: writing every record at every check
+    /// made a check of a big project slow.
+    /// </summary>
+    /// <param name="all">Every folder could be read, so every present record was seen.</param>
+    internal void TouchSeen(long projectId, IReadOnlyList<DiskItem> disk, bool all = false)
     {
-        var seen = disk.Select(d => d.Path).ToHashSet(PathUtil.Comparer);
         var now = DateTime.UtcNow;
-        foreach (var f in Files(projectId).Where(f => f.Status == ItemStatus.Present && seen.Contains(f.CurrentPath)))
+        if (all)
+        {
+            var stale = now - SeenPrecision;
+            db.Execute("UPDATE TrackedFile SET LastSeenAt=? WHERE ProjectId=? AND Status=? AND LastSeenAt<?", now, projectId, ItemStatus.Present, stale);
+            db.Execute("UPDATE Folder SET LastSeenAt=? WHERE ProjectId=? AND Status=? AND LastSeenAt<?", now, projectId, ItemStatus.Present, stale);
+            return;
+        }
+        var seen = disk.Select(d => d.Path).ToHashSet(PathUtil.Comparer);
+        foreach (var f in Files(projectId).Where(f => f.Status == ItemStatus.Present && seen.Contains(f.CurrentPath) && now - f.LastSeenAt > SeenPrecision))
             db.Execute("UPDATE TrackedFile SET LastSeenAt=? WHERE Id=?", now, f.Id);
         foreach (var f in Folders(projectId).Where(f => f.Status == ItemStatus.Present && seen.Contains(f.CurrentPath)))
             db.Execute("UPDATE Folder SET LastSeenAt=? WHERE Id=?", now, f.Id);
     }
+
+    /// <summary>Saves a file's fingerprint (SHA-256 of its contents), read after the check that recorded it.</summary>
+    /// Saved only if the record still points at that file as it was when read.
+    internal void SetFingerprint(long id, DiskItem read, string sha) =>
+        db.Execute("""
+            UPDATE TrackedFile SET Sha256=? WHERE Id=? AND Sha256 IS NULL AND Status=? AND CurrentPath=?
+            AND SizeBytes=? AND WindowsModifiedUtc=? AND VolumeSerial=? AND FileId=?
+            """, sha, id, ItemStatus.Present, read.Path, read.Size, read.ModifiedUtc, read.Identity.VolumeSerial, read.Identity.FileId);
 
     internal void RefreshParents(long projectId)
     {

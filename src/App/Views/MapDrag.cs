@@ -128,7 +128,7 @@ public sealed partial class MapView
         {
             result = t.Actions.Paste(project, folder, sources, !copy, disk);
             // A move is recorded as it is done; a copy is new and needs a look at the disk to be on the map straight away.
-            if (copy && result.Pasted.Count > 0) t.Scans.Scan(project);
+            if (copy && result.Pasted.Count > 0) t.Scans.Scan(project, false);
         }, () =>
         {
             if (result is null) return;

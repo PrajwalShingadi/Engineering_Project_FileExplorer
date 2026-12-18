@@ -80,7 +80,7 @@ public sealed class WatchService : IDisposable
         if (Interlocked.Exchange(ref watch.Busy, 1) == 1) { Request(projectId); return; }
         try
         {
-            var result = _tracker.Scans.Scan(projectId);
+            var result = _tracker.Scans.Scan(projectId, false);
             if (result.RootMissing) { watch.Watcher?.Dispose(); watch.Watcher = null; }
             else Attach(projectId, watch);
             Scanned?.Invoke(projectId, result);

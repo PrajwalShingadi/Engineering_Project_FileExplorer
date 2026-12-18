@@ -31,7 +31,9 @@ public static class Matcher
     {
         var plan = new MatchPlan(new(), new(), new(), new());
         var used = new HashSet<DiskItem>(ReferenceEqualityComparer.Instance);
-        var open = new List<StoredItem>(stored);
+        // Records already linked or asked about. Kept as a set: removing from a list took long with thousands of files.
+        var closed = new HashSet<StoredItem>(ReferenceEqualityComparer.Instance);
+        List<StoredItem> Open() => stored.Where(s => !closed.Contains(s)).ToList();
 
         var byPath = new Dictionary<(bool, string), DiskItem>(new PathKeyComparer());
         foreach (var d in disk) byPath[(d.IsFolder, d.Path)] = d;
@@ -44,16 +46,16 @@ public static class Matcher
                 ? p.CandidateVolumeSerial == d.Identity.VolumeSerial && p.CandidateFileId == d.Identity.FileId
                 : PathUtil.Same(p.CandidatePath, d.Path)));
 
-        void Link(StoredItem s, DiskItem d) { plan.Links.Add((s, d)); used.Add(d); open.Remove(s); }
-        void Prompt(StoredItem s, List<Candidate> c) { plan.Prompts.Add((s, c)); foreach (var x in c) used.Add(x.Item); open.Remove(s); }
+        void Link(StoredItem s, DiskItem d) { plan.Links.Add((s, d)); used.Add(d); closed.Add(s); }
+        void Prompt(StoredItem s, List<Candidate> c) { plan.Prompts.Add((s, c)); foreach (var x in c) used.Add(x.Item); closed.Add(s); }
 
         // 1. Still where it was, with the same file ID.
-        foreach (var s in open.ToList())
+        foreach (var s in Open())
             if (byPath.TryGetValue((s.IsFolder, s.Path), out var d) && !used.Contains(d) && d.Identity == s.Identity)
                 Link(s, d);
 
         // 2. Questions already waiting for the user stay as they are; nothing links by itself.
-        foreach (var s in open.ToList())
+        foreach (var s in Open())
         {
             var waiting = prompts.Where(p => p.Status == PromptStatus.Pending && p.IsFolder == s.IsFolder && p.MissingId == s.Id).ToList();
             if (waiting.Count == 0) continue;
@@ -71,7 +73,7 @@ public static class Matcher
         }
 
         // 3. Same file ID somewhere else.
-        foreach (var s in open.ToList())
+        foreach (var s in Open())
         {
             if (!s.Identity.IsUsable) continue;
             var found = byId[(s.IsFolder, s.Identity)].Where(d => !used.Contains(d) && !Rejected(s, d)).ToList();
@@ -91,7 +93,7 @@ public static class Matcher
         }
 
         // 4. Same path, new file ID: how Word and Excel usually save.
-        foreach (var s in open.ToList())
+        foreach (var s in Open())
             if (s.Present && byPath.TryGetValue((s.IsFolder, s.Path), out var d) && !used.Contains(d))
                 Link(s, d);
 
@@ -99,7 +101,7 @@ public static class Matcher
         var cache = new Dictionary<DiskItem, string?>(ReferenceEqualityComparer.Instance);
         string? Hash(DiskItem d) => cache.TryGetValue(d, out var h) ? h : cache[d] = hash(d);
         var suggestions = new List<(StoredItem, List<Candidate>)>();
-        foreach (var s in open)
+        foreach (var s in Open())
         {
             var found = new List<Candidate>();
             if (!s.IsFolder && s.Sha256 is not null && s.Size > 0)
@@ -112,7 +114,7 @@ public static class Matcher
         }
         foreach (var (s, c) in suggestions) Prompt(s, c);
 
-        plan.Missing.AddRange(open);
+        plan.Missing.AddRange(Open());
         plan.New.AddRange(disk.Where(d => !used.Contains(d)));
         return plan;
     }

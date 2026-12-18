@@ -92,5 +92,9 @@ public sealed class Tracker : IDisposable
         File.WriteAllText(SkipSetting, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
     }
 
-    public void Dispose() => Db.Dispose();
+    public void Dispose()
+    {
+        Scans.CancelAndWait(); // a background reading of files must end before the database is closed
+        Db.Dispose();
+    }
 }

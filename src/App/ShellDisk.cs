@@ -14,8 +14,39 @@ public sealed class ShellDisk(IntPtr owner) : IDiskActions
     private const uint Transfer = AllowUndo | NoConfirmMakeFolder;
     private const int Cancelled = unchecked((int)0x800704C7);
 
-    public void Copy(string source, string target) =>
+    /// <summary>A short line about how far a copy has got. Called on a background thread.</summary>
+    public Action<string>? Progress { get; init; }
+
+    public void Copy(string source, string target)
+    {
+        // Many small files on drives of this computer: copied several at a time, which is much faster.
+        if (Local(source) && Local(target) && FastCopy.Suits(source) is { } plan)
+        {
+            var shown = Environment.TickCount64;
+            var result = FastCopy.Copy(plan, target, (done, all) =>
+            {
+                var now = Environment.TickCount64;
+                if (now - Interlocked.Read(ref shown) < 250 && done < all) return;
+                Interlocked.Exchange(ref shown, now);
+                Progress?.Invoke($"Copying… {done:N0} of {all:N0} files");
+            });
+            // What could not be copied (a file in use, say) goes to Windows' copy, which asks the user what to do.
+            foreach (var (from, to) in result.Retry) WindowsCopy(from, to);
+            if (result.Problems.Count > 0) throw new IOException(string.Join("\n", result.Problems.Take(5)));
+            return;
+        }
+        WindowsCopy(source, target);
+    }
+
+    private void WindowsCopy(string source, string target) =>
         Run(Transfer, op => op.CopyItem(Item(source), Item(PathUtil.Parent(target)), Path.GetFileName(target), IntPtr.Zero));
+
+    private static bool Local(string path)
+    {
+        if (path.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+        try { return new DriveInfo(Path.GetPathRoot(path)!).DriveType == DriveType.Fixed; }
+        catch (Exception e) when (e is ArgumentException or IOException) { return false; }
+    }
 
     public void Move(string source, string target) => Run(Transfer, op =>
     {

@@ -25,6 +25,8 @@ public sealed class DetailsPanel : DockPanel
     private readonly Grid _facts = new() { Margin = new Thickness(0, 4, 0, 12) };
     private readonly RadioButton _notesChoice = new() { Content = "Notes", IsChecked = true, GroupName = "details" };
     private readonly RadioButton _historyChoice = new() { Content = "History", GroupName = "details" };
+    private readonly RadioButton _previewChoice = new() { Content = "Preview", GroupName = "details" };
+    private readonly PreviewPane _preview = new();
     private readonly NotesPanel _notes;
     private readonly StackPanel _history = new();
     private readonly ScrollViewer _historyScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -59,12 +61,13 @@ public sealed class DetailsPanel : DockPanel
         _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var switcher = new Grid();
-        switcher.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        switcher.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _notesChoice.Style = _historyChoice.Style = Ui.Look("Segment");
+        for (var i = 0; i < 3; i++) switcher.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _notesChoice.Style = _historyChoice.Style = _previewChoice.Style = Ui.Look("Segment");
         Grid.SetColumn(_historyChoice, 1);
+        Grid.SetColumn(_previewChoice, 2);
         switcher.Children.Add(_notesChoice);
         switcher.Children.Add(_historyChoice);
+        switcher.Children.Add(_previewChoice);
         var segment = new Border
         {
             Child = switcher, Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(9),
@@ -83,12 +86,14 @@ public sealed class DetailsPanel : DockPanel
         var body = new Grid();
         body.Children.Add(_notes);
         body.Children.Add(_historyScroll);
+        body.Children.Add(_preview);
         Children.Add(body);
         // In a short window the facts scroll, so that the notes and their button always fit.
         SizeChanged += (_, e) => top.MaxHeight = Math.Max(90, e.NewSize.Height - NotesHeight);
 
         _notesChoice.Checked += (_, _) => Switch();
         _historyChoice.Checked += (_, _) => Switch();
+        _previewChoice.Checked += (_, _) => Switch();
     }
 
     private DetailItem Current => _item ?? throw new InvalidOperationException("Select something first.");
@@ -157,10 +162,19 @@ public sealed class DetailsPanel : DockPanel
     private void Switch()
     {
         var history = _historyChoice.IsChecked == true;
-        _notes.Visibility = history ? Visibility.Collapsed : Visibility.Visible;
+        var preview = _previewChoice.IsChecked == true;
+        _notes.Visibility = history || preview ? Visibility.Collapsed : Visibility.Visible;
         _historyScroll.Visibility = history ? Visibility.Visible : Visibility.Collapsed;
+        _preview.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
         if (history) Ui.Try(FillHistory);
+        // A file is only opened for a preview while the preview is shown, so that nothing holds it otherwise.
+        if (!preview) _preview.Show(null);
+        else if (_item is { } item && File.Exists(item.Path)) _preview.Show(item.Path);
+        else _preview.Show(null, "Select a file to see a preview.");
     }
+
+    /// <summary>The preview of the selected file. Used by the screen checks.</summary>
+    public PreviewPane Preview => _preview;
 
     private void FillHistory()
     {
