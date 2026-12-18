@@ -73,6 +73,9 @@ public sealed class SqliteConnection : IDisposable
         if (rc != Ok) throw new InvalidOperationException($"Could not open the database: {file}");
         sqlite3_busy_timeout(_db, 5000);
         Script("PRAGMA foreign_keys = ON;");
+        // A write-ahead log: saving needs one write to the disk instead of several, and nothing saved is lost.
+        // Backups (VACUUM INTO) include what is in the log.
+        Script("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
     }
 
     public void Script(string sql)

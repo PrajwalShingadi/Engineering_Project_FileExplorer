@@ -11,7 +11,12 @@ Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
   window and the next check never wait for it.
 - On Windows a folder is now read in one go, with the file ID of every item in it, instead of opening each file
   to ask for its ID.
-- A check no longer writes every record just to note that it was seen.
+- A check no longer writes every record just to note that it was seen. "Last seen" is now right to within
+  ten minutes.
+- The database saves through a write-ahead log: one write to the disk per save instead of several. Nothing saved
+  is lost if the computer stops, and backups include everything.
+- Matching thousands of files after a check is faster, and so is finding new mails in the records.
+- The speed test now also times a full check of a 4,100-item project.
 
 ## 2.5 (16 December 2026)
 - **Drag and drop on the map.** Drag a file or folder, or several selected ones, onto a folder of the same project

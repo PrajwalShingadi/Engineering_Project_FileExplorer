@@ -71,19 +71,25 @@ public sealed class FileService(SqliteConnection db)
     internal void MarkMissing(bool isFolder, long id) =>
         db.Execute($"UPDATE {(isFolder ? "Folder" : "TrackedFile")} SET Status=? WHERE Id=?", ItemStatus.Missing, id);
 
-    /// <summary>Remembers when each item was last seen on disk.</summary>
+    public static readonly TimeSpan SeenPrecision = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Remembers when each item was last seen on disk, to within ten minutes: writing every record at every check
+    /// made a check of a big project slow.
+    /// </summary>
     /// <param name="all">Every folder could be read, so every present record was seen.</param>
     internal void TouchSeen(long projectId, IReadOnlyList<DiskItem> disk, bool all = false)
     {
         var now = DateTime.UtcNow;
         if (all)
         {
-            db.Execute("UPDATE TrackedFile SET LastSeenAt=? WHERE ProjectId=? AND Status=?", now, projectId, ItemStatus.Present);
-            db.Execute("UPDATE Folder SET LastSeenAt=? WHERE ProjectId=? AND Status=?", now, projectId, ItemStatus.Present);
+            var stale = now - SeenPrecision;
+            db.Execute("UPDATE TrackedFile SET LastSeenAt=? WHERE ProjectId=? AND Status=? AND LastSeenAt<?", now, projectId, ItemStatus.Present, stale);
+            db.Execute("UPDATE Folder SET LastSeenAt=? WHERE ProjectId=? AND Status=? AND LastSeenAt<?", now, projectId, ItemStatus.Present, stale);
             return;
         }
         var seen = disk.Select(d => d.Path).ToHashSet(PathUtil.Comparer);
-        foreach (var f in Files(projectId).Where(f => f.Status == ItemStatus.Present && seen.Contains(f.CurrentPath)))
+        foreach (var f in Files(projectId).Where(f => f.Status == ItemStatus.Present && seen.Contains(f.CurrentPath) && now - f.LastSeenAt > SeenPrecision))
             db.Execute("UPDATE TrackedFile SET LastSeenAt=? WHERE Id=?", now, f.Id);
         foreach (var f in Folders(projectId).Where(f => f.Status == ItemStatus.Present && seen.Contains(f.CurrentPath)))
             db.Execute("UPDATE Folder SET LastSeenAt=? WHERE Id=?", now, f.Id);
