@@ -7,7 +7,8 @@ Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 - **Faster checking.** A check no longer reads every new or changed file whole before it shows anything.
   It records the changes first, from the size, date and Windows file ID, so new and changed files appear on the map
   straight away, even in a big project. Then it reads the files in the background, smallest first, to make the
-  fingerprint that recognises copied files. It stops reading as soon as something else changes, and carries on later.
+  fingerprint that recognises copied files. That reading has low priority, as Windows search indexing does, so the
+  window and the next check never wait for it.
 - On Windows a folder is now read in one go, with the file ID of every item in it, instead of opening each file
   to ask for its ID.
 - A check no longer writes every record just to note that it was seen.

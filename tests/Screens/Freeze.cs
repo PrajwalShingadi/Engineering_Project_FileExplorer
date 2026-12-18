@@ -134,9 +134,14 @@ internal static class Freeze
 
         // Everything made above must end up recorded once, and nothing marked Missing.
         var done = Stopwatch.StartNew();
-        tracker.Scans.Scan(large.Id);
-        tracker.Scans.Scan(small.Id);
+        tracker.Scans.Scan(large.Id, false);
+        tracker.Scans.Scan(small.Id, false);
         Console.WriteLine($"         full check afterwards: {done.ElapsedMilliseconds} ms");
+        // Fingerprints are read in the background, with the window in use meanwhile.
+        bool Unread() => new[] { small, large }.Any(p => tracker.Files.Files(p.Id).Any(f => f.Status == ItemStatus.Present && f.SizeBytes > 0 && f.Sha256 is null));
+        while (Unread() && done.Elapsed.TotalSeconds < 120) Program.Pump(500);
+        Console.WriteLine($"         every fingerprint read {done.Elapsed.TotalSeconds:0.0} s after that check started");
+        if (Unread()) problems.Add("Some files still have no fingerprint two minutes after a full check.");
         foreach (var project in new[] { small, large })
         {
             var folders = tracker.Files.Folders(project.Id);
@@ -204,11 +209,9 @@ internal static class Freeze
                 + Directory.EnumerateFileSystemEntries(Path.Combine(root, "Area 39")).Count()
                 + Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(deep)!).Count()));
         Report("checking a project where nothing changed",
-            Best(() => t.Scans.Scan(large.Id)),
+            Best(() => t.Scans.Scan(large.Id, false)),
             Best(() => layoutSize = Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
                 .Select(p => new FileInfo(p)).Count(i => i.Exists || (i.Attributes & FileAttributes.Directory) != 0)));
-        if (t.Files.Files(large.Id).Any(f => f.Status == ItemStatus.Present && f.SizeBytes > 0 && f.Sha256 is null))
-            problems.Add("Some files still have no fingerprint after a full check.");
         if (layoutSize < 0) Console.WriteLine();
     }
 

@@ -13,69 +13,87 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
     /// <summary>Called after the disk has been read and before records are changed. Used by the tests.</summary>
     public Action<long>? BeforeApply { get; set; }
 
-    private int _waiting;              // checks waiting for the one running
-    private long _wants;               // changes seen on the disk so far
-    private long _wantsAtCheck;        // ... when the last check began reading the disk
-    private volatile CancellationTokenSource _fingerprinting = new();
+    private readonly object _fingerprintGate = new();
+    private readonly HashSet<long> _toFingerprint = new(); // lock it before use
+    private Thread? _fingerprinter;
 
     /// <summary>
     /// Checks the project folder against the records, then fills in the fingerprints of files that have none yet.
     /// The records are saved before any file is read whole, so a check of a big project shows its changes quickly.
-    /// Filling in fingerprints stops early when another check is wanted. Pass false to leave it for later.
+    /// Pass false to fill in the fingerprints in the background instead of waiting for them.
     /// </summary>
-    public ScanResult Scan(long projectId, bool fingerprints = true)
+    public ScanResult Scan(long projectId, bool fingerprintNow = true)
     {
-        Interlocked.Increment(ref _waiting);
-        _fingerprinting.Cancel();
         ScanResult result;
         lock (_oneAtATime)
         {
-            Interlocked.Decrement(ref _waiting);
             // Files already read are not read again if the scan has to start over.
             var read = new Dictionary<DiskItem, string>();
             while (true)
                 if (Attempt(projectId, read, _stopping.Token) is { } done) { result = done; break; }
-            if (fingerprints && !result.RootMissing) Fingerprint(projectId);
         }
+        if (result.RootMissing) return result;
+        if (fingerprintNow) Fingerprint(projectId);
+        else FingerprintLater(projectId);
         return result;
     }
 
-    /// <summary>Tells a running check to stop filling in fingerprints, because a change is waiting to be checked.</summary>
-    public void Wanted()
+    /// <summary>
+    /// Fills in fingerprints on a background thread with low priority, so that neither the window nor the next
+    /// check waits for it. Several projects asked for meanwhile are done one after another.
+    /// </summary>
+    public void FingerprintLater(long projectId)
     {
-        Interlocked.Increment(ref _wants);
-        _fingerprinting.Cancel();
+        lock (_toFingerprint)
+        {
+            _toFingerprint.Add(projectId);
+            if (_fingerprinter is not null) return;
+            _fingerprinter = new Thread(Fingerprinter) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Fingerprints" };
+            _fingerprinter.Start();
+        }
     }
 
-    private bool Interrupted => Volatile.Read(ref _waiting) > 0 || Interlocked.Read(ref _wants) != _wantsAtCheck;
+    private void Fingerprinter()
+    {
+        DiskReader.ReadQuietly();
+        while (true)
+        {
+            long projectId;
+            lock (_toFingerprint)
+            {
+                if (_toFingerprint.Count == 0 || _stopping.IsCancellationRequested) { _fingerprinter = null; return; }
+                projectId = _toFingerprint.First();
+                _toFingerprint.Remove(projectId);
+            }
+            // A fingerprint is only a help for recognising files later: a problem here must not stop the app.
+            try { Fingerprint(projectId); }
+            catch (Exception) { }
+        }
+    }
 
     /// <summary>
     /// The fingerprint (SHA-256 of the contents) lets the app recognise a file that was copied, or moved in a way
     /// that changed its Windows file ID. Reading every file whole is the slow part of a check, so it is done
-    /// after the records are saved, smallest files first. Returns how many files were left because it was stopped;
-    /// files that cannot be read now (open in another program, or kept only online) are not counted.
+    /// after the records are saved, smallest files first. Files that cannot be read now (open in another program,
+    /// or kept only online) are tried again after the next check.
     /// </summary>
-    public int Fingerprint(long projectId)
+    public void Fingerprint(long projectId)
     {
-        lock (_oneAtATime)
+        lock (_fingerprintGate)
         {
-            var stopFingerprints = new CancellationTokenSource();
-            _fingerprinting = stopFingerprints;
-            if (Interrupted) stopFingerprints.Cancel();
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(stopFingerprints.Token, _stopping.Token);
+            var stop = _stopping.Token;
             var todo = files.Files(projectId).Where(f => f.Status == ItemStatus.Present && f.Sha256 is null && f.SizeBytes > 0)
                 .OrderBy(f => f.SizeBytes).ToList();
-            for (var i = 0; i < todo.Count; i++)
+            foreach (var f in todo)
             {
-                var f = todo[i];
-                if (stop.IsCancellationRequested || Interrupted) return todo.Count - i;
+                if (stop.IsCancellationRequested) return;
                 DiskItem? d;
                 try { d = DiskReader.Read(f.CurrentPath); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { continue; }
                 if (d is null || d.IsFolder || !Same(f, d)) continue; // changed since the check: the next check sees it
                 string? sha;
-                try { sha = DiskReader.TryHash(d, stop.Token); }
-                catch (OperationCanceledException) { return todo.Count - i; }
+                try { sha = DiskReader.TryHash(d, stop); }
+                catch (OperationCanceledException) { return; }
                 if (sha is null) continue;
                 lock (db.FileGate)
                 {
@@ -84,7 +102,6 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
                         files.SetFingerprint(f.Id, sha);
                 }
             }
-            return 0;
         }
     }
 
@@ -122,14 +139,20 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
     public void CancelAndWait()
     {
         _stopping.Cancel();
-        lock (_oneAtATime) _stopping = new CancellationTokenSource();
+        Thread? fingerprinter;
+        lock (_toFingerprint)
+        {
+            _toFingerprint.Clear();
+            fingerprinter = _fingerprinter;
+        }
+        fingerprinter?.Join();
+        lock (_oneAtATime) lock (_fingerprintGate) _stopping = new CancellationTokenSource();
     }
 
     /// <summary>Returns null if the user changed the records while the disk was being read, so the scan must start again.</summary>
     private ScanResult? Attempt(long projectId, Dictionary<DiskItem, string> read, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        _wantsAtCheck = Interlocked.Read(ref _wants);
         long changesBefore;
         lock (db.FileGate)
         {

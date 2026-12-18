@@ -176,7 +176,8 @@ public static class DiskReader
         if (item.IsFolder || item.CloudOnly) return null; // never trigger a cloud download
         try
         {
-            using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // Read once from start to end: Windows need not keep the file in memory afterwards.
+            using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
             // Read in pieces, so that closing the app does not have to wait for a very large file.
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = ArrayPool<byte>.Shared.Rent(1 << 17);
@@ -194,6 +195,19 @@ public static class DiskReader
             return after.Exists && after.Length == item.Size && after.LastWriteTimeUtc == item.ModifiedUtc ? hash : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentThread();
+    [DllImport("kernel32.dll")] private static extern bool SetThreadPriority(IntPtr thread, int priority);
+
+    /// <summary>
+    /// Lets this thread read the disk and use the processor only when nothing else wants them, as Windows' own
+    /// search indexing does. Used for reading whole files in the background.
+    /// </summary>
+    public static void ReadQuietly()
+    {
+        const int backgroundBegin = 0x00010000;
+        if (OperatingSystem.IsWindows()) SetThreadPriority(GetCurrentThread(), backgroundBegin);
     }
 
     public static FileIdentity Identity(string path) => OperatingSystem.IsWindows() ? WindowsIdentity(path) : LinuxIdentity(path);
