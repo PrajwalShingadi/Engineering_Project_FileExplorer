@@ -25,7 +25,7 @@ public sealed class TimeCard : Border
         BorderBrush = Ui.Colour("Line");
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(12);
-        Padding = new Thickness(14);
+        Padding = new Thickness(14, 12, 14, 12);
 
         // One line for the heading and the buttons, one for the total, then the bar and the time per task.
         var heading = Glance.Heading("Time spent");
@@ -37,14 +37,14 @@ public sealed class TimeCard : Border
         var copy = Ui.Button("Copy", Copy, "Quiet");
         copy.ToolTip = "Copy the entries as rows for a timesheet or Excel: date, project, task, hours, note";
         copy.Margin = new Thickness(0, 0, 4, 0);
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
+        var top = new DockPanel();
         Ui.Dock(top, _period, System.Windows.Controls.Dock.Right);
         Ui.Dock(top, copy, System.Windows.Controls.Dock.Right);
         Ui.Dock(top, log, System.Windows.Controls.Dock.Right);
         top.Children.Add(heading);
 
         _share.VerticalAlignment = VerticalAlignment.Bottom;
-        _share.Margin = new Thickness(10, 0, 0, 4);
+        _share.Margin = new Thickness(10, 0, 0, 3);
         _share.TextWrapping = TextWrapping.NoWrap;
         _share.TextTrimming = TextTrimming.CharacterEllipsis;
         _hours = Ui.Button("", () => TimeActions.WorkingWeek(_session), "Quiet");

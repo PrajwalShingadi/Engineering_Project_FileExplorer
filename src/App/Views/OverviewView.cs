@@ -81,7 +81,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        _time.Margin = new Thickness(0, 0, 0, 12);
+        _time.Margin = new Thickness(0, 0, 0, 10);
         right.Children.Add(_time);
         var datePart = new DockPanel();
         Ui.Dock(datePart, Glance.Heading("Dates: inputs received, outputs given, Q&A submitted"), System.Windows.Controls.Dock.Top);
@@ -91,7 +91,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         var dateCard = Ui.Card(datePart, 12);
         Grid.SetRow(dateCard, 1);
         var noteCard = Ui.Card(_dateNotes, 12);
-        noteCard.Margin = new Thickness(0, 12, 0, 0);
+        noteCard.Margin = new Thickness(0, 10, 0, 0);
         Grid.SetRow(noteCard, 2);
         right.Children.Add(dateCard);
         right.Children.Add(noteCard);
