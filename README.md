@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.7. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.8. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -50,7 +50,8 @@ If the build fails, send `build-log.txt`.
    - **Sections** (optional): sort mails by topic or by who they are with, for example Client or Supplier. Each section
      is a folder inside the mail folder. **More → New section…** makes one; the list at the top left then shows one
      section at a time. Without sections, all mails are shown together. Each section has one of 12 colours, chosen
-     when it is made or later under **More → Section colour…**; mails show their section in that colour.
+     when it is made or later under **More → Section colour…**; a mail's dot and bubble on the timeline take its
+     section's colour.
    - **Sent or received** is offered from the section or folder name (Sent, Sent items, Outbox → Sent; Inbox,
      Received → Received) or from your own address. Check it before saving. **Reply to** links a mail to the
      earlier mail it answers.
@@ -73,7 +74,8 @@ If the build fails, send `build-log.txt`.
   Both show on the Map tab only.
 
 ## Places
-- The panel on the left lists Desktop, Downloads, Documents, Pictures and the drives. Click one to see what is in it:
+- The panel on the left lists Desktop, Downloads, Documents, Pictures and the drives, with how much each drive has
+  free. Click one to see what is in it:
   folders first, then files with the newest first. Double-click a folder to go in, ↑ to go up, a file to open it.
 - Drag a file or folder from it onto a folder of the map to copy it there. Or select a folder on the map, then
   right-click the file → **Copy into "folder"**. The original stays where it is, and nothing is written over.

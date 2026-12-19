@@ -13,7 +13,8 @@ namespace ProjectFileTracker.Desktop;
 /// </summary>
 public sealed class PlacesPanel : DockPanel
 {
-    public sealed record Place(string Name, string Path, string Sign);
+    /// <param name="Used">For a drive: the share of it in use, 0 to 1; otherwise null.</param>
+    public sealed record Place(string Name, string Path, string Sign, string? Detail = null, double? Used = null);
 
     /// <summary>One file or folder in the list.</summary>
     public sealed record Entry(string Path, string Name, bool IsFolder, DateTime ModifiedUtc, long Size)
@@ -130,7 +131,7 @@ public sealed class PlacesPanel : DockPanel
     {
         _places.Children.Clear();
         foreach (var place in Places()) _places.Children.Add(PlaceButton(place));
-        if (_folder is null && Places().FirstOrDefault(p => p.Name == "Downloads") is { } downloads) Show(downloads.Path);
+        if (_folder is null) Clear();
     }
 
     /// <summary>The usual folders of the user, then every drive that is ready.</summary>
@@ -157,25 +158,80 @@ public sealed class PlacesPanel : DockPanel
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
             var letter = drive.Name.TrimEnd('\\');
-            list.Add(new Place($"{label} ({letter})", drive.RootDirectory.FullName, "◫"));
+            string? detail = null;
+            double? used = null;
+            try
+            {
+                if (drive.DriveType != DriveType.Network && drive.TotalSize > 0)
+                {
+                    detail = $"{Ui.Size(drive.AvailableFreeSpace)} free of {Ui.Size(drive.TotalSize)}";
+                    used = 1 - (double)drive.TotalFreeSpace / drive.TotalSize;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            list.Add(new Place($"{label} ({letter})", drive.RootDirectory.FullName, "◫", detail, used));
         }
         return list;
     }
 
     private Button PlaceButton(Place place)
     {
-        var content = new DockPanel();
-        var sign = new TextBlock { Text = place.Sign, Width = 20, Foreground = Ui.Colour("Accent"), FontSize = 13 };
+        var content = new DockPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
+        var sign = new TextBlock { Text = place.Sign, Width = 20, Foreground = Ui.Colour("Accent"), FontSize = 13, VerticalAlignment = VerticalAlignment.Top };
         Dock(content, sign, System.Windows.Controls.Dock.Left);
-        content.Children.Add(new TextBlock { Text = place.Name, TextTrimming = TextTrimming.CharacterEllipsis });
+        var words = new StackPanel();
+        words.Children.Add(new TextBlock { Text = place.Name, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (place.Used is { } used)
+        {
+            // How full the drive is, as File Explorer shows it; red when nearly full.
+            var bar = new Grid { Height = 5, Margin = new Thickness(0, 3, 0, 2) };
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(used, 0, 1), GridUnitType.Star) });
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - Math.Clamp(used, 0, 1), GridUnitType.Star) });
+            bar.Children.Add(new Border { Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(2) });
+            Grid.SetColumnSpan(bar.Children[0], 2);
+            var fill = new Border { Background = used > 0.9 ? new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26)) : Ui.Colour("Accent"), CornerRadius = new CornerRadius(2) };
+            bar.Children.Add(fill);
+            words.Children.Add(bar);
+        }
+        if (place.Detail is not null) words.Children.Add(Ui.Muted(place.Detail, 11));
+        content.Children.Add(words);
         var button = Ui.Button("", () => Show(place.Path), "Quiet");
         button.Content = content;
-        button.HorizontalContentAlignment = HorizontalAlignment.Left;
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.Margin = new Thickness(-8, 0, 0, 0);
+        button.Margin = new Thickness(-8, 0, 0, 2);
         button.Padding = new Thickness(8, 3, 8, 3);
         button.ToolTip = place.Path;
+        button.Tag = place.Path;
         return button;
+    }
+
+    /// <summary>Marks the place that holds the folder shown.</summary>
+    private void MarkPlace()
+    {
+        var best = _places.Children.OfType<Button>()
+            .Where(b => _folder is not null && b.Tag is string p && (PathUtil.Same(p, _folder) || PathUtil.IsUnder(_folder, p)))
+            .OrderByDescending(b => ((string)b.Tag).Length).FirstOrDefault();
+        foreach (var b in _places.Children.OfType<Button>())
+        {
+            b.Background = b == best ? Ui.Colour("AccentSoft") : Brushes.Transparent;
+            b.FontWeight = b == best ? FontWeights.SemiBold : FontWeights.Normal;
+            b.Foreground = b == best ? Ui.Colour("Ink") : Ui.Colour("Muted");
+        }
+    }
+
+    /// <summary>Nothing chosen yet: the list stays empty until a place is clicked.</summary>
+    private void Clear()
+    {
+        _loads++;
+        _folder = null;
+        _where.Text = "";
+        _where.ToolTip = null;
+        _up.IsEnabled = false;
+        _list.ItemsSource = null;
+        _empty.Text = "Click a place above to see what is in it.";
+        _empty.Visibility = Visibility.Visible;
+        MarkPlace();
     }
 
     // ---- the list ----
@@ -188,6 +244,7 @@ public sealed class PlacesPanel : DockPanel
         _where.Text = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } n ? n : folder;
         _where.ToolTip = folder;
         _up.IsEnabled = Directory.GetParent(folder) is not null;
+        MarkPlace();
         _empty.Text = "Reading…";
         _list.ItemsSource = null;
         List<Entry>? entries = null;
