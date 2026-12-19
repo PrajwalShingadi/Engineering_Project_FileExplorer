@@ -5,7 +5,8 @@ public enum FolderRole { Default, Custom, Template, Mail }
 public enum TargetType { Project, Folder, File, Email, Task, DatedEvent, Milestone }
 public enum TimeLabel { DetectedAt, RecordedAt, EnteredDate }
 public enum EmailDirection { Sent, Received }
-public enum WorkStatus { NotStarted, InProgress, Done }
+/// <summary>Cancelled tasks stay in the records and history but no longer count, since nothing is ever deleted.</summary>
+public enum WorkStatus { NotStarted, InProgress, Done, Cancelled }
 public enum PromptStatus { Pending, Confirmed, Rejected, Expired }
 
 public enum EventKind
@@ -77,14 +78,21 @@ public sealed record EmailThreadNode(Email Email, List<EmailThreadNode> Replies)
 public sealed record ProjectTask(long Id, long ProjectId, string Title, string Description, DateOnly? DueDate, WorkStatus Status,
     long? MilestoneId, DateTime RecordedAtUtc)
 {
-    public bool IsOverdueOn(DateOnly today) => Status != WorkStatus.Done && DueDate is { } d && d < today;
+    public bool IsOpen => Status is WorkStatus.NotStarted or WorkStatus.InProgress;
+    public bool IsOverdueOn(DateOnly today) => IsOpen && DueDate is { } d && d < today;
 }
 
 public sealed record Milestone(long Id, long ProjectId, string Name, int Percent, DateOnly? TargetDate, DateOnly? ReachedDate);
 
 public sealed record MilestoneProgress(Milestone Milestone, int DoneTasks, int TotalTasks, double Earned);
 
-public sealed record Progress(double Percent, int AssignedPercent, int TasksWithoutMilestone, List<MilestoneProgress> Milestones, string Basis);
+/// <param name="Planned">The share of the project whose milestones were due by today; null when no milestone has a target date.</param>
+public sealed record Progress(double Percent, int AssignedPercent, int TasksWithoutMilestone, List<MilestoneProgress> Milestones, string Basis,
+    double? Planned = null)
+{
+    /// <summary>How far progress is behind what was planned by today, in percent; 0 when on track or not planned.</summary>
+    public double Behind => Planned is { } planned && planned - Percent > 0.5 ? planned - Percent : 0;
+}
 
 public sealed record DatedEvent(long Id, long ProjectId, string Kind, DateOnly EnteredDate, DateTime RecordedAtUtc, long? TrackedFileId,
     long? CorrectsId, bool IsCorrected);

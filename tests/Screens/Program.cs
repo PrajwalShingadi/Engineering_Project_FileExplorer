@@ -143,14 +143,15 @@ public static class Program
             tabs.SelectedIndex = i + 1;
             Pump();
             if (i == 1 && ((TabItem)tabs.SelectedItem).Tag is EmailsView mailsView) CheckMails(app, window, tracker, project, mailsView);
-            if (i == 2) Find<DataGrid>((DependencyObject)((TabItem)tabs.SelectedItem).Content).First().SelectedIndex = 0;
+            if (i == 2 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasksView) tasksView.Select(tracker.Tasks.List(project.Id).First().Id);
+            if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is ProgressView progressView) progressView.Select(tracker.Milestones.List(project.Id).First().Id);
             Pump();
             Save(window, names[i]);
         }
 
         tabs.SelectedIndex = 3;
         Pump();
-        Dialog(app, window, "10 task window", () => Click(Find<Button>(window).First(b => b.Content as string == "+  Add task")));
+        Dialog(app, window, "10 task window", () => Click(Find<Button>((DependencyObject)((TabItem)tabs.SelectedItem).Content).First(b => b.Content as string == "More…")));
 
         Field<TextBox>(window, "_query").Text = "cable";
         Call(window, "RunSearch");
@@ -202,6 +203,7 @@ public static class Program
         Call(window, "RunSearch");
         TryPreviewAndMenu(window, tracker, project, map);
         TryPlaces(window, tracker, project, map, work);
+        TryWorkTabs(window, tracker, project, map);
         TryMailFolder(window, tracker, map, work);
         TryRemove(window, tracker, map, work);
         window.Close();
@@ -378,6 +380,64 @@ public static class Program
         tabs.SelectedIndex = 0;
         Pump();
         if (!places.IsVisible) Problems.Add("The Places panel did not come back on the map.");
+    }
+
+    /// <summary>
+    /// Overview, Tasks and Progress: the overview lists what needs attention, a task is added from the quick box,
+    /// ticked off and cancelled, and a milestone is marked reached from its card.
+    /// </summary>
+    private static void TryWorkTabs(MainWindow window, Tracker t, Project project, MapView map)
+    {
+        var tabs = Field<TabControl>(window, "_tabs");
+        map.Select(new MapKey(project.Id, TargetType.Project, project.Id), true);
+        tabs.SelectedIndex = 1;
+        Pump();
+        var overview = (OverviewView)((TabItem)tabs.SelectedItem).Tag;
+        var attention = Field<StackPanel>(overview, "_attention");
+        var tiles = Field<Grid>(overview, "_tiles");
+        if (tiles.Children.Count != 4) Problems.Add($"The overview shows {tiles.Children.Count} tiles instead of 4.");
+        var summary = t.Summaries.Summary(project.Id, DateOnly.FromDateTime(DateTime.Today));
+        if (summary.Attention.Count > 0 && attention.Children.Count != Math.Min(30, summary.Attention.Count))
+            Problems.Add("The overview's Needs attention list does not match the summary.");
+        Console.WriteLine($"OVERVIEW {summary.OpenTasks} open, {summary.OverdueTasks} overdue, attention: " + string.Join(" | ", summary.Attention.Select(a => a.What + " (" + a.Why + ")")));
+        Save(window, "24 overview at a glance");
+
+        tabs.SelectedIndex = 3;
+        Pump();
+        var tasks = (TasksView)((TabItem)tabs.SelectedItem).Tag;
+        Field<TextBox>(tasks, "_quick").Text = "Order cable drums";
+        Call(tasks, "QuickAdd");
+        Pump();
+        var added = t.Tasks.List(project.Id).FirstOrDefault(x => x.Title == "Order cable drums");
+        if (added is null) { Problems.Add("The quick box did not add a task."); return; }
+        if (Field<Dictionary<long, Border>>(tasks, "_rows").Count != t.Tasks.List(project.Id).Count)
+            Problems.Add("The task list does not show every task.");
+        Save(window, "25 tasks grouped");
+        Call(tasks, "SetStatus", added.Id, WorkStatus.Done);
+        Pump();
+        if (t.Tasks.Get(added.Id).Status != WorkStatus.Done) Problems.Add("Ticking a task off did not mark it done.");
+        Ui.AskHook = _ => true;
+        Call(tasks, "Cancel", added.Id);
+        Ui.AskHook = null;
+        Pump();
+        if (t.Tasks.Get(added.Id).Status != WorkStatus.Cancelled) Problems.Add("Cancel task did not cancel the task.");
+        Save(window, "26 tasks with a cancelled one");
+
+        tabs.SelectedIndex = 4;
+        Pump();
+        var progress = (ProgressView)((TabItem)tabs.SelectedItem).Tag;
+        var milestone = t.Milestones.List(project.Id).First();
+        progress.Select(milestone.Id);
+        Pump();
+        Save(window, "27 progress with milestone cards");
+        Call(progress, "SetReached", milestone.Id, true);
+        Pump();
+        if (t.Milestones.Get(milestone.Id).ReachedDate is null) Problems.Add("Mark reached did not mark the milestone reached.");
+        Console.WriteLine($"PROGRESS {t.Milestones.Progress(project.Id).Percent:0.#}% after marking {milestone.Name} reached");
+        Call(progress, "SetReached", milestone.Id, false);
+        Pump();
+        tabs.SelectedIndex = 0;
+        Pump();
     }
 
     /// <summary>A project whose Emails folder was deleted and whose mails are in "Email": the mails are still found.</summary>

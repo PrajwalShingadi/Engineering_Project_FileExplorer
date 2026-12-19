@@ -1,92 +1,283 @@
+using System.Windows.Input;
+
 namespace ProjectFileTracker.Desktop;
 
+/// <summary>
+/// How far the project is: one big percentage with a mark for where it was planned to be by today, then each
+/// milestone with its share, its own bar, where it stands and its tasks.
+/// </summary>
 public sealed class ProgressView : DockPanel, IProjectView, ISelects
 {
-    private sealed record Row(long Id, string Name, string Share, string Tasks, string Earned, string Target, string Reached);
-
     private readonly Session _session;
-    private readonly ProgressBar _bar = new() { Maximum = 100, Margin = new Thickness(0, 4, 0, 10) };
-    private readonly TextBlock _percent = Ui.Text("", true, 30);
-    private readonly TextBlock _summary = Ui.Text();
-    private readonly DataGrid _grid = Ui.Table(("Milestone", "Name", 0), ("Share", "Share", 60), ("Tasks done", "Tasks", 90),
-        ("Earned", "Earned", 70), ("Target date", "Target", 100), ("Reached", "Reached", 100));
+    private readonly TextBlock _percent = new() { FontSize = 34, FontWeight = FontWeights.SemiBold };
+    private readonly ContentControl _bar = new();
+    private readonly WrapPanel _state = new() { Margin = new Thickness(0, 2, 0, 0) };
+    private readonly TextBlock _summary = Ui.Muted("", 12);
+    private readonly StackPanel _list = new() { Focusable = true, Background = Brushes.Transparent };
+    private readonly StackPanel _detail = new();
     private readonly NotesPanel _notes;
+    private readonly Dictionary<long, Border> _rows = new();
+    private List<long> _order = new();
     private Project? _project;
-    private bool _loading;
+    private long? _selected;
 
     public ProgressView(Session session)
     {
         _session = session;
         Margin = new Thickness(14);
         _notes = new NotesPanel(session);
-        var head = new StackPanel();
-        _percent.Margin = new Thickness(0);
-        head.Children.Add(_percent);
-        head.Children.Add(_bar);
-        head.Children.Add(_summary);
-        head.Children.Add(Ui.Bar(Ui.Button("+  Add milestone", () => Edit(null), "Primary"),
-            Ui.Button("Edit or mark reached…", () => Edit(Selected()))));
+        _summary.TextWrapping = TextWrapping.Wrap;
+
+        var number = new StackPanel { Margin = new Thickness(0, 0, 22, 0), VerticalAlignment = VerticalAlignment.Center };
+        number.Children.Add(_percent);
+        number.Children.Add(Ui.Muted("done", 12));
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(_bar);
+        words.Children.Add(_state);
+        words.Children.Add(_summary);
+        var add = Ui.Button("+  Add milestone", () => Edit(null), "Primary");
+        add.VerticalAlignment = VerticalAlignment.Top;
+        add.Margin = new Thickness(18, 0, 0, 0);
+        var head = new DockPanel();
+        Ui.Dock(head, number, System.Windows.Controls.Dock.Left);
+        Ui.Dock(head, add, System.Windows.Controls.Dock.Right);
+        head.Children.Add(words);
         var top = Ui.Card(head);
         top.Margin = new Thickness(0, 0, 0, 12);
         Ui.Dock(this, top, System.Windows.Controls.Dock.Top);
-        Children.Add(Ui.Split(Ui.Card(_grid, 8), Ui.Card(_notes), 2, 1));
-        _grid.SelectionChanged += (_, _) => { if (!_loading) Ui.Try(ShowNotes); };
+
+        var listPart = new DockPanel();
+        Ui.Dock(listPart, Glance.Heading("Milestones"), System.Windows.Controls.Dock.Top);
+        listPart.Children.Add(new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+        var detail = new DockPanel();
+        Ui.Dock(detail, _detail, System.Windows.Controls.Dock.Top);
+        detail.Children.Add(_notes);
+        Children.Add(Ui.Split(Ui.Card(listPart, 12), Ui.Card(detail), 1.6, 1));
+
+        _list.KeyDown += (_, e) =>
+        {
+            var at = _selected is { } id ? _order.IndexOf(id) : -1;
+            if (e.Key == Key.Down && _order.Count > 0) { e.Handled = true; Choose(_order[Math.Min(at + 1, _order.Count - 1)]); }
+            else if (e.Key == Key.Up && _order.Count > 0) { e.Handled = true; Choose(_order[Math.Max(at - 1, 0)]); }
+            else if (e.Key == Key.Enter && at >= 0) { e.Handled = true; Ui.Try(() => Edit(Selected())); }
+        };
     }
 
     private Project Current => _project ?? throw new InvalidOperationException("Choose a project first.");
 
-    private Milestone Selected() => _grid.SelectedItem is Row r
-        ? _session.Tracker.Milestones.Get(r.Id) : throw new InvalidOperationException("Select a milestone first.");
+    private Milestone Selected() => _selected is { } id
+        ? _session.Tracker.Milestones.Get(id) : throw new InvalidOperationException("Select a milestone first.");
 
     public void Reload(Project project)
     {
-        _loading = true;
-        var selected = _project?.Id == project.Id ? (_grid.SelectedItem as Row)?.Id : null;
+        if (_project?.Id != project.Id) _selected = null;
         _project = project;
-        var p = _session.Tracker.Milestones.Progress(project.Id);
-        _bar.Value = p.Percent;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var p = _session.Tracker.Milestones.Progress(project.Id, today);
+        var behind = p.Behind > 0;
         _percent.Text = $"{p.Percent:0.#}%";
-        _summary.Text = p.Basis;
+        _percent.Foreground = behind ? Glance.LateInk : Ui.Colour("Ink");
+        _bar.Content = Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Accent"), 10, p.Planned);
+
+        _state.Children.Clear();
+        if (p.Planned is { } planned)
+        {
+            _state.Children.Add(Glance.Chip(behind ? $"{p.Behind:0.#}% behind plan" : "On track", behind ? "Behind" : "On track", 12));
+            _state.Children.Add(new TextBlock
+            {
+                Text = $"{planned:0.#}% was planned by today, from the milestones' target dates. The dark mark on the bar shows it.",
+                FontSize = 12, Foreground = Ui.Colour("Muted"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
+            });
+        }
+        var lines = new List<string> { p.Milestones.Count == 0 ? p.Basis + ". Add milestones to weigh parts of the project." : p.Basis + "." };
         if (p.Milestones.Count > 0)
         {
-            if (p.AssignedPercent < 100) _summary.Text += $"\n{100 - p.AssignedPercent}% of the project is not yet given to a milestone.";
-            if (p.TasksWithoutMilestone > 0) _summary.Text += $"\n{p.TasksWithoutMilestone} task(s) have no milestone and do not count.";
+            if (p.AssignedPercent < 100) lines.Add($"{100 - p.AssignedPercent}% of the project is not yet given to a milestone, so progress cannot reach 100%.");
+            if (p.TasksWithoutMilestone > 0) lines.Add($"{Glance.Count(p.TasksWithoutMilestone, "task has", "tasks have")} no milestone and do not count.");
+            if (p.Planned is null) lines.Add("Give milestones a target date to see whether the project is on track.");
         }
-        var rows = p.Milestones.Select(m => new Row(m.Milestone.Id, m.Milestone.Name, m.Milestone.Percent + "%",
-            $"{m.DoneTasks} of {m.TotalTasks}", $"{m.Earned:0.#}%", Time.Show(m.Milestone.TargetDate), Time.Show(m.Milestone.ReachedDate))).ToList();
-        _grid.ItemsSource = rows;
-        _grid.SelectedItem = rows.FirstOrDefault(r => r.Id == selected);
-        _loading = false;
-        ShowNotes();
+        _summary.Text = string.Join("\n", lines);
+        _summary.Margin = new Thickness(0, 6, 0, 0);
+
+        _list.Children.Clear();
+        _rows.Clear();
+        _order = p.Milestones.Select(m => m.Milestone.Id).ToList();
+        foreach (var m in p.Milestones)
+        {
+            var row = Row(m, today);
+            _rows[m.Milestone.Id] = row;
+            _list.Children.Add(row);
+        }
+        if (p.Milestones.Count == 0)
+            _list.Children.Add(Ui.Muted("No milestones yet. A milestone is a part of the project with a share in percent, such as \"Design approval, 30%\". " +
+                                        "Its tasks fill it up; marking it reached gives the whole share.", 12.5));
+        if (_selected is { } s && !_rows.ContainsKey(s)) _selected = null;
+        Mark();
+        ShowDetail(p, today);
     }
 
-    public void Select(long id)
+    public void Select(long id) => Choose(_rows.ContainsKey(id) ? id : null);
+
+    // ---- the milestones ----
+
+    private Border Row(MilestoneProgress m, DateOnly today)
     {
-        var row = _grid.Items.Cast<Row>().FirstOrDefault(r => r.Id == id);
-        _grid.SelectedItem = row;
-        if (row is not null) _grid.ScrollIntoView(row);
+        var state = MilestoneService.State(m, today);
+        var (ink, _) = Glance.Colours(state);
+        var filled = m.Milestone.ReachedDate is not null ? 100 : m.TotalTasks == 0 ? 0 : 100.0 * m.DoneTasks / m.TotalTasks;
+
+        var name = new TextBlock { Text = m.Milestone.Name, FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var chips = new StackPanel { Orientation = Orientation.Horizontal };
+        chips.Children.Add(Glance.Chip(state));
+        var share = Glance.Chip($"{m.Milestone.Percent}% of project", "Share");
+        share.Margin = new Thickness(0);
+        chips.Children.Add(share);
+        var top = new DockPanel();
+        Ui.Dock(top, chips, System.Windows.Controls.Dock.Right);
+        top.Children.Add(name);
+
+        var when = m.Milestone.ReachedDate is { } r ? $"Reached {Time.Show(r)}"
+            : m.Milestone.TargetDate is { } d ? $"Target {Time.Show(d)} ({Days(d, today)})" : "No target date";
+        var tasks = m.TotalTasks == 0 ? "No tasks yet" : $"{m.DoneTasks} of {m.TotalTasks} tasks done";
+        var facts = Ui.Muted($"{tasks}  ·  {when}  ·  earned {m.Earned:0.#} of {m.Milestone.Percent}%", 11.5);
+
+        var body = new StackPanel();
+        body.Children.Add(top);
+        body.Children.Add(Glance.Bar(filled, ink, 6));
+        body.Children.Add(facts);
+        var row = new Border
+        {
+            Child = body, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 0, 6),
+            BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(1), Background = Brushes.Transparent, Cursor = Cursors.Hand
+        };
+        var id = m.Milestone.Id;
+        row.MouseLeftButtonDown += (_, e) =>
+        {
+            Choose(id);
+            _list.Focus();
+            if (e.ClickCount == 2) Ui.Try(() => Edit(Selected()));
+        };
+        row.MouseRightButtonDown += (_, _) => Choose(id);
+        row.ContextMenu = Ui.Menu();
+        row.ContextMenuOpening += (_, _) => Ui.Try(() =>
+        {
+            var menu = row.ContextMenu;
+            menu.Items.Clear();
+            Ui.Entry(menu, "Edit…", () => Edit(_session.Tracker.Milestones.Get(id)), "Enter");
+            var reached = _session.Tracker.Milestones.Get(id).ReachedDate is not null;
+            Ui.Entry(menu, reached ? "Mark not reached" : "Mark reached today", () => SetReached(id, !reached));
+            Ui.Entry(menu, "View history", () => _session.ShowHistory(TargetType.Milestone, id, m.Milestone.Name));
+        });
+        return row;
     }
 
-    private void ShowNotes()
+    private static string Days(DateOnly d, DateOnly today)
     {
-        if (_grid.SelectedItem is Row r) _notes.SetTarget(Current.Id, TargetType.Milestone, r.Id, "Milestone notes");
-        else _notes.Clear("Select a milestone to see its notes");
+        var days = d.DayNumber - today.DayNumber;
+        return days switch { < -1 => $"{-days} days late", -1 => "1 day late", 0 => "today", 1 => "tomorrow", _ => $"in {days} days" };
+    }
+
+    private void Choose(long? id)
+    {
+        _selected = id;
+        Mark();
+        if (_project is not null)
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            ShowDetail(_session.Tracker.Milestones.Progress(_project.Id, today), today);
+        }
+        if (id is { } i && _rows.TryGetValue(i, out var row)) row.BringIntoView();
+    }
+
+    private void Mark()
+    {
+        foreach (var (id, row) in _rows)
+        {
+            var on = id == _selected;
+            row.Background = on ? Ui.Colour("AccentSoft") : Brushes.Transparent;
+            row.BorderBrush = on ? Ui.Colour("Accent") : Ui.Colour("Line");
+        }
+    }
+
+    // ---- the selected milestone ----
+
+    private void ShowDetail(Progress p, DateOnly today)
+    {
+        _detail.Children.Clear();
+        if (_selected is not { } id || p.Milestones.FirstOrDefault(x => x.Milestone.Id == id) is not { } m)
+        {
+            _detail.Children.Add(Ui.Muted("Select a milestone to see its tasks and notes.", 12.5));
+            _notes.Clear("Milestone notes");
+            return;
+        }
+        var t = _session.Tracker;
+        _detail.Children.Add(Ui.Text(m.Milestone.Name, true, 16));
+        var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        chips.Children.Add(Glance.Chip(MilestoneService.State(m, today)));
+        chips.Children.Add(Glance.Chip($"{m.Milestone.Percent}% of project", "Share"));
+        _detail.Children.Add(chips);
+
+        var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        if (m.Milestone.ReachedDate is null) actions.Children.Add(Ui.Button("✓  Mark reached today", () => SetReached(id, true), "Primary"));
+        else actions.Children.Add(Ui.Button("Mark not reached", () => SetReached(id, false)));
+        actions.Children.Add(Ui.Button("Edit…", () => Edit(Selected())));
+        _detail.Children.Add(actions);
+
+        var mine = t.Tasks.List(m.Milestone.ProjectId).Where(x => x.MilestoneId == id).ToList();
+        _detail.Children.Add(Ui.Muted(mine.Count == 0 ? "No tasks in this milestone yet. Add them on the Tasks tab, or mark the milestone reached when it is done."
+            : $"Tasks ({m.DoneTasks} of {m.TotalTasks} done). Click one to open it.", 12));
+        var tasks = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var task in mine)
+        {
+            var line = new DockPanel { Margin = new Thickness(0, 1, 0, 1), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            var status = TaskService.Words(task.Status);
+            var chip = Glance.Chip(task.IsOverdueOn(today) ? TaskService.When(task, today) : status, task.IsOverdueOn(today) ? "Late" : status, 10.5);
+            chip.Margin = new Thickness(6, 0, 0, 0);
+            Ui.Dock(line, chip, System.Windows.Controls.Dock.Right);
+            line.Children.Add(new TextBlock
+            {
+                Text = task.Title, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = task.IsOpen ? Ui.Colour("Ink") : Ui.Colour("Muted"),
+                TextDecorations = task.IsOpen ? null : TextDecorations.Strikethrough
+            });
+            var taskId = task.Id;
+            line.MouseLeftButtonUp += (_, _) => _session.Go(m.Milestone.ProjectId, TargetType.Task, taskId);
+            tasks.Children.Add(line);
+        }
+        _detail.Children.Add(new ScrollViewer { Content = tasks, MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        _detail.Children.Add(new Border { Height = 1, Background = Ui.Colour("Line"), Margin = new Thickness(0, 10, 0, 10) });
+        _notes.SetTarget(Current.Id, TargetType.Milestone, id, "Milestone notes");
+    }
+
+    // ---- changes ----
+
+    private void SetReached(long id, bool reached)
+    {
+        var m = _session.Tracker.Milestones.Get(id);
+        _session.Tracker.Milestones.Update(id, m.Name, m.Percent, m.TargetDate, reached ? DateOnly.FromDateTime(DateTime.Today) : null);
+        _selected = id;
+        _session.Refresh();
     }
 
     private void Edit(Milestone? m)
     {
         var project = Current;
+        var others = _session.Tracker.Milestones.List(project.Id).Where(x => x.Id != m?.Id).Sum(x => x.Percent);
         var dialog = new FormDialog(m is null ? "Add milestone" : "Edit milestone");
         var name = dialog.AddText("Name", m?.Name ?? "");
-        var share = dialog.AddText("Share of the whole project, in percent", m?.Percent.ToString() ?? "");
+        var share = dialog.AddText($"Share of the whole project, in percent ({100 - others}% is free)", m?.Percent.ToString() ?? (100 - others).ToString());
         var target = dialog.AddDate("Target date (optional)", m?.TargetDate);
         var reached = m is null ? null : dialog.AddDate("Reached on (leave empty if not reached)", m.ReachedDate);
+        long? made = null;
         if (dialog.Run(() =>
             {
                 if (!int.TryParse(share.Text.Trim().TrimEnd('%'), out var percent)) throw new ArgumentException("Enter the share as a whole number.");
-                if (m is null) _session.Tracker.Milestones.Add(project.Id, name.Text, percent, Ui.Date(target));
+                if (m is null) made = _session.Tracker.Milestones.Add(project.Id, name.Text, percent, Ui.Date(target)).Id;
                 else _session.Tracker.Milestones.Update(m.Id, name.Text, percent, Ui.Date(target), Ui.Date(reached!));
             }))
+        {
+            _selected = made ?? m?.Id;
             _session.Refresh();
+        }
     }
 }

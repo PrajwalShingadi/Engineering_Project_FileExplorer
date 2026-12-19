@@ -61,7 +61,47 @@ public sealed class TaskService(SqliteConnection db, TimelineService timeline)
         });
     }
 
-    public static string Words(WorkStatus s) => s switch { WorkStatus.NotStarted => "Not started", WorkStatus.InProgress => "In progress", _ => "Done" };
+    public static string Words(WorkStatus s) => s switch
+    {
+        WorkStatus.NotStarted => "Not started", WorkStatus.InProgress => "In progress", WorkStatus.Cancelled => "Cancelled", _ => "Done"
+    };
+
+    /// <summary>Changes only the status, as the quick buttons do. The change is on the timeline like any edit.</summary>
+    public void SetStatus(long taskId, WorkStatus status)
+    {
+        var t = Get(taskId);
+        Update(taskId, t.Title, t.Description, t.DueDate, status, t.MilestoneId, LinkedFiles(taskId));
+    }
+
+    /// <summary>When a task is due, in words: "3 days late", "Due today", "In 4 days" or the date.</summary>
+    public static string When(ProjectTask t, DateOnly today)
+    {
+        if (t.DueDate is not { } d) return "No due date";
+        if (!t.IsOpen) return Time.Show(d);
+        var days = d.DayNumber - today.DayNumber;
+        return days switch
+        {
+            < -1 => $"{-days} days late",
+            -1 => "1 day late",
+            0 => "Due today",
+            1 => "Due tomorrow",
+            <= 7 => $"In {days} days",
+            _ => Time.Show(d)
+        };
+    }
+
+    /// <summary>The groups of the task list, in the order they are shown.</summary>
+    public static readonly string[] Groups = { "Overdue", "Today", "Next 7 days", "Later", "No due date", "Done", "Cancelled" };
+
+    /// <summary>Which group of the task list a task is in: what needs doing first comes first.</summary>
+    public static string GroupOf(ProjectTask t, DateOnly today)
+    {
+        if (t.Status == WorkStatus.Done) return "Done";
+        if (t.Status == WorkStatus.Cancelled) return "Cancelled";
+        if (t.DueDate is not { } d) return "No due date";
+        var days = d.DayNumber - today.DayNumber;
+        return days < 0 ? "Overdue" : days == 0 ? "Today" : days <= 7 ? "Next 7 days" : "Later";
+    }
 
     private string Validate(long projectId, string title, long? milestoneId)
     {

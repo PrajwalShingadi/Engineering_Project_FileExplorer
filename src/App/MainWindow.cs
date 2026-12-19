@@ -60,7 +60,7 @@ public sealed class MainWindow : Window
     {
         _tracker = tracker;
         _watch = watch;
-        _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches);
+        _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches, (p, type, id) => Ui.Try(() => Go(p, type, id)));
         Ui.Dress(this);
         Title = $"{Ui.AppName} {Ui.Version}";
         Width = Math.Min(1380, SystemParameters.WorkArea.Width);
@@ -76,7 +76,7 @@ public sealed class MainWindow : Window
         _results = new SearchView(_session, Reveal) { Visibility = Visibility.Collapsed };
         _timeline = new TimelineView(_session);
         _mapTab = Tab("Map", _map);
-        _overviewTab = Tab("Overview", new OverviewView(_session), 640, 600);
+        _overviewTab = Tab("Overview", new OverviewView(_session), 640, 680);
         _emailsTab = Tab("Emails", new EmailsView(_session), 640, 580);
         _tasksTab = Tab("Tasks", new TasksView(_session), 640, 530);
         _progressTab = Tab("Progress", new ProgressView(_session), 640, 500);
@@ -476,6 +476,23 @@ public sealed class MainWindow : Window
             default:
                 OpenRecord(project, _overviewTab, hit.Id);
                 break;
+        }
+    }
+
+    /// <summary>Opens a record from another screen, such as the Overview's "Needs attention" list.</summary>
+    private void Go(long projectId, TargetType type, long id)
+    {
+        var project = new MapKey(projectId, TargetType.Project, projectId);
+        switch (type)
+        {
+            case TargetType.Folder or TargetType.File:
+                Switch(_mapTab);
+                _map.Select(new MapKey(projectId, type, id));
+                break;
+            case TargetType.Email: OpenRecord(project, _emailsTab, id); break;
+            case TargetType.Task: OpenRecord(project, _tasksTab, id); break;
+            case TargetType.Milestone: OpenRecord(project, _progressTab, id); break;
+            default: OpenRecord(project, _overviewTab, id); break;
         }
     }
 
