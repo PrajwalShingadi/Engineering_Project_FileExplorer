@@ -201,6 +201,7 @@ public static class Program
         Field<TextBox>(window, "_query").Text = "";
         Call(window, "RunSearch");
         TryPreviewAndMenu(window, tracker, project, map);
+        TryPlaces(window, tracker, project, map, work);
         TryMailFolder(window, tracker, map, work);
         TryRemove(window, tracker, map, work);
         window.Close();
@@ -285,14 +286,94 @@ public static class Program
         Pump();
         Call(map, "FillMenu");
         var canvas = Find<MapCanvas>(window).First();
-        if (!canvas.ContextMenu!.Items.OfType<MenuItem>().Any(m => m.Header as string == "Windows menu…" && m.IsEnabled))
-            Problems.Add("The right-click menu has no Windows menu.");
+        var headers = canvas.ContextMenu!.Items.OfType<MenuItem>().Where(m => m.IsEnabled).Select(m => m.Header as string ?? "").ToList();
+        if (!headers.Any(h => h.StartsWith("Show more options")))
+            Problems.Add("The right-click menu has no Show more options.");
+        foreach (var wanted in new[] { "Properties", "Copy as path (in quotes)" })
+            if (!headers.Contains(wanted)) Problems.Add("The right-click menu has no " + wanted + ".");
+        TryWindowsMenuOpens(map);
         var items = ShellMenu.Items(new System.Windows.Interop.WindowInteropHelper(window).Handle, new[] { path });
         Console.WriteLine("WINMENU  " + string.Join(" | ", items.Select(i => i.Verb.Length > 0 ? $"{i.Text} [{i.Verb}]" : i.Text)));
         if (items.Count(i => i.Text.Length > 0) < 3) Problems.Add("The Windows menu is nearly empty.");
         foreach (var verb in new[] { "delete", "rename", "cut", "paste" })
             if (items.Any(i => i.Verb.Equals(verb, StringComparison.OrdinalIgnoreCase))) Problems.Add("The Windows menu still has " + verb + ".");
         if (!items.Any(i => i.Verb.Equals("properties", StringComparison.OrdinalIgnoreCase))) Problems.Add("The Windows menu has no Properties.");
+    }
+
+    /// <summary>
+    /// Show more options must really open the Windows menu and keep it open until it is closed. It used to close at
+    /// once because it opened while the app's own menu still held the mouse.
+    /// </summary>
+    private static void TryWindowsMenuOpens(MapView map)
+    {
+        var opened = DateTime.MinValue;
+        var closed = DateTime.MinValue;
+        void Open(IntPtr menu)
+        {
+            opened = DateTime.UtcNow;
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            timer.Tick += (_, _) => { timer.Stop(); closed = DateTime.UtcNow; ShellMenu.EndMenu(); };
+            timer.Start();
+        }
+        ShellMenu.Opened += Open;
+        try
+        {
+            map.WindowsMenu();
+            var until = DateTime.UtcNow.AddSeconds(8);
+            while (closed == DateTime.MinValue && DateTime.UtcNow < until) Pump(100);
+            Pump(300);
+        }
+        finally { ShellMenu.Opened -= Open; }
+        if (opened == DateTime.MinValue) { Problems.Add("Show more options did not open the Windows menu."); return; }
+        var open = (closed - opened).TotalSeconds;
+        Console.WriteLine($"WINMENU  stayed open {open:0.0} s until closed");
+        if (closed == DateTime.MinValue || open < 1.2) Problems.Add($"The Windows menu closed by itself after {open:0.0} s.");
+    }
+
+    /// <summary>
+    /// The Places panel on the left lists a folder, and what is copied from it into the selected folder of the map
+    /// arrives there while the original stays. The side panels belong to the map tab only.
+    /// </summary>
+    private static void TryPlaces(MainWindow window, Tracker t, Project project, MapView map, string work)
+    {
+        var tabs = Field<TabControl>(window, "_tabs");
+        tabs.SelectedIndex = 0;
+        Pump();
+        var places = Find<PlacesPanel>(window).First();
+        if (!places.IsVisible) Problems.Add("The Places panel is not shown on the map.");
+        var list = PlacesPanel.Places();
+        Console.WriteLine("PLACES   " + string.Join(" | ", list.Select(p => p.Name)));
+        if (!list.Any(p => p.Name == "Downloads")) Problems.Add("Places has no Downloads.");
+        if (!list.Any(p => p.Name.Contains("(C:)"))) Problems.Add("Places has no C: drive.");
+
+        var downloads = Path.Combine(work, "Downloads check");
+        Directory.CreateDirectory(downloads);
+        var sheet = Path.Combine(downloads, "Relay datasheet.pdf");
+        File.WriteAllText(sheet, "%PDF-1.4 datasheet");
+        Directory.CreateDirectory(Path.Combine(downloads, "Older"));
+        places.Show(downloads);
+        Pump(800);
+        if (places.Entries.Count != 2 || !places.Entries[0].IsFolder) Problems.Add("Places does not list the folder with folders first.");
+        Save(window, "06e places panel");
+
+        var folder = t.Files.Folders(project.Id).First(f => f.Status == ItemStatus.Present && f.Name != "Emails");
+        map.Select(new MapKey(project.Id, TargetType.Folder, folder.Id));
+        Pump();
+        map.CopyInto(new List<string> { sheet });
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while ((map.Busy || !File.Exists(Path.Combine(folder.CurrentPath, "Relay datasheet.pdf"))) && DateTime.UtcNow < until) Pump(100);
+        Pump();
+        if (!File.Exists(Path.Combine(folder.CurrentPath, "Relay datasheet.pdf"))) Problems.Add("Copy from Places did not arrive in the selected folder.");
+        if (!File.Exists(sheet)) Problems.Add("Copy from Places moved the original.");
+        Console.WriteLine("PLACES   copied a datasheet into " + folder.Name);
+
+        tabs.SelectedIndex = 1;
+        Pump();
+        if (places.IsVisible || Find<DetailsPanel>(window).First().IsVisible) Problems.Add("The side panels show on a tab other than the map.");
+        Save(window, "06f progress without side panels");
+        tabs.SelectedIndex = 0;
+        Pump();
+        if (!places.IsVisible) Problems.Add("The Places panel did not come back on the map.");
     }
 
     /// <summary>A project whose Emails folder was deleted and whose mails are in "Email": the mails are still found.</summary>

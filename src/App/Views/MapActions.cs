@@ -119,7 +119,22 @@ public sealed partial class MapView
         var sources = Clipboard.GetFileDropList().Cast<string>().ToList();
         var move = Clipboard.GetData(DropEffect) is MemoryStream effect && effect.Length >= 4
                    && (new BinaryReader(new MemoryStream(effect.ToArray())).ReadInt32() & MoveEffect) != 0;
-        var project = branch.ProjectId;
+        PasteInto(branch.ProjectId, folder, sources, move);
+    }
+
+    /// <summary>The folder that pasted or copied things go into now, if any.</summary>
+    public string? TargetFolder => Busy ? null : Destination();
+
+    /// <summary>Copies files and folders from anywhere, such as the Places panel, into the selected folder.</summary>
+    public void CopyInto(List<string> sources)
+    {
+        if (Busy || Selected is not { } branch || Destination() is not { } folder || sources.Count == 0) return;
+        PasteInto(branch.ProjectId, folder, sources, false);
+    }
+
+    /// <summary>Copies or moves into a folder of a project, through the same Paste as the toolbar.</summary>
+    private void PasteInto(long project, string folder, List<string> sources, bool move)
+    {
         var t = _session.Tracker;
         var disk = Disk();
         PasteResult? result = null;
@@ -133,6 +148,8 @@ public sealed partial class MapView
             if (result is null) return;
             if (move && result.Pasted.Count > 0 && result.Problems.Count == 0) Clipboard.Clear();
             if (result.Pasted.Count > 0) SelectPath(project, result.Pasted[0]);
+            var done = result.Pasted.Count == 1 ? Path.GetFileName(result.Pasted[0]) : $"{result.Pasted.Count} items";
+            if (result.Pasted.Count > 0) Said?.Invoke($"{(move ? "Moved" : "Copied")} {done} to {Path.GetFileName(folder)}.");
             if (result.Problems.Count > 0)
                 Ui.Info((move ? "Not everything was moved:\n\n" : "Not everything was copied:\n\n") + string.Join("\n", result.Problems.Take(8)));
         });

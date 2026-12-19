@@ -14,6 +14,9 @@ public static class Database
         // Added in 2.3: the mail folder the user chose by hand.
         if (!db.Query("PRAGMA table_info(Project)", r => r.Text("name")).Contains("MailFolderId"))
             db.Script("ALTER TABLE Project ADD COLUMN MailFolderId INTEGER REFERENCES Folder(Id);");
+        // Added in 2.7: the colour of a mail section.
+        if (!db.Query("PRAGMA table_info(Section)", r => r.Text("name")).Contains("Colour"))
+            db.Script("ALTER TABLE Section ADD COLUMN Colour TEXT;");
         return db;
     }
 
@@ -46,7 +49,8 @@ public static class Database
         CandidatePath TEXT NOT NULL, CandidateVolumeSerial TEXT NOT NULL, CandidateFileId TEXT NOT NULL, CandidateSha256 TEXT,
         Reason TEXT NOT NULL, Status TEXT NOT NULL, CreatedAt TEXT NOT NULL, ResolvedAt TEXT);
     CREATE TABLE IF NOT EXISTS Section(
-        Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), Name TEXT NOT NULL, FolderId INTEGER NOT NULL REFERENCES Folder(Id));
+        Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), Name TEXT NOT NULL, FolderId INTEGER NOT NULL REFERENCES Folder(Id),
+        Colour TEXT);
     CREATE TABLE IF NOT EXISTS Email(
         Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), TrackedFileId INTEGER NOT NULL UNIQUE REFERENCES TrackedFile(Id),
         Direction TEXT, MessageDate TEXT, SectionId INTEGER REFERENCES Section(Id), ReplyToId INTEGER REFERENCES Email(Id), LinkedAt TEXT NOT NULL,

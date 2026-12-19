@@ -67,12 +67,15 @@ public sealed class EmailService(SqliteConnection db, TimelineService timeline, 
 
     public List<Section> Sections(long projectId) =>
         db.Query("SELECT * FROM Section WHERE ProjectId=? ORDER BY Name COLLATE NOCASE",
-            r => new Section(r.Long("Id"), r.Long("ProjectId"), r.Text("Name"), r.Long("FolderId")), projectId);
+            r => new Section(r.Long("Id"), r.Long("ProjectId"), r.Text("Name"), r.Long("FolderId"),
+                SectionColours.For(r.Long("Id"), r.TextOrNull("Colour"))), projectId);
 
-    /// <summary>Adds a section and its folder inside the mail folder.</summary>
-    public Section AddSection(long projectId, string name)
+    /// <summary>Adds a section and its folder inside the mail folder. Without a colour, it gets one not yet used in the project.</summary>
+    public Section AddSection(long projectId, string name, string? colour = null)
     {
         name = name.Trim();
+        if (colour is not null && !SectionColours.All.Contains(colour)) throw new ArgumentException("Unknown colour.");
+        colour ??= SectionColours.All.Except(Sections(projectId).Select(s => s.Colour)).FirstOrDefault() ?? SectionColours.All[0];
         if (Sections(projectId).Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("This section already exists.");
         var emails = EmailsFolder(projectId);
@@ -81,10 +84,42 @@ public sealed class EmailService(SqliteConnection db, TimelineService timeline, 
         long id = 0;
         db.Transaction(() =>
         {
-            id = db.Insert("INSERT INTO Section(ProjectId,Name,FolderId) VALUES(?,?,?)", projectId, name, folder.Id);
+            id = db.Insert("INSERT INTO Section(ProjectId,Name,FolderId,Colour) VALUES(?,?,?,?)", projectId, name, folder.Id, colour);
             timeline.Recorded(projectId, TargetType.Folder, folder.Id, EventKind.SectionAdded, name, "Email section added", folder.CurrentPath);
         });
         return Sections(projectId).Single(s => s.Id == id);
+    }
+
+    /// <summary>Changes the colour a section is shown in. Nothing on disk changes.</summary>
+    public void SetSectionColour(long sectionId, string colour)
+    {
+        if (!SectionColours.All.Contains(colour)) throw new ArgumentException("Unknown colour.");
+        db.Execute("UPDATE Section SET Colour=? WHERE Id=?", colour, sectionId);
+    }
+
+    private static readonly string[] SentNames = { "sent", "sent items", "sent mail", "sent mails", "sent emails", "send", "outgoing", "outbox", "outbound" };
+    private static readonly string[] ReceivedNames =
+        { "received", "recived", "recieved", "receive", "inbox", "incoming", "inbound", "received mails", "received emails" };
+
+    /// <summary>
+    /// What a mail is likely to be, offered when its details are set for the first time, for the user to check:
+    /// Sent or Received when its section or a folder it is saved in says so ("Sent", "Inbox", "Received"),
+    /// otherwise Sent when it is from one of the user's own addresses. Null when nothing says.
+    /// </summary>
+    public EmailDirection? SuggestDirection(Email mail, long? sectionId = null, string? sender = null)
+    {
+        var names = new List<string>();
+        if (Sections(mail.ProjectId).FirstOrDefault(s => s.Id == (sectionId ?? mail.SectionId)) is { } section) names.Add(section.Name);
+        if (EmailsFolder(mail.ProjectId) is { } folder && PathUtil.IsUnder(mail.FilePath, folder.CurrentPath))
+            names.AddRange(Path.GetRelativePath(folder.CurrentPath, PathUtil.Parent(mail.FilePath))
+                .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries).Reverse());
+        foreach (var name in names.Select(n => n.Trim().ToLowerInvariant()))
+        {
+            if (SentNames.Contains(name)) return EmailDirection.Sent;
+            if (ReceivedNames.Contains(name)) return EmailDirection.Received;
+        }
+        var from = Address(sender ?? mail.Sender);
+        return from.Length > 0 && OwnAddresses().Contains(from) ? EmailDirection.Sent : null;
     }
 
     public List<Email> List(long projectId)
