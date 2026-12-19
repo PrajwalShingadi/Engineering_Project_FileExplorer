@@ -3,6 +3,12 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 2.8 (19 December 2026)
+- **Mail colours.** A mail in a section now has its dot on the timeline, its stem and its bubble in the section's
+  colour. Mails without a section stay green for sent and blue for received.
+- **Places panel.** The places are left-aligned. Each drive shows how much is free, with a bar of how full it is
+  (red when nearly full). The list stays empty until a place is clicked, and the chosen place is marked.
+
 ## 2.7 (19 December 2026)
 - **Places panel.** A new panel on the left lists Desktop, Downloads, Documents, Pictures and the drives, and what is
   in them, newest files first. Drag a file, such as a downloaded datasheet, onto a folder of the map to copy it there,

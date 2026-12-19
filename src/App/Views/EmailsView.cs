@@ -111,6 +111,17 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _ => (Ui.Colour("Faint"), Ui.Colour("LineSoft"), "Sent or received not set")
     };
 
+    /// <summary>
+    /// The colour of a mail's dot and bubble: its section's colour when it is in a section, otherwise green for sent
+    /// and blue for received. Whether it is sent or received still shows by its side of the line and its label.
+    /// </summary>
+    private (Brush Ink, Brush Soft) Paint(Email mail)
+    {
+        if (_colours.TryGetValue(mail.SectionId ?? 0, out var colour)) return Ui.SectionColour(colour);
+        var (ink, soft, _) = Look(mail.Direction);
+        return (ink, soft);
+    }
+
     private static UIElement Legend()
     {
         var legend = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 8) };
@@ -216,7 +227,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
 
             var dot = new Shapes.Ellipse
             {
-                Width = 12, Height = 12, Fill = Look(mail.Direction).Ink, Stroke = Ui.Colour("Surface"), StrokeThickness = 2,
+                Width = 12, Height = 12, Fill = Paint(mail).Ink, Stroke = Ui.Colour("Surface"), StrokeThickness = 2,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetRow(dot, 1);
@@ -277,17 +288,18 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         if (noteCount > 1)
             message.Children.Add(new TextBlock { Text = noteCount == 2 ? "+1 more note" : $"+{noteCount - 1} more notes", FontSize = 11, Foreground = Ui.Colour("Muted"), Margin = new Thickness(0, 4, 0, 0) });
         var selected = mail.Id == _email;
-        var edge = _colours.TryGetValue(mail.SectionId ?? 0, out var sectionColour) ? Ui.SectionColour(sectionColour).Strong : Ui.Colour("Line");
+        var (paint, fill) = Paint(mail);
+        var inSection = _colours.ContainsKey(mail.SectionId ?? 0);
         var bubble = new Border
         {
-            Child = message, Background = soft, BorderBrush = selected ? ink : edge, BorderThickness = new Thickness(selected ? 2 : 1),
+            Child = message, Background = fill, BorderBrush = selected || inSection ? paint : Ui.Colour("Line"), BorderThickness = new Thickness(selected ? 2 : 1),
             CornerRadius = new CornerRadius(14), Padding = new Thickness(selected ? 11 : 12, selected ? 8 : 9, 12, 9)
         };
         _bubbles[mail.Id] = bubble;
 
         var stem = new Shapes.Line
         {
-            X1 = 0, Y1 = 0, X2 = 0, Y2 = Stem, Stroke = ink, StrokeThickness = 1.2, StrokeDashArray = new DoubleCollection { 2, 3 },
+            X1 = 0, Y1 = 0, X2 = 0, Y2 = Stem, Stroke = paint, StrokeThickness = 1.2, StrokeDashArray = new DoubleCollection { 2, 3 },
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var card = new StackPanel
@@ -576,8 +588,8 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         readout = dialog.AddHint("");
         direction = dialog.AddChoice("Sent or received", new[]
         {
-            new Choice<EmailDirection>(EmailDirection.Received, "Received (blue, below the line)"),
-            new Choice<EmailDirection>(EmailDirection.Sent, "Sent (green, above the line)")
+            new Choice<EmailDirection>(EmailDirection.Received, "Received (below the line)"),
+            new Choice<EmailDirection>(EmailDirection.Sent, "Sent (above the line)")
         }, mail.Direction ?? emails.SuggestDirection(mail) ?? EmailDirection.Received);
         direction.SelectionChanged += (_, _) => { if (!setting) chosenByHand = true; };
         if (mail.Direction is null && emails.SuggestDirection(mail) is not null)
