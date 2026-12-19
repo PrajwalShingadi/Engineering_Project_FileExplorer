@@ -719,6 +719,161 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal(late.Id, s.Attention[0].Id);
         Check.True(s.Attention.All(a => a.What != "Far away" && a.What != "Finished"));
     }),
+    ("O2 With all projects, the overview lists what needs attention everywhere, general tasks included", w =>
+    {
+        var today = new DateOnly(2026, 12, 10);
+        w.T.Tasks.Create(w.Id, "Send drawings", "", today.AddDays(-3), WorkStatus.InProgress, null);
+        w.T.Tasks.Create(null, "Renew licence", "", today.AddDays(-1), WorkStatus.Waiting, null);
+        w.T.Tasks.Create(null, "Someday", "", null, WorkStatus.NotStarted, null);
+        var all = w.T.Summaries.All(today);
+        Check.Equal("Demo", all.Projects.Single().Project.Name);
+        Check.Equal(3, all.OpenTasks);
+        Check.Equal(2, all.OverdueTasks);
+        Check.Equal(2, all.OpenGeneralTasks);
+        Check.Equal("Send drawings (Demo)|Renew licence (General)", string.Join("|", all.Attention.Select(a => $"{a.What} ({a.ProjectName})")));
+        Check.True(all.Attention[1].ProjectId is null, "a general task has no project");
+    }),
+    ("K1 A task can be deleted: the deletion is on the timeline and its logged time stays", w =>
+    {
+        var t = w.T.Tasks.Create(w.Id, "Check gland sizes", "Cable glands of panel 2", new DateOnly(2026, 12, 20), WorkStatus.InProgress, null, group: "Site");
+        w.T.Notes.Add(w.Id, TargetType.Task, t.Id, "asked the vendor");
+        w.T.Time.Log(t.Id, null, "", new DateOnly(2026, 12, 10), 90);
+        w.T.Tasks.Delete(t.Id);
+        Check.True(!w.T.Tasks.Exists(t.Id), "the task is gone");
+        Check.Throws(() => w.T.Tasks.Get(t.Id));
+        var deleted = w.Events(EventKind.TaskDeleted).Single();
+        Check.Equal("Check gland sizes", deleted.ItemName);
+        Check.True(deleted.Details.Contains("Status: In progress") && deleted.Details.Contains("Group: Site")
+            && deleted.Details.Contains("1 h 30 min (kept in the time log)") && deleted.Details.Contains("Cable glands of panel 2"), deleted.Details);
+        var entry = w.T.Time.Entries(w.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)).Single();
+        Check.True(entry.TaskId is null && entry.TaskTitle == "Check gland sizes" && entry.Minutes == 90, "the time stays with its title");
+        Check.Equal(1, w.T.Notes.For(TargetType.Task, t.Id).Count);
+        Check.Equal(1, w.Events(EventKind.TaskCreated).Count);
+    }),
+    ("K2 Waiting and on hold are open statuses; general tasks belong to no project and have no milestones", w =>
+    {
+        var today = new DateOnly(2026, 12, 10);
+        var g = w.T.Tasks.Create(null, "Renew licence", "", today.AddDays(-1), WorkStatus.NotStarted, null, group: "Admin", important: true);
+        var p = w.T.Tasks.Create(w.Id, "Send drawings", "", null, WorkStatus.NotStarted, null);
+        w.T.Tasks.SetStatus(g.Id, WorkStatus.Waiting);
+        g = w.T.Tasks.Get(g.Id);
+        Check.True(g.IsOpen && g.IsOverdueOn(today) && g.Important && g.ProjectId is null, "waiting is open");
+        w.T.Tasks.SetStatus(g.Id, WorkStatus.OnHold);
+        Check.True(w.T.Tasks.Get(g.Id).IsOpen, "on hold is open");
+        Check.Equal("Renew licence", w.T.Tasks.General().Single().Title);
+        Check.Equal(2, w.T.Tasks.All().Count);
+        Check.Equal(1, w.T.Tasks.List(w.Id).Count);
+        Check.Equal("Admin", string.Join(",", w.T.Tasks.GroupNames(null)));
+        Check.Equal(0, w.T.Tasks.GroupNames(w.Id).Count);
+        var m = w.T.Milestones.Add(w.Id, "Design", 40, null);
+        Check.Throws(() => w.T.Tasks.SetMilestone(g.Id, m.Id));
+        w.T.Tasks.SetMilestone(p.Id, m.Id);
+        var edits = w.T.Timeline.List(null, kind: EventKind.TaskEdited);
+        Check.Equal(2, edits.Count);
+        Check.True(edits.Any(e => e.Details.Contains("Status: Waiting on others -> On hold")), "the status change is logged");
+        Check.Equal(0, w.Events(EventKind.TaskEdited).Count(e => e.ItemName == "Renew licence"));
+        Check.True(w.T.Timeline.List(null, everything: true).Count > w.T.Timeline.List(null).Count, "everything has both");
+        Check.True(Enum.GetValues<WorkStatus>().Except(TaskService.Offered).SequenceEqual(new[] { WorkStatus.Cancelled }), "cancel is no longer offered");
+    }),
+    ("K3 The timer runs on one task at a time, sets it in progress and stops when the task is done", w =>
+    {
+        var a = w.T.Tasks.Create(w.Id, "Draw panel", "", null, WorkStatus.NotStarted, null);
+        var b = w.T.Tasks.Create(null, "Timesheet", "", null, WorkStatus.NotStarted, null);
+        var start = DateTime.UtcNow.AddHours(-2);
+        w.T.Time.Start(a.Id, start);
+        Check.Equal(WorkStatus.InProgress, w.T.Tasks.Get(a.Id).Status);
+        Check.True(w.T.Tasks.Get(a.Id).StartedUtc is not null, "when it was started is kept");
+        Check.Equal(1, w.Events(EventKind.TaskStarted).Count);
+        Check.Equal(a.Id, w.T.Time.Running()!.TaskId);
+        w.T.Time.Start(b.Id, start.AddMinutes(30));
+        Check.Equal(30, w.T.Time.OfTask(a.Id).Single().Minutes);
+        Check.Equal(b.Id, w.T.Time.Running()!.TaskId);
+        Check.True(w.T.Time.Running()!.ProjectId is null, "a general task's time has no project");
+        w.T.Tasks.SetStatus(b.Id, WorkStatus.Done);
+        Check.True(w.T.Time.Running() is null, "done stops the timer");
+        var logged = w.T.Time.OfTask(b.Id).Single().Minutes!.Value;
+        Check.True(logged >= 89 && logged <= 91, $"about 90 minutes, got {logged}");
+        Check.True(w.T.Tasks.Get(b.Id).CompletedUtc is not null, "when it was finished is kept");
+        Check.Throws(() => w.T.Time.Start(b.Id));
+        w.T.Time.Start(a.Id);
+        Check.True(w.T.Time.Stop() is null, "less than a minute is not logged");
+        Check.Equal(1, w.T.Time.OfTask(a.Id).Count);
+        Check.Equal(1, w.Events(EventKind.TimeLogged).Count);
+        Check.Equal(1, w.T.Timeline.List(null, kind: EventKind.TimeLogged).Count);
+        Check.Throws(() => w.T.Time.Log(a.Id, null, "", new DateOnly(2026, 12, 10), 0));
+        Check.Throws(() => w.T.Time.Log(null, null, "", new DateOnly(2026, 12, 10), 30));
+        Check.Throws(() => w.T.Time.Log(null, null, "Too long", new DateOnly(2026, 12, 10), 25 * 60));
+        var hand = w.T.Time.Log(null, w.Id, "Site meeting", new DateOnly(2026, 12, 10), 45, "with the client");
+        w.T.Time.Delete(hand.Id);
+        Check.True(w.Events(EventKind.TimeDeleted).Single().Summary.Contains("45 min"), "the deletion is on the timeline");
+    }),
+    ("K4 Time adds up by task and period; the capacity counts working days", w =>
+    {
+        var monday = new DateOnly(2026, 12, 14);
+        var a = w.T.Tasks.Create(w.Id, "Draw panel", "", null, WorkStatus.NotStarted, null);
+        w.T.Time.Log(a.Id, null, "", monday, 120);
+        w.T.Time.Log(a.Id, null, "", monday.AddDays(2), 60);
+        w.T.Time.Log(null, w.Id, "Site meeting", monday.AddDays(1), 45);
+        w.T.Time.Log(null, null, "Admin", monday.AddDays(3), 30);
+        w.T.Time.Log(null, null, "Admin", monday.AddDays(-7), 600);
+        var week = TimeService.Periods(monday.AddDays(2)).Single(p => p.Name == "This week");
+        Check.Equal((monday, monday.AddDays(6)), (week.From, week.To));
+        var project = w.T.Time.Totals(w.Id, week.From, week.To);
+        Check.Equal("Draw panel 180|Site meeting 45", string.Join("|", project.Select(t => $"{t.Title} {t.Minutes}")));
+        Check.Equal(monday.AddDays(2), project[0].LastWorked);
+        Check.Equal("Admin 30", string.Join("|", w.T.Time.Totals(null, week.From, week.To).Select(t => $"{t.Title} {t.Minutes}")));
+        Check.Equal(255, w.T.Time.Totals(null, week.From, week.To, everything: true).Sum(t => t.Minutes));
+        Check.Equal(180, w.T.Time.MinutesByTask(w.Id)[a.Id]);
+        Check.Near(40, TimeService.Capacity(week.From, week.To, 40));
+        Check.Near(24, TimeService.Capacity(monday, monday.AddDays(2), 40));
+        var last = TimeService.Periods(new DateOnly(2026, 12, 19)).Single(p => p.Name == "Last month");
+        Check.Equal((new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30)), (last.From, last.To));
+        Check.Equal("45 min|2 h|3 h 20 min|1.5", $"{TimeService.Hours(45)}|{TimeService.Hours(120)}|{TimeService.Hours(200)}|{TimeService.Decimal(90)}");
+        Check.Near(40, w.T.HoursPerWeek);
+        w.T.HoursPerWeek = 37.5;
+        Check.Near(37.5, w.T.HoursPerWeek);
+        Check.Throws(() => w.T.HoursPerWeek = 0);
+    }),
+    ("V1 A database from 2.9 opens in 3.0 with every task and timeline entry, and a copy of it is kept", w =>
+    {
+        var file = Path.Combine(w.Base, "old", "tracker.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        using (var old = new SqliteConnection(file))
+        {
+            old.Script("""
+                CREATE TABLE Project(Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, RootPath TEXT NOT NULL, Description TEXT NOT NULL,
+                    ProjectType TEXT NOT NULL, CreatedRecordedAt TEXT NOT NULL, RemovedAt TEXT);
+                CREATE TABLE Event(Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), TargetType TEXT NOT NULL,
+                    TargetId INTEGER NOT NULL, Kind TEXT NOT NULL, TimeLabel TEXT NOT NULL, EventTimeUtc TEXT, EnteredDate TEXT,
+                    RecordedAtUtc TEXT NOT NULL, ItemName TEXT NOT NULL, Summary TEXT NOT NULL, Details TEXT NOT NULL);
+                CREATE TABLE Task(Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), Title TEXT NOT NULL,
+                    Description TEXT NOT NULL, DueDate TEXT, Status TEXT NOT NULL, MilestoneId INTEGER, RecordedAtUtc TEXT NOT NULL);
+                CREATE TRIGGER EventNoUpdate BEFORE UPDATE ON Event BEGIN SELECT RAISE(ABORT, 'Timeline entries cannot be edited'); END;
+                CREATE TRIGGER EventNoDelete BEFORE DELETE ON Event BEGIN SELECT RAISE(ABORT, 'Timeline entries cannot be deleted'); END;
+                """);
+            old.Insert("INSERT INTO Project(Id,Name,RootPath,Description,ProjectType,CreatedRecordedAt) VALUES(7,'Old',?,'','Engineering',?)",
+                Path.Combine(w.Base, "oldroot"), DateTime.UtcNow);
+            old.Insert("INSERT INTO Task(Id,ProjectId,Title,Description,DueDate,Status,RecordedAtUtc) VALUES(12,7,'Old task','',?,?,?)",
+                new DateOnly(2026, 12, 1), WorkStatus.Cancelled, DateTime.UtcNow);
+            old.Insert("""
+                INSERT INTO Event(Id,ProjectId,TargetType,TargetId,Kind,TimeLabel,RecordedAtUtc,ItemName,Summary,Details)
+                VALUES(30,7,?,12,?,?,?,'Old task','Task created','')
+                """, TargetType.Task, EventKind.TaskCreated, TimeLabel.RecordedAt, DateTime.UtcNow);
+        }
+        using var t = new Tracker(file);
+        var task = t.Tasks.Get(12);
+        Check.True(task.ProjectId == 7 && task.Title == "Old task" && task.Status == WorkStatus.Cancelled && task.GroupName == "" && !task.Important, "the task is kept");
+        Check.Equal(30, t.Timeline.List(7).Single().Id);
+        Check.Throws(() => t.Db.Execute("UPDATE Event SET Summary='x'"));
+        Check.Throws(() => t.Db.Execute("DELETE FROM Event"));
+        t.Tasks.Create(null, "General one", "", null, WorkStatus.NotStarted, null);
+        Check.Equal(1, t.Timeline.List(null).Count);
+        t.Time.Log(12, null, "", new DateOnly(2026, 12, 2), 30);
+        t.Tasks.Delete(12);
+        Check.Equal(1, t.Time.Entries(7, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)).Count);
+        Check.True(System.IO.File.Exists(Path.Combine(w.Base, "old", "tracker-before-3.0.db")), "a copy of the old database is kept");
+        Check.Equal(1, t.Db.Query("SELECT COUNT(*) AS N FROM Task WHERE ProjectId IS NULL", r => r.Long("N")).Single());
+    }),
     ("D1 A wrong date is corrected, original kept", w =>
     {
         var id = w.T.Dates.Add(w.Id, "Outputs given", new DateOnly(2026, 12, 1), "first");
