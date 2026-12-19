@@ -88,7 +88,7 @@ public static class Program
         dialog.AddHint("Program folder:\n" + installer.Folder);
         projects = dialog.AddFolderPath("Projects folder", installer.ProjectsFolder());
         dialog.AddHint("New projects are created in this folder. A project you open from an existing folder stays where it is. " +
-                       "You can change it later under \"Projects folder\" at the bottom of the window.");
+                       "You can change it later under New, then \"Projects folder\".");
         dialog.AddHint("A Start menu entry is added. Uninstall from Windows Settings, Apps. Uninstalling keeps your project folders " +
                        "and the app's notes and history.");
         desktop = dialog.AddCheck("Add a shortcut to the desktop", true);

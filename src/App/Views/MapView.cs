@@ -294,11 +294,18 @@ public sealed partial class MapView : Grid
                 // Where the Windows menu opens if it is chosen: at the mouse, or below the selected item from the keyboard.
                 var place = _canvas.Place(_canvas.Selected);
                 _menuAt = _canvas.PointToScreen(e.CursorLeft >= 0 ? Mouse.GetPosition(_canvas) : place.BottomLeft + new Vector(24, 0));
-                Ui.Try(FillMenu);
+                // Shift with the right button, or Shift+F10, opens the Windows menu straight away, as in File Explorer.
+                if (Keyboard.Modifiers == ModifierKeys.Shift)
+                {
+                    e.Handled = true;
+                    Ui.Try(WindowsMenu);
+                }
+                else Ui.Try(FillMenu);
             }
         };
         _canvas.KeyDown += (_, e) => Ui.Try(() => { if (CarryKey(e.Key) || Press(e.Key, Keyboard.Modifiers)) e.Handled = true; });
         _canvas.KeyUp += (_, e) => { if (CarryKey(e.Key)) e.Handled = true; };
+        AcceptOutsideDrops();
     }
 
     public MapBranch? Selected => _canvas.Selected >= 0 ? _canvas.Map.Nodes[_canvas.Selected].Branch : null;
@@ -704,7 +711,10 @@ public sealed partial class MapView : Grid
         if (Selected is { IsProject: true } p && paths.Count == 0) paths.Add(p.Entry.FullPath);
         if (paths.Count == 0 || Window.GetWindow(this) is not { } window) return;
         PreviewPane.ReleaseAll(); // what is chosen may need the file free
-        ShellMenu.Show(window, paths, _menuAt);
+        var at = _menuAt;
+        // Opened only once the app's own menu has closed and given back the mouse; otherwise Windows closes it at once.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+            () => Ui.Try(() => ShellMenu.Show(window, paths, at)));
     }
 
     /// <summary>Whether the picked items lie in one folder, as the Windows menu needs.</summary>
@@ -722,7 +732,7 @@ public sealed partial class MapView : Grid
             Ui.Entry(menu, "Copy", CopySelected, "Ctrl+C", can.Copy);
             Ui.Entry(menu, $"Delete {many.Count} items…", DeleteSelected, "Delete", can.Delete);
             Ui.Line(menu);
-            Ui.Entry(menu, "Windows menu…", WindowsMenu, "", can.Copy && SideBySide());
+            Ui.Entry(menu, "Show more options (Send to, 7-Zip…)", WindowsMenu, "Shift+F10", can.Copy && SideBySide());
             Ui.Line(menu);
             Ui.Entry(menu, "Copy paths", CopyPaths, "Ctrl+Shift+C");
             Ui.Entry(menu, "Copy names", () => Ui.Copy(string.Join(Environment.NewLine, many.Select(b => b.Entry.Name))));
@@ -732,7 +742,7 @@ public sealed partial class MapView : Grid
         var onDisk = File.Exists(e.FullPath) || Directory.Exists(e.FullPath);
         Ui.Entry(menu, e.IsFolder ? "Open in Windows Explorer" : "Open", () => Ui.Open(e.FullPath), e.IsFolder ? "" : "Enter", onDisk);
         Ui.Entry(menu, "Show in Windows Explorer", () => Ui.ShowInExplorer(e.FullPath), "", onDisk);
-        Ui.Entry(menu, "Windows menu…", WindowsMenu, "", onDisk && !Busy);
+        Ui.Entry(menu, "Show more options (Send to, 7-Zip…)", WindowsMenu, "Shift+F10", onDisk && !Busy);
         var tools = Tools();
         Ui.Line(menu);
         Ui.Entry(menu, "Cut", CutSelected, "Ctrl+X", tools.Cut);
@@ -742,7 +752,9 @@ public sealed partial class MapView : Grid
         Ui.Entry(menu, "Delete…", DeleteSelected, "Delete", tools.Delete);
         Ui.Line(menu);
         Ui.Entry(menu, "Copy path", () => Ui.Copy(e.FullPath), "Ctrl+Shift+C");
+        Ui.Entry(menu, "Copy as path (in quotes)", () => Ui.Copy($"\"{e.FullPath}\""));
         Ui.Entry(menu, "Copy name", () => Ui.Copy(e.Name));
+        Ui.Entry(menu, "Properties", () => ShellMenu.Properties(e.FullPath), "", onDisk);
         Ui.Line(menu);
         if (e.Id is not { } id)
         {

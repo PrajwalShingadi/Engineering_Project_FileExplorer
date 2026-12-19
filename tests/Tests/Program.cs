@@ -555,6 +555,26 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("Hardware", M("Other").SectionName);
         Check.True(System.IO.File.Exists(w.P("Emails/Other.eml")), "app must not move mail");
     }),
+    ("M4 A mail in a section or folder named Sent, Inbox or Received is offered as that; sections have colours", w =>
+    {
+        var sent = w.T.Emails.AddSection(w.Id, "Sent");
+        var other = w.T.Emails.AddSection(w.Id, "Supplier", "Teal");
+        Check.True(sent.Colour != other.Colour && other.Colour == "Teal");
+        Check.Throws(() => w.T.Emails.AddSection(w.Id, "Site", "Neon"));
+        Directory.CreateDirectory(w.P("Emails/Recived"));
+        Directory.CreateDirectory(w.P("Emails/Supplier/Inbox"));
+        w.Write("Emails/Sent/A.eml", "1"); w.Write("Emails/Recived/B.eml", "22"); w.Write("Emails/Supplier/C.eml", "333");
+        w.Write("Emails/Supplier/Inbox/D.eml", "4444"); w.Scan();
+        Email M(string t) => w.T.Emails.List(w.Id).Single(e => e.Title == t);
+        Check.Equal(EmailDirection.Sent, w.T.Emails.SuggestDirection(M("A")));
+        Check.Equal(EmailDirection.Received, w.T.Emails.SuggestDirection(M("B")));
+        Check.Equal(EmailDirection.Received, w.T.Emails.SuggestDirection(M("D")));
+        Check.True(w.T.Emails.SuggestDirection(M("C")) is null);
+        Check.Equal(EmailDirection.Sent, w.T.Emails.SuggestDirection(M("C"), sent.Id)); // when the user picks the section Sent
+        Check.True(M("A").Direction is null, "only offered, never saved by itself");
+        w.T.Emails.SetSectionColour(sent.Id, "Pink");
+        Check.Equal("Pink", w.T.Emails.Sections(w.Id).Single(x => x.Id == sent.Id).Colour);
+    }),
     ("E2 Mail details are read from .eml and .msg files; the subject becomes the title", w =>
     {
         var eml = "From: =?utf-8?B?SsO8cmdlbiBNw7xsbGVy?= <jurgen@example.com>\r\nTo: Me <me@example.com>,\r\n Other <o@example.com>\r\n" +

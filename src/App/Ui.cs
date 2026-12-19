@@ -64,6 +64,25 @@ public static class Ui
     // ---- the look (see Theme.xaml) ----
 
     public static Brush Colour(string key) => (Brush)Application.Current.FindResource(key);
+
+    private static readonly Dictionary<string, Color> Sections = new()
+    {
+        ["Blue"] = Color.FromRgb(0x25, 0x63, 0xEB), ["Green"] = Color.FromRgb(0x16, 0xA3, 0x4A), ["Red"] = Color.FromRgb(0xDC, 0x26, 0x26),
+        ["Orange"] = Color.FromRgb(0xEA, 0x58, 0x0C), ["Purple"] = Color.FromRgb(0x93, 0x33, 0xEA), ["Teal"] = Color.FromRgb(0x0D, 0x94, 0x88),
+        ["Pink"] = Color.FromRgb(0xDB, 0x27, 0x77), ["Amber"] = Color.FromRgb(0xD9, 0x77, 0x06), ["Indigo"] = Color.FromRgb(0x4F, 0x46, 0xE5),
+        ["Lime"] = Color.FromRgb(0x65, 0xA3, 0x0D), ["Brown"] = Color.FromRgb(0x92, 0x40, 0x0E), ["Grey"] = Color.FromRgb(0x64, 0x74, 0x8B),
+    };
+
+    /// <summary>How a mail section colour looks: strong for the edge and text, soft for the background.</summary>
+    public static (Brush Strong, Brush Soft) SectionColour(string name)
+    {
+        var c = Sections.TryGetValue(name, out var found) ? found : Sections["Grey"];
+        var strong = new SolidColorBrush(c);
+        var soft = new SolidColorBrush(Color.FromArgb(0x26, c.R, c.G, c.B));
+        strong.Freeze();
+        soft.Freeze();
+        return (strong, soft);
+    }
     public static Style Look(object key) => (Style)Application.Current.FindResource(key);
     public static FontFamily Font(string key) => (FontFamily)Application.Current.FindResource(key);
     public static DataTemplate Template(string key) => (DataTemplate)Application.Current.FindResource(key);

@@ -20,6 +20,9 @@ public sealed class FormDialog : Window
         if (Application.Current.MainWindow is { IsLoaded: true } main) Owner = main;
     }
 
+    /// <summary>Any control, under a label.</summary>
+    public T AddControl<T>(string label, T control) where T : FrameworkElement => Field(label, control);
+
     private T Field<T>(string label, T control) where T : FrameworkElement
     {
         _fields.Children.Add(Ui.Text(label, true));
