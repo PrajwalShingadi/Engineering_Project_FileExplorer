@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.9. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 3.0. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -57,16 +57,28 @@ If the build fails, send `build-log.txt`.
      earlier mail it answers.
    - If the mail folder was deleted or renamed outside the app, a folder on disk called `Email`, `Emails`, `Mail`,
      `Mails` or `... Correspondence` is used instead. **More → Choose mail folder…** points the app at any other folder.
-4. **Overview**: the project at a glance. Four tiles show progress, open tasks, the next milestone and mails; click
-   one to open its tab. **Needs attention** lists tasks that are late or due within a week, late milestones,
-   milestones whose tasks are all done, and mails without details. Click a line to open it. General notes and
-   dates (inputs received, outputs given) are below.
-5. **Tasks**: type a title in the box at the top and press Enter (Ctrl+N goes to the box). The list is grouped:
-   Overdue, Today, Next 7 days, Later, No due date, then Done and Cancelled. Tick a task's box to mark it done,
-   or press Space. Right-click for In progress, Edit and Cancel task. Tasks are never deleted: a cancelled task stays
-   under Cancelled and in the history, does not count for progress, and can be restored.
+4. **Overview**: the project at a glance. Five tiles show progress, open tasks, the next milestone, mails and the
+   time spent this week; click one to open its tab. **Needs attention** lists tasks that are late or due within a
+   week, late milestones, milestones whose tasks are all done, and mails without details. Click a line to open it.
+   **Time spent** shows the hours logged this week, last week, this month or last month, how much of your working
+   time that is, and on which tasks. **Copy** puts the entries on the clipboard for Excel or a timesheet. General
+   notes and dates (inputs received, outputs given) are below. With **All projects** in the project box, the
+   Overview shows every project, what needs attention anywhere and the time across everything.
+5. **Tasks**: type a title in the box at the top and press Enter (Ctrl+N goes to the box). Tick a task's box (or
+   press Space) when it is done. Click its status to change it: Not started, In progress, Waiting on others, On hold
+   or Done. Click the star to mark it important. Group the list by due date, status, group, milestone or project;
+   click a group's name to fold it. The panel on the right changes the selected task as you type: title, status,
+   due date, group, milestone, description, linked files and notes. **Delete task** removes a task after a question;
+   the deletion stays on the timeline and its logged time stays.
+   - **Time**: press the play button on a task to start the timer, and stop it when you are done. The time is
+     logged on the task with its start and end. Only one timer runs at a time, and the top bar shows it wherever you
+     are. **Log time…** enters time by hand, also for a meeting that is not a task.
+   - **General tasks**: with **All projects** in the project box, the list shows every project's tasks and the
+     general tasks, which belong to no project (a timesheet, a course). New tasks there go to General unless you
+     choose a project.
 6. **Progress**: add milestones with a share in percent, then give tasks a milestone. Each milestone has a card
-   with its own bar and where it stands: Not started, Under way, Due soon, Late, Ready to mark reached or Reached.
+   with its own bar, the time logged on its tasks and where it stands: Not started, Under way, Due soon, Late, Ready
+   to mark reached or Reached. Tick or add its tasks in the panel on the right.
    When milestones have target dates, the big bar has a dark mark for what was planned by today (the shares of
    the milestones due by then), and the app says whether the project is on track or how far behind.
 7. **Review matches** appears at the top when the app is not sure two files are the same.

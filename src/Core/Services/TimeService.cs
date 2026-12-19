@@ -166,6 +166,24 @@ public sealed class TimeService(SqliteConnection db, TimelineService timeline, T
         };
     }
 
+    /// <summary>
+    /// Reads a time spent as people write it: "1:30", "1.5", "1.5 h", "45 min" or "2 h 15 min". A number alone is hours.
+    /// </summary>
+    public static int ParseMinutes(string text)
+    {
+        var s = text.Trim().ToLowerInvariant().Replace(',', '.');
+        var clock = System.Text.RegularExpressions.Regex.Match(s, @"^(\d+):([0-5]\d)$");
+        if (clock.Success) return int.Parse(clock.Groups[1].Value) * 60 + int.Parse(clock.Groups[2].Value);
+        var words = System.Text.RegularExpressions.Regex.Match(s,
+            @"^(?:(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours))?\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes))?$");
+        if (words.Success && (words.Groups[1].Success || words.Groups[2].Success))
+            return (int)Math.Round((words.Groups[1].Success ? double.Parse(words.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0) * 60)
+                   + (words.Groups[2].Success ? int.Parse(words.Groups[2].Value) : 0);
+        if (double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours >= 0)
+            return (int)Math.Round(hours * 60);
+        throw new ArgumentException("Enter the time spent, for example 1:30, 1.5 h or 45 min.");
+    }
+
     /// <summary>"45 min", "2 h" or "3 h 20 min".</summary>
     public static string Hours(int minutes) => minutes < 60 ? $"{minutes} min"
         : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";

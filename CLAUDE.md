@@ -11,14 +11,14 @@ cover V2, the mind map, and the file toolbar).
 ## Build and test
 - C# on .NET 10, WPF. UI is written in C# code, with one `src/App/Theme.xaml`. SQLite is called directly from
   winsqlite3.dll. **No NuGet packages.** Do not add one.
-- `dotnet run --project tests/Tests` runs the logic tests (66 now). They run on Windows and Linux.
+- `dotnet run --project tests/Tests` runs the logic tests (72 now). They run on Windows and Linux.
 - `build.cmd` runs the tests and builds `publish\ProjectFileTracker.exe` (Windows only). Starting that copy offers to install
   the app for the current user (`src/App/Installer.cs`: Start menu, Settings Apps entry, no admin). `--no-setup` skips it.
 - `dotnet run --project tests/Screens -c Release -- screens` opens every screen on Windows, saves a picture of each
   into `screens/`, checks the layout and uses the toolbar for real. `-- freeze-screens freeze` checks that the window
   stays responsive. GitHub Actions (`.github/workflows/windows-build.yml`) runs all of this on every push to `v2`.
 - Work is on branch `v2`. `main` and `v1` are older.
-- **Version:** set once in `Directory.Build.props` (now 2.9) and shown in the window title. Raise it by 0.1 with
+- **Version:** set once in `Directory.Build.props` (now 3.0) and shown in the window title. Raise it by 0.1 with
   every change merged into `v2` (2.2, 2.3, ...) and add a short entry to `CHANGELOG.md`.
 
 ## Layout
@@ -33,6 +33,8 @@ cover V2, the mind map, and the file toolbar).
 - The app never overwrites a file. Delete goes to the Recycle Bin after a question, and is refused on drives with none.
 - Never change file or folder timestamps. Never edit file contents.
 - Records are never hard-deleted: a deleted file becomes Missing. Notes and timeline entries are never edited or deleted.
+  The one exception (asked for in 3.0): tasks and time entries can be deleted by the user, after a question; each
+  deletion is on the timeline, and a deleted task keeps its notes, timeline entries and logged time.
 - Removing a project from the app never deletes its files. Moving between projects is refused (copy is allowed).
 - The app sends no mail and makes no network calls. Share is not built.
 - Mail files are only read (`src/Core/MailReader.cs`: subject, date, sender, receiver of .msg and .eml) to fill in

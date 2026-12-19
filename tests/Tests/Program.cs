@@ -829,6 +829,9 @@ var tests = new List<(string Name, Action<World> Body)>
         var last = TimeService.Periods(new DateOnly(2026, 12, 19)).Single(p => p.Name == "Last month");
         Check.Equal((new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30)), (last.From, last.To));
         Check.Equal("45 min|2 h|3 h 20 min|1.5", $"{TimeService.Hours(45)}|{TimeService.Hours(120)}|{TimeService.Hours(200)}|{TimeService.Decimal(90)}");
+        Check.Equal("90,90,90,45,135,120,90", string.Join(",", new[] { "1:30", "1.5", "1,5 h", "45 min", "2 h 15 min", "2", "90m" }.Select(TimeService.ParseMinutes)));
+        Check.Throws(() => TimeService.ParseMinutes("soon"));
+        Check.Throws(() => TimeService.ParseMinutes(""));
         Check.Near(40, w.T.HoursPerWeek);
         w.T.HoursPerWeek = 37.5;
         Check.Near(37.5, w.T.HoursPerWeek);

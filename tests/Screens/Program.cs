@@ -151,7 +151,7 @@ public static class Program
 
         tabs.SelectedIndex = 3;
         Pump();
-        Dialog(app, window, "10 task window", () => Click(Find<Button>((DependencyObject)((TabItem)tabs.SelectedItem).Content).First(b => b.Content as string == "More…")));
+        Dialog(app, window, "10 log time window", () => TimeActions.Log(Field<Session>(window, "_session"), tracker.Tasks.List(project.Id).First().Id, project.Id));
 
         Field<TextBox>(window, "_query").Text = "cable";
         Call(window, "RunSearch");
@@ -383,8 +383,8 @@ public static class Program
     }
 
     /// <summary>
-    /// Overview, Tasks and Progress: the overview lists what needs attention, a task is added from the quick box,
-    /// ticked off and cancelled, and a milestone is marked reached from its card.
+    /// Overview, Tasks and Progress: the overview lists what needs attention, a task is added from the quick box, timed,
+    /// ticked off and deleted, a milestone is marked reached from its card, and All projects shows general tasks too.
     /// </summary>
     private static void TryWorkTabs(MainWindow window, Tracker t, Project project, MapView map)
     {
@@ -395,9 +395,9 @@ public static class Program
         var overview = (OverviewView)((TabItem)tabs.SelectedItem).Tag;
         var attention = Field<StackPanel>(overview, "_attention");
         var tiles = Field<Grid>(overview, "_tiles");
-        if (tiles.Children.Count != 4) Problems.Add($"The overview shows {tiles.Children.Count} tiles instead of 4.");
+        if (tiles.Children.Count != 5) Problems.Add($"The overview shows {tiles.Children.Count} tiles instead of 5.");
         var summary = t.Summaries.Summary(project.Id, DateOnly.FromDateTime(DateTime.Today));
-        if (summary.Attention.Count > 0 && attention.Children.Count != Math.Min(30, summary.Attention.Count))
+        if (summary.Attention.Count > 0 && attention.Children.Count != Math.Min(40, summary.Attention.Count))
             Problems.Add("The overview's Needs attention list does not match the summary.");
         Console.WriteLine($"OVERVIEW {summary.OpenTasks} open, {summary.OverdueTasks} overdue, attention: " + string.Join(" | ", summary.Attention.Select(a => a.What + " (" + a.Why + ")")));
         Save(window, "24 overview at a glance");
@@ -410,18 +410,37 @@ public static class Program
         Pump();
         var added = t.Tasks.List(project.Id).FirstOrDefault(x => x.Title == "Order cable drums");
         if (added is null) { Problems.Add("The quick box did not add a task."); return; }
-        if (Field<Dictionary<long, Border>>(tasks, "_rows").Count != t.Tasks.List(project.Id).Count)
-            Problems.Add("The task list does not show every task.");
+        // Done tasks gather in a closed group at the end, as in a to-do app.
+        if (Field<Dictionary<long, Border>>(tasks, "_rows").Count != t.Tasks.List(project.Id).Count(x => x.IsOpen))
+            Problems.Add("The task list does not show every open task.");
         Save(window, "25 tasks grouped");
+
+        Call(tasks, "StartTimer", added.Id);
+        Pump(1200);
+        var running = t.Time.Running();
+        if (running?.TaskId != added.Id) Problems.Add("The play button did not start the timer.");
+        if (t.Tasks.Get(added.Id).Status != WorkStatus.InProgress) Problems.Add("Starting the timer did not set the task in progress.");
+        if (Field<Border>(window, "_timer").Visibility != Visibility.Visible) Problems.Add("The top bar does not show the running timer.");
+        Save(window, "26 timer running");
+        t.Time.Stop(running!.StartUtc!.Value.AddMinutes(25));
+        t.Time.Log(added.Id, null, "", DateOnly.FromDateTime(DateTime.Today), 50, "Checked stock with the vendor");
+        Call(tasks, "SetStatus", added.Id, WorkStatus.Waiting);
+        Pump();
+        if (t.Tasks.Get(added.Id).Status != WorkStatus.Waiting) Problems.Add("Choosing a status did not change it.");
+        if (Field<Border>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a stopped timer.");
         Call(tasks, "SetStatus", added.Id, WorkStatus.Done);
         Pump();
         if (t.Tasks.Get(added.Id).Status != WorkStatus.Done) Problems.Add("Ticking a task off did not mark it done.");
+        Console.WriteLine($"TIME     {TimeService.Hours(t.Time.OfTask(added.Id).Sum(e => e.Minutes ?? 0))} logged on {added.Title}");
         Ui.AskHook = _ => true;
-        Call(tasks, "Cancel", added.Id);
+        Call(tasks, "Delete", added.Id);
         Ui.AskHook = null;
         Pump();
-        if (t.Tasks.Get(added.Id).Status != WorkStatus.Cancelled) Problems.Add("Cancel task did not cancel the task.");
-        Save(window, "26 tasks with a cancelled one");
+        if (t.Tasks.Exists(added.Id)) Problems.Add("Delete task did not delete the task.");
+        if (t.Timeline.List(project.Id, kind: EventKind.TaskDeleted).Count == 0) Problems.Add("The deletion is not on the timeline.");
+        if (t.Time.Entries(project.Id, DateOnly.MinValue, DateOnly.MaxValue).Count(e => e.TaskTitle == "Order cable drums") != 2)
+            Problems.Add("The time logged on a deleted task was not kept.");
+        Save(window, "26a tasks after a delete");
 
         tabs.SelectedIndex = 4;
         Pump();
@@ -436,6 +455,26 @@ public static class Program
         Console.WriteLine($"PROGRESS {t.Milestones.Progress(project.Id).Percent:0.#}% after marking {milestone.Name} reached");
         Call(progress, "SetReached", milestone.Id, false);
         Pump();
+
+        // All projects: the tasks of every project and the general tasks, which belong to none.
+        var box = Field<ComboBox>(window, "_projects");
+        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == 0);
+        tabs.SelectedIndex = 3;
+        Pump();
+        if (!Field<bool>(tasks, "_everything")) Problems.Add("With All projects the task list does not show every project.");
+        Field<TextBox>(tasks, "_quick").Text = "Fill in the timesheet";
+        Call(tasks, "QuickAdd");
+        Pump();
+        if (t.Tasks.General().All(x => x.Title != "Fill in the timesheet")) Problems.Add("The quick box did not add a general task.");
+        Save(window, "27a all tasks");
+        tabs.SelectedIndex = 1;
+        Pump();
+        if (Field<UIElement>(overview, "_allPart").Visibility != Visibility.Visible) Problems.Add("With All projects the overview does not show every project.");
+        Save(window, "27b all projects overview");
+        tabs.SelectedIndex = 5;
+        Pump();
+        Save(window, "27c all projects timeline");
+        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == project.Id);
         tabs.SelectedIndex = 0;
         Pump();
     }
