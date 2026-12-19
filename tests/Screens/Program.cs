@@ -143,7 +143,8 @@ public static class Program
             tabs.SelectedIndex = i + 1;
             Pump();
             if (i == 1 && ((TabItem)tabs.SelectedItem).Tag is EmailsView mailsView) CheckMails(app, window, tracker, project, mailsView);
-            if (i == 2) Find<DataGrid>((DependencyObject)((TabItem)tabs.SelectedItem).Content).First().SelectedIndex = 0;
+            if (i == 2 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasksView) tasksView.Select(tracker.Tasks.List(project.Id).First().Id);
+            if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is ProgressView progressView) progressView.Select(tracker.Milestones.List(project.Id).First().Id);
             Pump();
             Save(window, names[i]);
         }
