@@ -69,7 +69,7 @@ public sealed class OverviewView : DockPanel, IProjectView, ISelects
         left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var attention = new DockPanel();
         Ui.Dock(attention, Glance.Heading("Needs attention"), System.Windows.Controls.Dock.Top);
-        attention.Children.Add(new ScrollViewer { Content = _attention, MaxHeight = 190, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        attention.Children.Add(new ScrollViewer { Content = _attention, MaxHeight = 140, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var attentionCard = Ui.Card(attention, 14);
         attentionCard.Margin = new Thickness(0, 0, 0, 12);
         var generalCard = Ui.Card(_general);
@@ -192,13 +192,19 @@ public sealed class OverviewView : DockPanel, IProjectView, ISelects
             var kind = item.Type switch { TargetType.Task => "Task", TargetType.Milestone => "Milestone", _ => "Mail" };
             var state = item.Why.Contains("late") ? "Late" : item.Why.StartsWith("Due today") || item.Why.StartsWith("Due tomorrow") ? "Today"
                 : item.Why.StartsWith("In ") ? "Due soon" : item.Why.StartsWith("All its tasks") ? "Ready to mark reached" : "Not started";
-            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2), Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand };
+            // Kind, what, then why: the why keeps its full width and the name gives way.
+            var row = new Grid { Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var chip = Glance.Chip(kind, state);
-            chip.Width = 74;
-            Ui.Dock(row, chip, System.Windows.Controls.Dock.Left);
-            var why = new TextBlock { Text = item.Why, FontSize = 12, Foreground = Glance.Colours(state).Ink, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            Ui.Dock(row, why, System.Windows.Controls.Dock.Right);
-            row.Children.Add(new TextBlock { Text = item.What, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(chip);
+            var what = new TextBlock { Text = item.What, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = item.What };
+            Grid.SetColumn(what, 1);
+            row.Children.Add(what);
+            var why = new TextBlock { Text = item.Why, FontSize = 12, Foreground = Glance.Colours(state).Ink, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(why, 2);
+            row.Children.Add(why);
             var holder = new Border { Child = row, Padding = new Thickness(6, 4, 6, 4), CornerRadius = new CornerRadius(6), ToolTip = "Click to open" };
             holder.MouseEnter += (_, _) => holder.Background = Ui.Colour("Hover");
             holder.MouseLeave += (_, _) => holder.Background = Brushes.Transparent;

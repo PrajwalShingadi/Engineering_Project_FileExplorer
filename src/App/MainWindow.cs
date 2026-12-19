@@ -76,7 +76,7 @@ public sealed class MainWindow : Window
         _results = new SearchView(_session, Reveal) { Visibility = Visibility.Collapsed };
         _timeline = new TimelineView(_session);
         _mapTab = Tab("Map", _map);
-        _overviewTab = Tab("Overview", new OverviewView(_session), 640, 600);
+        _overviewTab = Tab("Overview", new OverviewView(_session), 640, 680);
         _emailsTab = Tab("Emails", new EmailsView(_session), 640, 580);
         _tasksTab = Tab("Tasks", new TasksView(_session), 640, 530);
         _progressTab = Tab("Progress", new ProgressView(_session), 640, 500);

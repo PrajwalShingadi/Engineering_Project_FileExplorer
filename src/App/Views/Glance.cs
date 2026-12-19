@@ -68,11 +68,11 @@ public static class Glance
     public static Border Tile(string value, string label, string? detail = null, Brush? ink = null, Action? click = null)
     {
         var words = new StackPanel();
-        words.Children.Add(new TextBlock { Text = value, FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = ink ?? Ui.Colour("Ink") });
+        words.Children.Add(new TextBlock { Text = value, FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = ink ?? Ui.Colour("Ink") });
         words.Children.Add(new TextBlock { Text = label, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Ink"), TextWrapping = TextWrapping.Wrap });
         if (!string.IsNullOrEmpty(detail))
             words.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = Ui.Colour("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
-        var tile = Ui.Card(words, 14);
+        var tile = Ui.Card(words, 12);
         tile.Margin = new Thickness(0, 0, 12, 12);
         if (click is not null)
         {

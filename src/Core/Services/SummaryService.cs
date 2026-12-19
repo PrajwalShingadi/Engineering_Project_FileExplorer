@@ -44,7 +44,7 @@ public sealed class SummaryService(TaskService tasks, MilestoneService milestone
         if (noDetails.Count > 0)
             attention.Add(new AttentionItem(TargetType.Email, noDetails[0].Id,
                 noDetails.Count == 1 ? noDetails[0].Title : $"{noDetails.Count} mails",
-                noDetails.Count == 1 ? "Mail details not filled in" : "Mail details not filled in (date, sent or received)", 30));
+                "Details not filled in", 30));
 
         var next = progress.Milestones.Where(m => m.Milestone.ReachedDate is null)
             .OrderBy(m => m.Milestone.TargetDate ?? DateOnly.MaxValue).ThenBy(m => m.Milestone.Id).FirstOrDefault();
