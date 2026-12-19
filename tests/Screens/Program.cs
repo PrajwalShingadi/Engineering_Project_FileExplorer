@@ -746,7 +746,7 @@ public static class Program
         Call(map, "StopCarry");
 
         var wide = Find<ScrollViewer>(map).First().ViewportWidth;
-        Expect(Ui.Version.StartsWith("2.") && window.Title == Ui.AppName + " " + Ui.Version, "the window title shows the version");
+        Expect(System.Text.RegularExpressions.Regex.IsMatch(Ui.Version, @"^\d+\.\d+$") && window.Title == Ui.AppName + " " + Ui.Version, "the window title shows the version");
         var side = Field<UIElement>(window, "_side");
         Expect(side.TranslatePoint(new Point(), window).X > map.TranslatePoint(new Point(), window).X, "the details panel is on the right");
         Call(window, "ShowDetails", false);

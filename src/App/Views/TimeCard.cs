@@ -58,7 +58,7 @@ public sealed class TimeCard : Border
         Ui.Dock(body, numbers, System.Windows.Controls.Dock.Top);
         Ui.Dock(body, _bar, System.Windows.Controls.Dock.Top);
         Ui.Dock(body, buttons, System.Windows.Controls.Dock.Bottom);
-        body.Children.Add(new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 128, Focusable = false });
+        body.Children.Add(new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 96, Focusable = false });
         Child = body;
 
         foreach (var p in TimeService.Periods(DateOnly.FromDateTime(DateTime.Today))) _period.Items.Add(p.Name);

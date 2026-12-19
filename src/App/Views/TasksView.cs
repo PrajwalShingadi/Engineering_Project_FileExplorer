@@ -51,6 +51,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
     private TextBox? _titleBox;
     private TextBox? _descriptionBox;
     private ComboBox? _groupBox;
+    private readonly List<Action> _unsaved = new(); // saves what was typed in the panel, before it is built again
 
     public TasksView(Session session)
     {
@@ -489,6 +490,11 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
 
     private void ShowDetail()
     {
+        // Typing in the panel and then clicking another task keeps what was typed.
+        var unsaved = _unsaved.ToList();
+        _unsaved.Clear();
+        if (_detailFor is { } before && _session.Tracker.Tasks.Exists(before))
+            foreach (var save in unsaved) Ui.Try(save);
         _building = true;
         _detail.Children.Clear();
         _detailClock = null;
@@ -553,17 +559,20 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
             BorderBrush = Brushes.Transparent, Background = Brushes.Transparent, Padding = new Thickness(4), Margin = new Thickness(-5, 2, 0, 6),
             ToolTip = "Click to change the title"
         };
+        var saved = task.Title;
         void Save()
         {
-            if (box.Text.Trim() == task.Title || box.Text.Trim().Length == 0) { box.Text = task.Title; return; }
+            if (box.Text.Trim() == saved || box.Text.Trim().Length == 0) { box.Text = saved; return; }
             Change(() => _session.Tracker.Tasks.SetTitle(task.Id, box.Text), task.Id);
+            saved = box.Text.Trim();
         }
         box.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter) { e.Handled = true; _list.Focus(); }
-            else if (e.Key == Key.Escape) { e.Handled = true; box.Text = task.Title; _list.Focus(); }
+            else if (e.Key == Key.Escape) { e.Handled = true; box.Text = saved; _list.Focus(); }
         };
         box.LostKeyboardFocus += (_, _) => Ui.Try(Save);
+        _unsaved.Add(Save);
         _titleBox = box;
         return box;
     }
@@ -684,15 +693,18 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         var group = new ComboBox { IsEditable = true, ToolTip = "Any name, such as Site, Drawings or Admin. Leave it empty for none." };
         foreach (var g in t.Tasks.GroupNames(task.ProjectId)) group.Items.Add(g);
         group.Text = task.GroupName;
+        var saved = task.GroupName;
         void SaveGroup()
         {
-            if (_building || group.Text.Trim() == task.GroupName) return;
+            if (_building || group.Text.Trim() == saved) return;
             Change(() => t.Tasks.SetGroup(task.Id, group.Text), task.Id);
+            saved = group.Text.Trim();
         }
         group.LostKeyboardFocus += (_, _) => { if (!group.IsKeyboardFocusWithin) Ui.Try(SaveGroup); };
         group.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; _list.Focus(); } };
         group.DropDownClosed += (_, _) => Ui.Try(SaveGroup);
         _groupBox = group;
+        _unsaved.Add(SaveGroup);
         Add("Group", group);
 
         if (task.ProjectId is { } project)
@@ -718,11 +730,15 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
             Text = task.Description, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 64, MaxHeight = 160,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        box.LostKeyboardFocus += (_, _) => Ui.Try(() =>
+        var saved = task.Description;
+        void Save()
         {
-            if (box.Text.Trim() == task.Description) return;
+            if (box.Text.Trim() == saved) return;
             Change(() => _session.Tracker.Tasks.SetDescription(task.Id, box.Text), task.Id);
-        });
+            saved = box.Text.Trim();
+        }
+        box.LostKeyboardFocus += (_, _) => Ui.Try(Save);
+        _unsaved.Add(Save);
         _descriptionBox = box;
         var holder = Ui.Hinted(box, "Add a description");
         holder.Margin = new Thickness(0, 0, 0, 8);
@@ -777,9 +793,10 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         Changed(id);
     }
 
+    /// <summary>The selection stays as it is: a change saved when the user clicked another task must not pull it back.</summary>
     private void Changed(long id)
     {
-        _selected = id;
+        if (!_session.Tracker.Tasks.Exists(id) && _selected == id) _selected = null;
         Dispatcher.BeginInvoke(new Action(() => Ui.Try(_session.Refresh)));
     }
 
