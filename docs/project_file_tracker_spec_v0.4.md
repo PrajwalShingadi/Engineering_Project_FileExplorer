@@ -1,6 +1,6 @@
 # Project File Tracker: Build Specification
 
-Version: 0.4 (V1 build). Sections 21 to 23 record the decisions made since 0.1 and overrides earlier text where they differ.
+Version: 0.4 (V1 build). Sections 21 to 27 record the decisions made since 0.1 and overrides earlier text where they differ.
 Audience: AI coding assistant building the app
 Owner: Prajwal S (single user, one Windows PC)
 
@@ -429,3 +429,19 @@ Build choices [PROPOSED]:
 - Moving between projects is refused, because notes belong to one project. A project's own folder cannot be renamed, moved or deleted.
 - File contents are still never edited, timestamps never changed, and records, notes and timeline entries never deleted.
 - Share is not built (open question Q7).
+
+## 27. Overview, tasks and progress (0.8)
+
+Requested by the user: improve the Overview, Tasks and Progress tabs after research. [CONFIRMED]
+
+Build choices [PROPOSED]:
+- Overview: four tiles (progress, open tasks, next milestone, mails) and a "Needs attention" list: open tasks late or
+  due within 7 days, late milestones, milestones whose tasks are all done, and mails without date or direction.
+- Tasks: a quick box adds a task from its title. The list is grouped Overdue, Today, Next 7 days, Later, No due date,
+  Done, Cancelled. A tick box marks a task done. Status changes are logged as task edits.
+- A task can be cancelled instead of deleted. It stays in the records and the history, does not count for progress,
+  is never overdue, and can be restored.
+- Progress: "planned by today" is the sum of the shares of milestones whose target date has come. The project is
+  behind when progress is lower than that. With no target dates there is no plan. A milestone is Late when its target
+  date has passed and it is not reached. Q8 is unchanged: partial credit from finished tasks.
+- Gantt charts, dependencies and resource planning stay out of scope (section 2.2).

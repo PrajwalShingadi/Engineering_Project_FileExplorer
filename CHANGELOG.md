@@ -3,6 +3,21 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 2.9 (19 December 2026)
+- **Overview at a glance.** The project's name, facts and buttons at the top, then four tiles: progress, open tasks,
+  the next milestone and mails. Click a tile to open its tab. **Needs attention** lists late and near tasks, late
+  milestones, milestones whose tasks are all done, and mails without details, most urgent first. Click to open.
+- **Tasks.** Add a task by typing its title and pressing Enter, with an optional due date. The list is grouped by
+  what needs doing first: Overdue, Today, Next 7 days, Later, No due date, Done, Cancelled. Each task shows when it
+  is due in words ("2 days late", "In 3 days"). Tick its box or press Space to mark it done. Right-click to set
+  In progress or to edit. Filter by status and by milestone. The panel on the right has Mark done, Start and Edit.
+- **Cancel a task.** A task is never deleted. Cancelling keeps it under Cancelled and in the history; it no longer
+  counts for progress and is never overdue. It can be restored.
+- **Progress.** Each milestone is a card with its own bar, its share, its tasks and where it stands: Not started,
+  Under way, Due soon, Late, Ready to mark reached or Reached. **Mark reached today** is one click. When milestones
+  have target dates, the big bar shows what was planned by today and the app says whether the project is on track
+  or how far behind. The milestone panel lists its tasks; click one to open it.
+
 ## 2.8 (19 December 2026)
 - **Mail colours.** A mail in a section now has its dot on the timeline, its stem and its bubble in the section's
   colour. Mails without a section stay green for sent and blue for received.

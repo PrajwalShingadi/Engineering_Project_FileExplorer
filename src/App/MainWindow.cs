@@ -60,7 +60,7 @@ public sealed class MainWindow : Window
     {
         _tracker = tracker;
         _watch = watch;
-        _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches);
+        _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches, (p, type, id) => Ui.Try(() => Go(p, type, id)));
         Ui.Dress(this);
         Title = $"{Ui.AppName} {Ui.Version}";
         Width = Math.Min(1380, SystemParameters.WorkArea.Width);
@@ -476,6 +476,23 @@ public sealed class MainWindow : Window
             default:
                 OpenRecord(project, _overviewTab, hit.Id);
                 break;
+        }
+    }
+
+    /// <summary>Opens a record from another screen, such as the Overview's "Needs attention" list.</summary>
+    private void Go(long projectId, TargetType type, long id)
+    {
+        var project = new MapKey(projectId, TargetType.Project, projectId);
+        switch (type)
+        {
+            case TargetType.Folder or TargetType.File:
+                Switch(_mapTab);
+                _map.Select(new MapKey(projectId, type, id));
+                break;
+            case TargetType.Email: OpenRecord(project, _emailsTab, id); break;
+            case TargetType.Task: OpenRecord(project, _tasksTab, id); break;
+            case TargetType.Milestone: OpenRecord(project, _progressTab, id); break;
+            default: OpenRecord(project, _overviewTab, id); break;
         }
     }
 
