@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.6. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.7. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -49,7 +49,11 @@ If the build fails, send `build-log.txt`.
      check, and you set Sent or Received. Use **Set mail details…** in the panel on the right, or under **More**.
    - **Sections** (optional): sort mails by topic or by who they are with, for example Client or Supplier. Each section
      is a folder inside the mail folder. **More → New section…** makes one; the list at the top left then shows one
-     section at a time. Without sections, all mails are shown together.
+     section at a time. Without sections, all mails are shown together. Each section has one of 12 colours, chosen
+     when it is made or later under **More → Section colour…**; mails show their section in that colour.
+   - **Sent or received** is offered from the section or folder name (Sent, Sent items, Outbox → Sent; Inbox,
+     Received → Received) or from your own address. Check it before saving. **Reply to** links a mail to the
+     earlier mail it answers.
    - If the mail folder was deleted or renamed outside the app, a folder on disk called `Email`, `Emails`, `Mail`,
      `Mails` or `... Correspondence` is used instead. **More → Choose mail folder…** points the app at any other folder.
 4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
@@ -65,7 +69,15 @@ If the build fails, send `build-log.txt`.
 - **Rename** (one item) and **Delete** (one or several): for files and folders. Notes and history stay with the item.
   Delete uses the Recycle Bin; on network and USB drives, which have none, the app will not delete.
 - Moving between two projects is not allowed, because notes belong to one project. Copying is.
-- **Details**: shows or hides the panel on the right.
+- **Details**: shows or hides the panel on the right. **Places** (Alt+Shift+L) shows or hides the panel on the left.
+  Both show on the Map tab only.
+
+## Places
+- The panel on the left lists Desktop, Downloads, Documents, Pictures and the drives. Click one to see what is in it:
+  folders first, then files with the newest first. Double-click a folder to go in, ↑ to go up, a file to open it.
+- Drag a file or folder from it onto a folder of the map to copy it there. Or select a folder on the map, then
+  right-click the file → **Copy into "folder"**. The original stays where it is, and nothing is written over.
+- Files dragged in from File Explorer onto a folder of the map are copied the same way.
 
 ## The mind map
 - Every project is a branch. Inside an open project, all its folders and files are shown; folders have no open or close buttons.
@@ -75,8 +87,9 @@ If the build fails, send `build-log.txt`.
   Windows (Word, Excel, PDF, pictures, text). Web pages and shortcuts are not previewed. The file is only read, and it
   is let go before the app renames, moves or deletes anything.
 - Right-click for Open, Show in Windows Explorer, Copy path, Add note, View history and New folder.
-- Right-click → **Windows menu…** opens File Explorer's own right-click menu ("Show more options") for the selected
-  items of one folder: Open with, Send to, Properties, and what other programs add, such as 7-Zip. Those are done by
+- Right-click → **Show more options** (or Shift+right-click, or Shift+F10) opens File Explorer's own right-click menu
+  for the selected items of one folder: Open with, Send to, Copy as path, Properties, and what other programs add,
+  such as 7-Zip. **Properties** and **Copy as path** are also in the app's own menu. Those are done by
   Windows and those programs. Cut, Paste, Rename, Delete and Share are left out of it: the app does the first four
   itself, so that notes stay with their items, and it does not share.
 - Items deleted outside the app are hidden from the map; the project shows "N missing hidden". Right-click the project →

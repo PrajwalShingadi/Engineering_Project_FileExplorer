@@ -15,6 +15,12 @@ public sealed class MainWindow : Window
     private readonly ToolStrip _tools;
     private readonly ColumnDefinition _sideColumn = new() { Width = new GridLength(320), MinWidth = 280, MaxWidth = 560 };
     private readonly UIElement _side;
+    private readonly ColumnDefinition _placesColumn = new() { Width = new GridLength(250), MinWidth = 200, MaxWidth = 520 };
+    private readonly PlacesPanel _places;
+    private readonly GridSplitter _placesSplitter = new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent };
+    private GridLength _placesWidth = new(250);
+    private readonly UIElement _placesHost;
+    private bool _detailsWanted = true, _placesWanted = true; // what the user asked for; both are shown only on the map
     private readonly GridSplitter _splitter = new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent };
     private GridLength _sideWidth = new(320);
     private readonly DetailsPanel _details;
@@ -113,19 +119,32 @@ public sealed class MainWindow : Window
         content.Children.Add(_welcome);
 
         // The map takes the room on the left; the details sit on the right, as the details pane does in File Explorer.
+        // Places (Desktop, Downloads, the drives) sit on the far left, so a downloaded file can be dragged onto the map.
         var layout = new Grid();
+        layout.ColumnDefinitions.Add(_placesColumn);
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(_sideColumn);
         _side = SidePanel();
-        Grid.SetColumn(content, 0);
-        Grid.SetColumn(_splitter, 1);
-        Grid.SetColumn(_side, 2);
+        _places = new PlacesPanel(() => _map.TargetFolder, paths => _map.CopyInto(paths));
+        var placesCard = new Border
+        {
+            Child = _places, Background = Ui.Colour("Surface"), BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(0, 0, 1, 0)
+        };
+        _placesHost = placesCard;
+        Grid.SetColumn(placesCard, 0);
+        Grid.SetColumn(_placesSplitter, 1);
+        Grid.SetColumn(content, 2);
+        Grid.SetColumn(_splitter, 3);
+        Grid.SetColumn(_side, 4);
+        layout.Children.Add(placesCard);
+        layout.Children.Add(_placesSplitter);
         layout.Children.Add(_side);
         layout.Children.Add(_splitter);
         layout.Children.Add(content);
         _tools = new ToolStrip(OpenNewMenu, () => _map.CutSelected(), () => _map.CopySelected(), () => _map.PasteHere(),
-            () => _map.RenameSelected(), () => _map.DeleteSelected(), ShowDetails);
+            () => _map.RenameSelected(), () => _map.DeleteSelected(), ShowDetails, ShowPlaces);
         var all = new DockPanel();
         Ui.Dock(all, _tools, Dock.Top);
         all.Children.Add(layout);
@@ -236,9 +255,12 @@ public sealed class MainWindow : Window
     /// <summary>The file tools act on what is selected on the map, so they rest while something else is on screen.</summary>
     private void UpdateTools()
     {
-        var onMap = _main.Visibility == Visibility.Visible && _results.Visibility != Visibility.Visible && _tabs.SelectedItem == _mapTab;
+        var onMap = OnMap();
         _tools.Show(onMap ? _map.Tools() : ToolState.None);
+        ApplyPanels();
     }
+
+    private bool OnMap() => _main.Visibility == Visibility.Visible && _results.Visibility != Visibility.Visible && _tabs.SelectedItem == _mapTab;
 
     private void OpenNewMenu()
     {
@@ -252,6 +274,9 @@ public sealed class MainWindow : Window
         Ui.Line(menu);
         Ui.Entry(menu, "Project…", NewProject);
         Ui.Entry(menu, "Existing project folder…", AddExistingProject);
+        Ui.Line(menu);
+        Ui.Entry(menu, "Template folders…", TemplateSettings);
+        Ui.Entry(menu, "Projects folder…", ProjectsFolderSettings);
         menu.PlacementTarget = _tools.New;
         menu.Placement = PlacementMode.Bottom;
         _tools.New.ContextMenu = menu;
@@ -260,12 +285,41 @@ public sealed class MainWindow : Window
 
     private void ShowDetails(bool show)
     {
-        _tools.Details.IsChecked = show;
-        if (show == (_side.Visibility == Visibility.Visible)) return;
-        if (!show) _sideWidth = _sideColumn.Width;
-        _sideColumn.MinWidth = show ? 280 : 0;
-        _sideColumn.Width = show ? _sideWidth : new GridLength(0);
-        _side.Visibility = _splitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _detailsWanted = show;
+        ApplyPanels();
+    }
+
+    private void ShowPlaces(bool show)
+    {
+        _placesWanted = show;
+        ApplyPanels();
+    }
+
+    /// <summary>The details on the right and the places on the left belong to the map, so the other tabs get the whole width.</summary>
+    private void ApplyPanels()
+    {
+        var onMap = OnMap();
+        _tools.Details.IsChecked = _detailsWanted;
+        _tools.Places.IsChecked = _placesWanted;
+        _tools.Details.IsEnabled = _tools.Places.IsEnabled = onMap;
+
+        var details = onMap && _detailsWanted;
+        if (details != (_side.Visibility == Visibility.Visible))
+        {
+            if (!details) _sideWidth = _sideColumn.Width;
+            _sideColumn.MinWidth = details ? 280 : 0;
+            _sideColumn.Width = details ? _sideWidth : new GridLength(0);
+            _side.Visibility = _splitter.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        var places = onMap && _placesWanted;
+        if (places != (_placesHost.Visibility == Visibility.Visible))
+        {
+            if (!places) _placesWidth = _placesColumn.Width;
+            _placesColumn.MinWidth = places ? 200 : 0;
+            _placesColumn.Width = places ? _placesWidth : new GridLength(0);
+            _placesHost.Visibility = _placesSplitter.Visibility = places ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private UIElement TopBar()
@@ -334,7 +388,13 @@ public sealed class MainWindow : Window
         var keys = Keyboard.Modifiers;
         if (keys == (ModifierKeys.Alt | ModifierKeys.Shift) && (e.Key == Key.System ? e.SystemKey : e.Key) == Key.P)
         {
-            ShowDetails(_side.Visibility != Visibility.Visible);
+            ShowDetails(!_detailsWanted);
+            e.Handled = true;
+            return;
+        }
+        if (keys == (ModifierKeys.Alt | ModifierKeys.Shift) && (e.Key == Key.System ? e.SystemKey : e.Key) == Key.L)
+        {
+            ShowPlaces(!_placesWanted);
             e.Handled = true;
             return;
         }
@@ -441,6 +501,7 @@ public sealed class MainWindow : Window
         var any = _map.ProjectId is not null;
         _main.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         _welcome.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        ApplyPanels();
         ShowSelection();
         if (!any) return;
         if (_results.Visibility == Visibility.Visible) RunSearch();

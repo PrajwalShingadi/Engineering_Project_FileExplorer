@@ -48,7 +48,19 @@ public sealed record TimelineEntry(long Id, long ProjectId, TargetType TargetTyp
     public DateTime SortKey => EnteredDate is { } d ? d.ToDateTime(new TimeOnly(23, 59, 59)) : EventTimeUtc!.Value.ToLocalTime();
 }
 
-public sealed record Section(long Id, long ProjectId, string Name, long FolderId);
+/// <param name="Colour">One of <see cref="SectionColours.All"/>.</param>
+public sealed record Section(long Id, long ProjectId, string Name, long FolderId, string Colour);
+
+/// <summary>The colours a mail section can have. How each looks is up to the window.</summary>
+public static class SectionColours
+{
+    public static readonly string[] All =
+        { "Blue", "Green", "Red", "Orange", "Purple", "Teal", "Pink", "Amber", "Indigo", "Lime", "Brown", "Grey" };
+
+    /// <summary>A section without a chosen colour gets one from its number, so that it keeps the same one.</summary>
+    public static string For(long sectionId, string? chosen) =>
+        chosen is { Length: > 0 } c && All.Contains(c) ? c : All[(int)((sectionId - 1) % All.Length + All.Length) % All.Length];
+}
 
 public sealed record Email(long Id, long ProjectId, long TrackedFileId, string Title, EmailDirection? Direction, DateOnly? MessageDate,
     long? SectionId, long? PickedSectionId, string SectionName, long? ReplyToId, string FilePath, ItemStatus FileStatus, DateTime LinkedAt,

@@ -68,7 +68,11 @@ public static class ShellMenu
                 second = context as IContextMenu2;
                 third = context as IContextMenu3;
                 const uint returnCommand = 0x100, rightButton = 0x2;
+                // Without this the menu can close at once, before it is seen, when the app is not the foreground window.
+                SetForegroundWindow(handle);
+                Opened?.Invoke(menu);
                 var chosen = TrackPopupMenuEx(menu, returnCommand | rightButton, (int)screen.X, (int)screen.Y, handle, IntPtr.Zero);
+                PostMessage(handle, 0, IntPtr.Zero, IntPtr.Zero); // as Windows asks, so the next menu opens properly
                 if (chosen < First) return 0;
                 var info = new InvokeInfo
                 {
@@ -230,6 +234,20 @@ public static class ShellMenu
     [DllImport("user32.dll")] private static extern bool DeleteMenu(IntPtr menu, uint position, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetMenuString(IntPtr menu, uint item, System.Text.StringBuilder text, int max, uint flags);
+    /// <summary>The Windows menu is open now. Used by the screen checks.</summary>
+    public static event Action<IntPtr>? Opened;
+
+    /// <summary>Shows the Windows Properties window of a file or folder.</summary>
+    public static void Properties(string path)
+    {
+        if (!SHObjectProperties(IntPtr.Zero, 2, path, null)) throw new IOException("Windows could not show the properties of:\n" + path);
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SHObjectProperties(IntPtr hwnd, uint type, string name, string? page);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EndMenu();
     [DllImport("user32.dll")]
     private static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr hwnd, IntPtr parameters);
 }

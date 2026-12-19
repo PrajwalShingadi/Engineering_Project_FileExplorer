@@ -3,6 +3,23 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 2.7 (19 December 2026)
+- **Places panel.** A new panel on the left lists Desktop, Downloads, Documents, Pictures and the drives, and what is
+  in them, newest files first. Drag a file, such as a downloaded datasheet, onto a folder of the map to copy it there,
+  or right-click it and choose **Copy into** the selected folder. The original stays where it is. Files dragged in
+  from File Explorer are copied the same way. **Places** in the toolbar (Alt+Shift+L) shows or hides the panel.
+- **Side panels on the map only.** The details on the right and the places on the left show only on the Map tab.
+  The other tabs get the whole width. **Template folders…** and **Projects folder…** are now also in the **New** menu.
+- **Windows menu fixed.** **Show more options** now opens File Explorer's menu (Send to, 7-Zip, Copy as path,
+  Properties and the rest) and keeps it open. Before, it could close at once. Shift+right-click or Shift+F10 opens
+  it straight away. **Properties** and **Copy as path** are also in the app's own menu.
+- **Sent or received.** The mail details now offer Sent for a mail in a section or folder named Sent, Sent items or
+  Outbox, and Received for Inbox or Received. A mail from your own address is offered as Sent. Changing the section
+  offers again, unless you chose by hand. Check it before saving.
+- **Reply to** now says what it is: the earlier mail this one answers. It links the two on the timeline.
+- **Section colours.** Pick one of 12 colours when you add a mail section, or later under More → **Section colour…**.
+  Each mail shows its section in that colour on the timeline.
+
 ## 2.6 (18 December 2026)
 - **Faster checking.** A check no longer reads every new or changed file whole before it shows anything.
   It records the changes first, from the size, date and Windows file ID, so new and changed files appear on the map

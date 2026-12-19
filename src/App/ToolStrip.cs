@@ -15,8 +15,9 @@ public sealed class ToolStrip : Border
     public Button Rename { get; }
     public Button Delete { get; }
     public ToggleButton Details { get; }
+    public ToggleButton Places { get; }
 
-    public ToolStrip(Action newMenu, Action cut, Action copy, Action paste, Action rename, Action delete, Action<bool> details)
+    public ToolStrip(Action newMenu, Action cut, Action copy, Action paste, Action rename, Action delete, Action<bool> details, Action<bool> places)
     {
         New = Ui.Button("", newMenu, "Quiet");
         New.Content = Words(Plus, "New", Down);
@@ -34,6 +35,12 @@ public sealed class ToolStrip : Border
             ToolTip = "Show or hide the details and notes (Alt+Shift+P)"
         };
         Details.Click += (_, _) => Ui.Try(() => details(Details.IsChecked == true));
+        Places = new ToggleButton
+        {
+            Content = Words("\uE8B7", "Places"), IsChecked = false, Style = Ui.Look("ToolToggle"), Margin = new Thickness(0, 0, 6, 0),
+            ToolTip = "Show or hide Desktop, Downloads, Documents and the drives (Alt+Shift+L)"
+        };
+        Places.Click += (_, _) => Ui.Try(() => places(Places.IsChecked == true));
 
         var left = new StackPanel { Orientation = Orientation.Horizontal };
         left.Children.Add(New);
@@ -45,6 +52,7 @@ public sealed class ToolStrip : Border
         }
         var bar = new DockPanel();
         Ui.Dock(bar, Details, System.Windows.Controls.Dock.Right);
+        Ui.Dock(bar, Places, System.Windows.Controls.Dock.Right);
         bar.Children.Add(left);
         Child = bar;
         Background = Ui.Colour("Surface");

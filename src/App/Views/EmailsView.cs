@@ -56,6 +56,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         more.ContextMenu = Ui.Menu();
         Ui.Entry(more.ContextMenu, "Set mail details…", () => EditDetails(Selected()));
         Ui.Entry(more.ContextMenu, "New section…", AddSection);
+        Ui.Entry(more.ContextMenu, "Section colour…", ChangeSectionColour);
         Ui.Entry(more.ContextMenu, "Choose mail folder…", ChooseMailFolder);
         more.Click += (_, _) => { more.ContextMenu.PlacementTarget = more; more.ContextMenu.IsOpen = true; };
         Ui.Dock(this, Ui.Bar(_filter,
@@ -167,8 +168,23 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
 
     // ---- the timeline ----
 
+    private Dictionary<long, string> _colours = new();
+
+    /// <summary>A small label in the colour of a mail section.</summary>
+    private static Border Chip(string text, string colour)
+    {
+        var (strong, soft) = Ui.SectionColour(colour);
+        return new Border
+        {
+            Background = soft, BorderBrush = strong, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(7, 1, 7, 1), Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = strong, TextTrimming = TextTrimming.CharacterEllipsis }
+        };
+    }
+
     private void Draw()
     {
+        _colours = _session.Tracker.Emails.Sections(Current.Id).ToDictionary(s => s.Id, s => s.Colour);
         _timeline.Children.Clear();
         _timeline.ColumnDefinitions.Clear();
         _timeline.RowDefinitions.Clear();
@@ -242,6 +258,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         var heading = new StackPanel { Margin = new Thickness(2, 0, 2, 6) };
         heading.Children.Add(date);
         heading.Children.Add(subject);
+        if (_colours.TryGetValue(mail.SectionId ?? 0, out var colour)) heading.Children.Add(Chip(mail.SectionName, colour));
         if (replyTo is not null)
             heading.Children.Add(new TextBlock
             {
@@ -260,9 +277,10 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         if (noteCount > 1)
             message.Children.Add(new TextBlock { Text = noteCount == 2 ? "+1 more note" : $"+{noteCount - 1} more notes", FontSize = 11, Foreground = Ui.Colour("Muted"), Margin = new Thickness(0, 4, 0, 0) });
         var selected = mail.Id == _email;
+        var edge = _colours.TryGetValue(mail.SectionId ?? 0, out var sectionColour) ? Ui.SectionColour(sectionColour).Strong : Ui.Colour("Line");
         var bubble = new Border
         {
-            Child = message, Background = soft, BorderBrush = selected ? ink : Ui.Colour("Line"), BorderThickness = new Thickness(selected ? 2 : 1),
+            Child = message, Background = soft, BorderBrush = selected ? ink : edge, BorderThickness = new Thickness(selected ? 2 : 1),
             CornerRadius = new CornerRadius(14), Padding = new Thickness(selected ? 11 : 12, selected ? 8 : 9, 12, 9)
         };
         _bubbles[mail.Id] = bubble;
@@ -367,7 +385,64 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
                        "Each section is a folder inside the mail folder. Mails saved in it are shown together: " +
                        "choose the section in the list at the top left.\n\nYou do not need sections. Without them, all mails are shown together.");
         var name = dialog.AddText("Section name");
-        if (dialog.Run(() => _session.Tracker.Emails.AddSection(project.Id, name.Text), "Add")) _session.Refresh();
+        var used = _session.Tracker.Emails.Sections(project.Id).Select(s => s.Colour).ToList();
+        var colour = dialog.AddControl("Colour", new ColourPicker(SectionColours.All.Except(used).FirstOrDefault() ?? SectionColours.All[0]));
+        if (dialog.Run(() => _session.Tracker.Emails.AddSection(project.Id, name.Text, colour.Chosen), "Add")) _session.Refresh();
+    }
+
+    private void ChangeSectionColour()
+    {
+        var project = Current;
+        var emails = _session.Tracker.Emails;
+        var sections = emails.Sections(project.Id);
+        if (sections.Count == 0) { Ui.Info("This project has no mail sections yet. Use New section to add one."); return; }
+        var dialog = new FormDialog("Section colour");
+        dialog.AddHint("Mails of a section show its colour on the timeline. Nothing on disk changes.");
+        var first = sections.FirstOrDefault(s => s.Id == _section) ?? sections[0];
+        var which = dialog.AddChoice("Section", sections.Select(s => new Choice<long>(s.Id, s.Name)), first.Id);
+        var colour = dialog.AddControl("Colour", new ColourPicker(first.Colour));
+        which.SelectionChanged += (_, _) => colour.Chosen = sections.Single(s => s.Id == FormDialog.Value<long>(which)).Colour;
+        if (dialog.Run(() => emails.SetSectionColour(FormDialog.Value<long>(which), colour.Chosen))) _session.Refresh();
+    }
+
+    /// <summary>Twelve round swatches; one is chosen.</summary>
+    private sealed class ColourPicker : WrapPanel
+    {
+        private readonly Dictionary<string, Border> _swatches = new();
+        private string _chosen = "";
+
+        public ColourPicker(string chosen)
+        {
+            foreach (var name in SectionColours.All)
+            {
+                var swatch = new Border
+                {
+                    Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Margin = new Thickness(0, 0, 8, 8),
+                    Background = Ui.SectionColour(name).Strong, Cursor = Cursors.Hand, ToolTip = name
+                };
+                swatch.MouseLeftButtonUp += (_, _) => Chosen = name;
+                _swatches[name] = swatch;
+                Children.Add(swatch);
+            }
+            Chosen = chosen;
+        }
+
+        public string Chosen
+        {
+            get => _chosen;
+            set
+            {
+                _chosen = SectionColours.All.Contains(value) ? value : SectionColours.All[0];
+                foreach (var (name, swatch) in _swatches)
+                {
+                    var on = name == _chosen;
+                    swatch.BorderBrush = on ? Ui.Colour("Ink") : Brushes.Transparent;
+                    swatch.BorderThickness = new Thickness(on ? 3 : 0);
+                    swatch.Child = on ? new TextBlock { Text = "✓", Foreground = Brushes.White, FontWeight = FontWeights.Bold,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null;
+                }
+            }
+        }
     }
 
     private void OpenMailFolder()
@@ -465,8 +540,16 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         dialog.AddHint("File: " + Path.GetFileName(mail.FilePath));
         TextBlock? readout = null;
         TextBox subject = null!, from = null!, to = null!;
-        ComboBox direction = null!;
+        ComboBox direction = null!, section = null!;
         DatePicker date = null!;
+        var chosenByHand = false; // once the user picks Sent or Received, the app no longer offers one
+        var setting = false;
+        void Pick(EmailDirection d)
+        {
+            setting = true;
+            direction.SelectedIndex = d == EmailDirection.Sent ? 1 : 0;
+            setting = false;
+        }
 
         // Fills the boxes from the mail itself. The user checks them before saving.
         void ReadMail(bool quiet)
@@ -478,8 +561,8 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
                 if (info.From.Length > 0) from.Text = info.From;
                 if (info.To.Length > 0) to.Text = info.To;
                 if (info.Date is { } d) date.SelectedDate = d.LocalDateTime.Date;
-                if (mail.Direction is null && info.From.Length > 0)
-                    direction.SelectedIndex = emails.OwnAddresses().Contains(EmailService.Address(info.From)) ? 1 : 0;
+                if (mail.Direction is null && !chosenByHand && emails.SuggestDirection(mail, FormDialog.Value<long?>(section), info.From) is { } d2)
+                    Pick(d2);
                 readout!.Text = "Filled in from the mail. Check them, then save.";
             }
             catch (ArgumentException e)
@@ -495,16 +578,26 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         {
             new Choice<EmailDirection>(EmailDirection.Received, "Received (blue, below the line)"),
             new Choice<EmailDirection>(EmailDirection.Sent, "Sent (green, above the line)")
-        }, mail.Direction ?? EmailDirection.Received);
+        }, mail.Direction ?? emails.SuggestDirection(mail) ?? EmailDirection.Received);
+        direction.SelectionChanged += (_, _) => { if (!setting) chosenByHand = true; };
+        if (mail.Direction is null && emails.SuggestDirection(mail) is not null)
+            dialog.AddHint("Offered from the name of the section or folder the mail is in. Check it before saving.");
         date = dialog.AddDate("Date", mail.MessageDate);
         subject = dialog.AddText("Subject", mail.Subject);
         from = dialog.AddText("From", mail.Sender);
         to = dialog.AddText("To", mail.Recipients);
-        var section = dialog.AddChoice("Section", new[] { new Choice<long?>(null, "Automatic (from the folder it is saved in)") }
+        section = dialog.AddChoice("Section", new[] { new Choice<long?>(null, "Automatic (from the folder it is saved in)") }
             .Concat(emails.Sections(mail.ProjectId).Select(s => new Choice<long?>(s.Id, s.Name))), mail.PickedSectionId);
-        var reply = dialog.AddChoice("Reply to", new[] { new Choice<long?>(null, "Not a reply") }
+        // A section named like "Sent" or "Inbox" says what the mail is, unless the user has already chosen.
+        section.SelectionChanged += (_, _) =>
+        {
+            if (!chosenByHand && mail.Direction is null && emails.SuggestDirection(mail, FormDialog.Value<long?>(section), from.Text) is { } d) Pick(d);
+        };
+        var reply = dialog.AddChoice("Reply to (the earlier mail this one answers)", new[] { new Choice<long?>(null, "Not a reply") }
             .Concat(emails.List(mail.ProjectId).Where(e => e.Id != mail.Id).Reverse()
                 .Select(e => new Choice<long?>(e.Id, $"{(e.MessageDate is null ? "no date" : Time.Show(e.MessageDate))}  {e.Title}"))), mail.ReplyToId);
+        dialog.AddHint("If this mail answers another mail, choose that one. The timeline then shows \"Reply to\" with its subject, " +
+                       "so you can follow a conversation. Leave \"Not a reply\" for a new topic.");
         var note = dialog.AddText("Note: what the mail says or asks (shown in the bubble, optional)", "", true);
 
         // Details that were never set are read at once, so usually there is nothing to type.
