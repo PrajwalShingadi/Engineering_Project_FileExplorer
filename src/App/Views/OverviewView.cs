@@ -88,9 +88,9 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         Ui.Dock(datePart, Ui.Bar(Ui.Button("Add date…", () => EditDate(null)), Ui.Button("Correct date…", CorrectDate)),
             System.Windows.Controls.Dock.Top);
         datePart.Children.Add(_dates);
-        var dateCard = Ui.Card(datePart);
+        var dateCard = Ui.Card(datePart, 12);
         Grid.SetRow(dateCard, 1);
-        var noteCard = Ui.Card(_dateNotes);
+        var noteCard = Ui.Card(_dateNotes, 12);
         noteCard.Margin = new Thickness(0, 12, 0, 0);
         Grid.SetRow(noteCard, 2);
         right.Children.Add(dateCard);

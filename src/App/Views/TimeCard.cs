@@ -27,38 +27,40 @@ public sealed class TimeCard : Border
         CornerRadius = new CornerRadius(12);
         Padding = new Thickness(14);
 
+        // One line for the heading and the buttons, one for the total, then the bar and the time per task.
         var heading = Glance.Heading("Time spent");
         heading.Margin = new Thickness(0);
         heading.VerticalAlignment = VerticalAlignment.Center;
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var log = Ui.Button("Log time…", () => TimeActions.Log(_session, null, _scope.Everything ? null : _scope.Project, _scope.Name), "Quiet");
+        log.ToolTip = "Time not spent on one task, such as a meeting";
+        log.Margin = new Thickness(0, 0, 2, 0);
+        var copy = Ui.Button("Copy", Copy, "Quiet");
+        copy.ToolTip = "Copy the entries as rows for a timesheet or Excel: date, project, task, hours, note";
+        copy.Margin = new Thickness(0, 0, 4, 0);
+        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
         Ui.Dock(top, _period, System.Windows.Controls.Dock.Right);
+        Ui.Dock(top, copy, System.Windows.Controls.Dock.Right);
+        Ui.Dock(top, log, System.Windows.Controls.Dock.Right);
         top.Children.Add(heading);
 
         _share.VerticalAlignment = VerticalAlignment.Bottom;
         _share.Margin = new Thickness(10, 0, 0, 4);
         _share.TextWrapping = TextWrapping.NoWrap;
         _share.TextTrimming = TextTrimming.CharacterEllipsis;
-        var numbers = new DockPanel();
-        Ui.Dock(numbers, _total, System.Windows.Controls.Dock.Left);
-        numbers.Children.Add(_share);
-
-        var log = Ui.Button("Log time…", () => TimeActions.Log(_session, null, _scope.Everything ? null : _scope.Project, _scope.Name));
-        log.ToolTip = "Time not spent on one task, such as a meeting";
-        var copy = Ui.Button("Copy", Copy, "Quiet");
-        copy.ToolTip = "Copy the entries as rows for a timesheet or Excel: date, project, task, hours, note";
         _hours = Ui.Button("", () => TimeActions.WorkingWeek(_session), "Quiet");
         _hours.ToolTip = "The hours of your working week";
-        var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, -8) };
-        buttons.Children.Add(log);
-        buttons.Children.Add(copy);
-        buttons.Children.Add(_hours);
+        _hours.Margin = new Thickness(6, 0, 0, 0);
+        _hours.VerticalAlignment = VerticalAlignment.Bottom;
+        var numbers = new DockPanel();
+        Ui.Dock(numbers, _total, System.Windows.Controls.Dock.Left);
+        Ui.Dock(numbers, _hours, System.Windows.Controls.Dock.Right);
+        numbers.Children.Add(_share);
 
         var body = new DockPanel();
         Ui.Dock(body, top, System.Windows.Controls.Dock.Top);
         Ui.Dock(body, numbers, System.Windows.Controls.Dock.Top);
         Ui.Dock(body, _bar, System.Windows.Controls.Dock.Top);
-        Ui.Dock(body, buttons, System.Windows.Controls.Dock.Bottom);
-        body.Children.Add(new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 96, Focusable = false });
+        body.Children.Add(new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 84, Focusable = false });
         Child = body;
 
         foreach (var p in TimeService.Periods(DateOnly.FromDateTime(DateTime.Today))) _period.Items.Add(p.Name);
