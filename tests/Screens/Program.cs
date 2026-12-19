@@ -345,6 +345,10 @@ public static class Program
         Console.WriteLine("PLACES   " + string.Join(" | ", list.Select(p => p.Name)));
         if (!list.Any(p => p.Name == "Downloads")) Problems.Add("Places has no Downloads.");
         if (!list.Any(p => p.Name.Contains("(C:)"))) Problems.Add("Places has no C: drive.");
+        if (list.FirstOrDefault(p => p.Name.Contains("(C:)")) is { } c && (c.Detail is null || !c.Detail.Contains(" free of ")))
+            Problems.Add("Places does not show the size of the C: drive.");
+        if (places.Folder is null && places.Entries.Count != 0) Problems.Add("Places lists files before a place is chosen.");
+        Save(window, "06e places panel, nothing chosen");
 
         var downloads = Path.Combine(work, "Downloads check");
         Directory.CreateDirectory(downloads);
@@ -354,7 +358,7 @@ public static class Program
         places.Show(downloads);
         Pump(800);
         if (places.Entries.Count != 2 || !places.Entries[0].IsFolder) Problems.Add("Places does not list the folder with folders first.");
-        Save(window, "06e places panel");
+        Save(window, "06e places panel, a folder");
 
         var folder = t.Files.Folders(project.Id).First(f => f.Status == ItemStatus.Present && f.Name != "Emails");
         map.Select(new MapKey(project.Id, TargetType.Folder, folder.Id));

@@ -78,7 +78,7 @@ public static class Ui
     {
         var c = Sections.TryGetValue(name, out var found) ? found : Sections["Grey"];
         var strong = new SolidColorBrush(c);
-        var soft = new SolidColorBrush(Color.FromArgb(0x26, c.R, c.G, c.B));
+        var soft = new SolidColorBrush(Color.FromArgb(0x30, c.R, c.G, c.B));
         strong.Freeze();
         soft.Freeze();
         return (strong, soft);
