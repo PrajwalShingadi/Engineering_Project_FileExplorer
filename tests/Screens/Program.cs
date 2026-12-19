@@ -151,7 +151,7 @@ public static class Program
 
         tabs.SelectedIndex = 3;
         Pump();
-        Dialog(app, window, "10 task window", () => Click(Find<Button>(window).First(b => b.Content as string == "+  Add task")));
+        Dialog(app, window, "10 task window", () => Click(Find<Button>((DependencyObject)((TabItem)tabs.SelectedItem).Content).First(b => b.Content as string == "More…")));
 
         Field<TextBox>(window, "_query").Text = "cable";
         Call(window, "RunSearch");
