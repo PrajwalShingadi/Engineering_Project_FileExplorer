@@ -3,8 +3,9 @@ using System.Diagnostics;
 namespace ProjectFileTracker.Desktop;
 
 /// <summary>What every screen needs.</summary>
+/// <param name="Go">Opens a record of a project on its tab: (project, kind of record, record).</param>
 public sealed record Session(Tracker Tracker, Action Refresh, Action<TargetType, long, string> ShowHistory,
-    Action<long> CheckNow, Action<long> ReviewMatches);
+    Action<long> CheckNow, Action<long> ReviewMatches, Action<long, TargetType, long> Go);
 
 public interface IProjectView
 {

@@ -22,6 +22,7 @@ public sealed class Tracker : IDisposable
     public DatedEventService Dates { get; }
     public BrowseService Browse { get; }
     public SearchService Search { get; }
+    public SummaryService Summaries { get; }
 
     public Tracker(string databaseFile)
     {
@@ -40,6 +41,7 @@ public sealed class Tracker : IDisposable
         Dates = new DatedEventService(Db, Timeline);
         Browse = new BrowseService(Files, Notes, Matches);
         Search = new SearchService(Db, Projects, Files, Emails, Tasks, Milestones, Dates);
+        Summaries = new SummaryService(Tasks, Milestones, Emails, Files);
     }
 
     public static string DefaultDatabaseFile =>

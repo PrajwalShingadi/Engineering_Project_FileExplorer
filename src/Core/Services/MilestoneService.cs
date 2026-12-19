@@ -51,9 +51,10 @@ public sealed class MilestoneService(SqliteConnection db, TimelineService timeli
     /// Each milestone earns its share in proportion to its finished tasks, or all of it once marked reached.
     /// With no milestones, progress is simply the share of tasks that are done.
     /// </summary>
-    public Progress Progress(long projectId)
+    public Progress Progress(long projectId, DateOnly? today = null)
     {
-        var all = tasks.List(projectId);
+        var day = today ?? DateOnly.FromDateTime(DateTime.Today);
+        var all = tasks.List(projectId).Where(t => t.Status != WorkStatus.Cancelled).ToList(); // cancelled tasks do not count
         var milestones = List(projectId);
         if (milestones.Count == 0)
         {
@@ -68,8 +69,21 @@ public sealed class MilestoneService(SqliteConnection db, TimelineService timeli
             var fraction = m.ReachedDate is not null ? 1.0 : mine.Count == 0 ? 0.0 : (double)done / mine.Count;
             return new MilestoneProgress(m, done, mine.Count, m.Percent * fraction);
         }).ToList();
+        // What was planned by today: the shares of the milestones whose target date has come.
+        double? planned = milestones.Any(m => m.TargetDate is not null)
+            ? milestones.Where(m => m.TargetDate is { } d && d <= day).Sum(m => m.Percent) : null;
         return new Progress(rows.Sum(r => r.Earned), milestones.Sum(m => m.Percent), all.Count(t => t.MilestoneId is null), rows,
-            "From milestones and their tasks");
+            "From milestones and their tasks", planned);
+    }
+
+    /// <summary>Where a milestone stands today, in a word or two.</summary>
+    public static string State(MilestoneProgress m, DateOnly today)
+    {
+        if (m.Milestone.ReachedDate is not null) return "Reached";
+        if (m.Milestone.TargetDate is { } d && d < today) return "Late";
+        if (m.TotalTasks > 0 && m.DoneTasks == m.TotalTasks) return "Ready to mark reached";
+        if (m.Milestone.TargetDate is { } soon && soon.DayNumber - today.DayNumber <= 14) return "Due soon";
+        return m.DoneTasks > 0 ? "Under way" : "Not started";
     }
 
     private string Validate(long projectId, long? self, string name, int percent)

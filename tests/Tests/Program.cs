@@ -658,6 +658,67 @@ var tests = new List<(string Name, Action<World> Body)>
         w.T.Tasks.Create(w.Id, "b", "", null, WorkStatus.NotStarted, null);
         Check.Near(50, w.T.Milestones.Progress(w.Id).Percent);
     }),
+    ("P3 A cancelled task stays in the records but does not count; the task list groups by what is due first", w =>
+    {
+        var today = new DateOnly(2026, 12, 10);
+        var a = w.T.Tasks.Create(w.Id, "a", "", today.AddDays(-2), WorkStatus.NotStarted, null);
+        var b = w.T.Tasks.Create(w.Id, "b", "", today, WorkStatus.Done, null);
+        var c = w.T.Tasks.Create(w.Id, "c", "", today.AddDays(5), WorkStatus.NotStarted, null);
+        Check.Near(100.0 / 3, w.T.Milestones.Progress(w.Id, today).Percent);
+        w.T.Tasks.SetStatus(c.Id, WorkStatus.Cancelled);
+        Check.Near(50, w.T.Milestones.Progress(w.Id, today).Percent);
+        Check.Equal(3, w.T.Tasks.List(w.Id).Count);
+        Check.True(w.Events(EventKind.TaskEdited).Single().Details.Contains("Not started -> Cancelled"));
+        Check.True(!w.T.Tasks.Get(c.Id).IsOverdueOn(today.AddDays(30)), "a cancelled task is never overdue");
+        Check.Equal("Overdue,Done,Cancelled", string.Join(",", new[] { a, b, c }.Select(t => TaskService.GroupOf(w.T.Tasks.Get(t.Id), today))));
+        Check.Equal("2 days late", TaskService.When(a, today));
+        Check.Equal("Due today", TaskService.When(a, today.AddDays(-2)));
+        Check.Equal("In 5 days", TaskService.When(c, today));
+        Check.Equal("Next 7 days", TaskService.GroupOf(c, today));
+        Check.Equal("Later", TaskService.GroupOf(c, today.AddDays(-30)));
+    }),
+    ("P4 Progress compares with what was planned by today; milestones say where they stand", w =>
+    {
+        var today = new DateOnly(2026, 12, 10);
+        var design = w.T.Milestones.Add(w.Id, "Design", 40, today.AddDays(-1));
+        var build = w.T.Milestones.Add(w.Id, "Build", 60, today.AddDays(30));
+        w.T.Tasks.Create(w.Id, "d1", "", null, WorkStatus.Done, design.Id);
+        w.T.Tasks.Create(w.Id, "d2", "", null, WorkStatus.NotStarted, design.Id);
+        var p = w.T.Milestones.Progress(w.Id, today);
+        Check.Near(40, p.Planned!.Value);
+        Check.Near(20, p.Percent);
+        Check.Near(20, p.Behind);
+        Check.Equal("Late", MilestoneService.State(p.Milestones.Single(m => m.Milestone.Id == design.Id), today));
+        Check.Equal("Not started", MilestoneService.State(p.Milestones.Single(m => m.Milestone.Id == build.Id), today));
+        Check.Equal("Due soon", MilestoneService.State(p.Milestones.Single(m => m.Milestone.Id == build.Id), today.AddDays(20)));
+        w.T.Milestones.Update(design.Id, "Design", 40, design.TargetDate, today);
+        p = w.T.Milestones.Progress(w.Id, today);
+        Check.Equal("Reached", MilestoneService.State(p.Milestones.Single(m => m.Milestone.Id == design.Id), today));
+        Check.Near(0, p.Behind);
+        w.T.Milestones.Update(build.Id, "Build", 60, null, null);
+        w.T.Milestones.Update(design.Id, "Design", 40, null, today);
+        Check.True(w.T.Milestones.Progress(w.Id, today).Planned is null, "no target dates, no plan");
+    }),
+    ("O1 The overview counts tasks, mails and files and lists what needs attention, most urgent first", w =>
+    {
+        var today = new DateOnly(2026, 12, 10);
+        var late = w.T.Tasks.Create(w.Id, "Send drawings", "", today.AddDays(-3), WorkStatus.InProgress, null);
+        w.T.Tasks.Create(w.Id, "Check glands", "", today.AddDays(2), WorkStatus.NotStarted, null);
+        w.T.Tasks.Create(w.Id, "Far away", "", today.AddDays(40), WorkStatus.NotStarted, null);
+        w.T.Tasks.Create(w.Id, "Finished", "", today.AddDays(-9), WorkStatus.Done, null);
+        var m = w.T.Milestones.Add(w.Id, "Approval", 30, today.AddDays(-1));
+        var ready = w.T.Milestones.Add(w.Id, "Ready one", 20, today.AddDays(60));
+        w.T.Tasks.Create(w.Id, "r", "", null, WorkStatus.Done, ready.Id);
+        var s = w.T.Summaries.Summary(w.Id, today);
+        Check.Equal(3, s.OpenTasks);
+        Check.Equal(1, s.OverdueTasks);
+        Check.Equal(1, s.DueThisWeek);
+        Check.Equal(2, s.DoneTasks);
+        Check.Equal(m.Id, s.NextMilestone!.Milestone.Id);
+        Check.Equal("Send drawings|Approval|Check glands|Ready one", string.Join("|", s.Attention.Select(a => a.What)));
+        Check.Equal(late.Id, s.Attention[0].Id);
+        Check.True(s.Attention.All(a => a.What != "Far away" && a.What != "Finished"));
+    }),
     ("D1 A wrong date is corrected, original kept", w =>
     {
         var id = w.T.Dates.Add(w.Id, "Outputs given", new DateOnly(2026, 12, 1), "first");

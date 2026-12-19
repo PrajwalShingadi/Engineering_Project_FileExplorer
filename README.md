@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 2.8. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 2.9. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -57,8 +57,19 @@ If the build fails, send `build-log.txt`.
      earlier mail it answers.
    - If the mail folder was deleted or renamed outside the app, a folder on disk called `Email`, `Emails`, `Mail`,
      `Mails` or `... Correspondence` is used instead. **More → Choose mail folder…** points the app at any other folder.
-4. **Progress**: add milestones with a share in percent, then give tasks a milestone.
-5. **Review matches** appears at the top when the app is not sure two files are the same.
+4. **Overview**: the project at a glance. Four tiles show progress, open tasks, the next milestone and mails; click
+   one to open its tab. **Needs attention** lists tasks that are late or due within a week, late milestones,
+   milestones whose tasks are all done, and mails without details. Click a line to open it. General notes and
+   dates (inputs received, outputs given) are below.
+5. **Tasks**: type a title in the box at the top and press Enter (Ctrl+N goes to the box). The list is grouped:
+   Overdue, Today, Next 7 days, Later, No due date, then Done and Cancelled. Tick a task's box to mark it done,
+   or press Space. Right-click for In progress, Edit and Cancel task. Tasks are never deleted: a cancelled task stays
+   under Cancelled and in the history, does not count for progress, and can be restored.
+6. **Progress**: add milestones with a share in percent, then give tasks a milestone. Each milestone has a card
+   with its own bar and where it stands: Not started, Under way, Due soon, Late, Ready to mark reached or Reached.
+   When milestones have target dates, the big bar has a dark mark for what was planned by today (the shares of
+   the milestones due by then), and the app says whether the project is on track or how far behind.
+7. **Review matches** appears at the top when the app is not sure two files are the same.
 
 ## The toolbar
 - **New**: a folder, Word document, Excel workbook or text document in the selected folder, a new project, or an existing project folder.
