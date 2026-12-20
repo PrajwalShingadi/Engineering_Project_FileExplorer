@@ -3,6 +3,18 @@ namespace ProjectFileTracker.Core.Services;
 /// <summary>One task, or a project or general work, with the time spent on it in a period.</summary>
 public sealed record TimeTotal(long? ProjectId, long? TaskId, string Title, int Minutes, DateOnly LastWorked);
 
+/// <summary>One line of the week sheet: a task, or a title without a task, with its minutes on each day.</summary>
+public sealed record SheetRow(long? ProjectId, long? TaskId, string Title, int[] Minutes)
+{
+    public int Total => Minutes.Sum();
+}
+
+/// <summary>
+/// One month of a year: its working days, the hours they hold, the time logged, the share of those hours, and the same
+/// share for the year from January to the end of this month.
+/// </summary>
+public sealed record MonthUse(int Month, int WorkingDays, double TargetHours, int Minutes, double Percent, double YearPercent);
+
 /// <summary>The time log: a timer started and stopped on a task, or time entered by hand.</summary>
 public sealed class TimeService(SqliteConnection db, TimelineService timeline, TaskService tasks)
 {
@@ -60,13 +72,49 @@ public sealed class TimeService(SqliteConnection db, TimelineService timeline, T
             db.Execute("UPDATE TimeEntry SET EndUtc=?, Minutes=? WHERE Id=?", end, minutes, running.Id);
             timeline.Recorded(running.ProjectId, TargetType.Task, running.TaskId ?? 0, EventKind.TimeLogged, running.TaskTitle,
                 $"Time logged: {Hours(minutes)}",
-                $"{Core.Time.Show(running.StartUtc.Value)} to {end.ToLocalTime():HH:mm}, from the timer");
+                $"{Core.Time.Show(running.StartUtc.Value)} to {end.ToLocalTime():HH:mm}, from the timer"
+                + (Math.Abs((running.StartUtc.Value - running.RecordedAtUtc).TotalMinutes) > 1 ? ", the start set by hand" : ""));
         });
         return Get(running.Id);
     }
 
-    /// <summary>Time entered by hand, for a task or, without one, for a project or general work.</summary>
-    public TimeEntry Log(long? taskId, long? projectId, string title, DateOnly date, int minutes, string note = "")
+    /// <summary>Throws the running timer away: no time is logged. The timeline says it was discarded.</summary>
+    public void Discard(DateTime? nowUtc = null)
+    {
+        if (Running() is not { } running) return;
+        var minutes = running.MinutesAt(nowUtc ?? DateTime.UtcNow);
+        db.Transaction(() =>
+        {
+            db.Execute("DELETE FROM TimeEntry WHERE Id=?", running.Id);
+            timeline.Recorded(running.ProjectId, TargetType.Task, running.TaskId ?? 0, EventKind.TimeDeleted, running.TaskTitle,
+                "Timer discarded, no time logged", $"It had run since {Core.Time.Show(running.StartUtc!.Value)}, for {Hours(minutes)}");
+        });
+    }
+
+    /// <summary>
+    /// Moves the start of the running timer, for work that began before the timer was started. The new start cannot be
+    /// in the future, more than a day ago, or inside time already logged with the timer or with a time of day.
+    /// </summary>
+    public TimeEntry SetStart(DateTime startUtc, DateTime? nowUtc = null)
+    {
+        var now = nowUtc ?? DateTime.UtcNow;
+        if (Running() is not { } running) throw new InvalidOperationException("No timer is running.");
+        if (startUtc > now) throw new ArgumentException("That time has not come yet.");
+        if (now - startUtc > TimeSpan.FromHours(24)) throw new ArgumentException("A timer can start at most 24 hours ago. Log older time by hand.");
+        var overlap = db.Query("SELECT * FROM TimeEntry WHERE Id<>? AND StartUtc IS NOT NULL AND EndUtc IS NOT NULL AND EndUtc>? AND StartUtc<?",
+            Map, running.Id, startUtc, now).FirstOrDefault();
+        if (overlap is not null)
+            throw new ArgumentException($"That overlaps the time logged on \"{overlap.TaskTitle}\", " +
+                                        $"{overlap.StartUtc!.Value.ToLocalTime():HH:mm} to {overlap.EndUtc!.Value.ToLocalTime():HH:mm}.");
+        db.Execute("UPDATE TimeEntry SET StartUtc=?, WorkDate=? WHERE Id=?", startUtc, DateOnly.FromDateTime(startUtc.ToLocalTime()), running.Id);
+        return Get(running.Id);
+    }
+
+    /// <summary>
+    /// Time entered by hand, for a task or, without one, for a project or general work. <paramref name="from"/> is the time
+    /// of day it began, when it was entered as a span such as 9:00-10:30.
+    /// </summary>
+    public TimeEntry Log(long? taskId, long? projectId, string title, DateOnly date, int minutes, string note = "", TimeOnly? from = null)
     {
         if (minutes < 1) throw new ArgumentException("Enter the time spent, at least one minute.");
         if (minutes > 24 * 60) throw new ArgumentException("One entry can hold at most 24 hours.");
@@ -78,13 +126,16 @@ public sealed class TimeService(SqliteConnection db, TimelineService timeline, T
         }
         title = title.Trim();
         if (title.Length == 0) throw new ArgumentException("Say what the time was spent on.");
+        DateTime? startUtc = from is { } f ? date.ToDateTime(f, DateTimeKind.Local).ToUniversalTime() : null;
+        DateTime? endUtc = startUtc?.AddMinutes(minutes);
+        var span = startUtc is { } s ? $", {s.ToLocalTime():HH:mm} to {endUtc!.Value.ToLocalTime():HH:mm}" : "";
         long id = 0;
         db.Transaction(() =>
         {
-            id = db.Insert("INSERT INTO TimeEntry(ProjectId,TaskId,TaskTitle,WorkDate,Minutes,Note,RecordedAtUtc) VALUES(?,?,?,?,?,?,?)",
-                projectId, taskId, title, date, minutes, note.Trim(), DateTime.UtcNow);
+            id = db.Insert("INSERT INTO TimeEntry(ProjectId,TaskId,TaskTitle,WorkDate,StartUtc,EndUtc,Minutes,Note,RecordedAtUtc) VALUES(?,?,?,?,?,?,?,?,?)",
+                projectId, taskId, title, date, startUtc, endUtc, minutes, note.Trim(), DateTime.UtcNow);
             timeline.Recorded(projectId, TargetType.Task, taskId ?? 0, EventKind.TimeLogged, title, $"Time logged: {Hours(minutes)}",
-                $"For {Core.Time.Show(date)}, entered by hand" + (note.Trim().Length > 0 ? "\n" + note.Trim() : ""));
+                $"For {Core.Time.Show(date)}{span}, entered by hand" + (note.Trim().Length > 0 ? "\n" + note.Trim() : ""));
         });
         return Get(id);
     }
@@ -144,21 +195,67 @@ public sealed class TimeService(SqliteConnection db, TimelineService timeline, T
     }
 
     /// <summary>The hours that can be worked in a period: the working days (Monday to Friday) times a fifth of the week.</summary>
-    public static double Capacity(DateOnly from, DateOnly to, double hoursPerWeek)
+    public static double Capacity(DateOnly from, DateOnly to, double hoursPerWeek) => WorkingDays(from, to) * hoursPerWeek / 5;
+
+    /// <summary>The days from Monday to Friday in a period, both ends included.</summary>
+    public static int WorkingDays(DateOnly from, DateOnly to)
     {
         var days = 0;
         for (var d = from; d <= to; d = d.AddDays(1))
             if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) days++;
-        return days * hoursPerWeek / 5;
+        return days;
+    }
+
+    /// <summary>The Monday of the week a day is in.</summary>
+    public static DateOnly Monday(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+
+    /// <summary>The time logged on each day.</summary>
+    public static Dictionary<DateOnly, int> Daily(IEnumerable<TimeEntry> entries, DateTime nowUtc) =>
+        entries.GroupBy(e => e.WorkDate).ToDictionary(g => g.Key, g => g.Sum(e => e.MinutesAt(nowUtc)));
+
+    /// <summary>
+    /// The timesheet of <paramref name="days"/> days from <paramref name="from"/>: one row per task (or per title, for time
+    /// without a task) with the minutes of each day, most time first.
+    /// </summary>
+    public static List<SheetRow> Sheet(IEnumerable<TimeEntry> entries, DateOnly from, int days, DateTime nowUtc) =>
+        entries.Where(e => e.WorkDate >= from && e.WorkDate < from.AddDays(days))
+            .GroupBy(e => (e.ProjectId, e.TaskId, Title: e.TaskId is null ? e.TaskTitle : ""))
+            .Select(g =>
+            {
+                var minutes = new int[days];
+                foreach (var e in g) minutes[e.WorkDate.DayNumber - from.DayNumber] += e.MinutesAt(nowUtc);
+                return new SheetRow(g.Key.ProjectId, g.Key.TaskId, g.MaxBy(e => e.Id)!.TaskTitle, minutes);
+            })
+            .OrderByDescending(r => r.Total).ThenBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>The utilization of each month of a year: time logged against the hours of its working days.</summary>
+    public static List<MonthUse> Year(int year, IEnumerable<TimeEntry> entries, double hoursPerWeek, DateTime nowUtc)
+    {
+        var daily = Daily(entries.Where(e => e.WorkDate.Year == year), nowUtc);
+        var months = new List<MonthUse>();
+        double target = 0;
+        var logged = 0;
+        for (var m = 1; m <= 12; m++)
+        {
+            var first = new DateOnly(year, m, 1);
+            var days = WorkingDays(first, first.AddMonths(1).AddDays(-1));
+            var hours = days * hoursPerWeek / 5;
+            var minutes = daily.Where(d => d.Key.Month == m).Sum(d => d.Value);
+            target += hours;
+            logged += minutes;
+            months.Add(new MonthUse(m, days, hours, minutes, hours > 0 ? 100 * minutes / 60.0 / hours : 0, target > 0 ? 100 * logged / 60.0 / target : 0));
+        }
+        return months;
     }
 
     /// <summary>The periods offered for the time summary, as (name, first day, last day).</summary>
     public static List<(string Name, DateOnly From, DateOnly To)> Periods(DateOnly today)
     {
-        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var monday = Monday(today);
         var month = new DateOnly(today.Year, today.Month, 1);
         return new()
         {
+            ("Today", today, today),
             ("This week", monday, monday.AddDays(6)),
             ("Last week", monday.AddDays(-7), monday.AddDays(-1)),
             ("This month", month, month.AddMonths(1).AddDays(-1)),
@@ -182,6 +279,24 @@ public sealed class TimeService(SqliteConnection db, TimelineService timeline, T
         if (double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours >= 0)
             return (int)Math.Round(hours * 60);
         throw new ArgumentException("Enter the time spent, for example 1:30, 1.5 h or 45 min.");
+    }
+
+    /// <summary>
+    /// Reads a time spent like <see cref="ParseMinutes"/>, or as a span of the day: "9:00-10:30", "9-12" or "22:00 to 1:00"
+    /// (past midnight). For a span it also gives the time of day it began.
+    /// </summary>
+    public static (int Minutes, TimeOnly? From) ParseSpan(string text)
+    {
+        var span = System.Text.RegularExpressions.Regex.Match(text.Trim().ToLowerInvariant(),
+            @"^(\d{1,2})(?:[:.](\d{2}))?\s*(?:-|–|to)\s*(\d{1,2})(?:[:.](\d{2}))?$");
+        if (!span.Success) return (ParseMinutes(text), null);
+        static int Part(System.Text.RegularExpressions.Group g) => g.Success ? int.Parse(g.Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        int h1 = Part(span.Groups[1]), m1 = Part(span.Groups[2]), h2 = Part(span.Groups[3]), m2 = Part(span.Groups[4]);
+        if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) throw new ArgumentException("Enter the times of day as hours and minutes, for example 9:00-10:30.");
+        var minutes = (h2 * 60 + m2) - (h1 * 60 + m1);
+        if (minutes == 0) throw new ArgumentException("The span ends when it starts. Enter the end of the work, for example 9:00-10:30.");
+        if (minutes < 0) minutes += 24 * 60;
+        return (minutes, new TimeOnly(h1, m1));
     }
 
     /// <summary>"45 min", "2 h" or "3 h 20 min".</summary>

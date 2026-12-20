@@ -4,7 +4,7 @@ namespace ProjectFileTracker.Desktop;
 
 /// <summary>
 /// The time summary of the Overview: how much time was logged in a week or a month, how much of the working time that is,
-/// and on which tasks. It can be copied into a timesheet.
+/// and on which tasks. The Timesheet tab shows more.
 /// </summary>
 public sealed class TimeCard : Border
 {
@@ -16,7 +16,6 @@ public sealed class TimeCard : Border
     private readonly StackPanel _rows = new();
     private readonly Button _hours;
     private (long? Project, bool Everything, string Name) _scope;
-    private List<TimeEntry> _entries = new();
 
     public TimeCard(Session session)
     {
@@ -31,15 +30,15 @@ public sealed class TimeCard : Border
         var heading = Glance.Heading("Time spent");
         heading.Margin = new Thickness(0);
         heading.VerticalAlignment = VerticalAlignment.Center;
-        var log = Ui.Button("Log time…", () => TimeActions.Log(_session, null, _scope.Everything ? null : _scope.Project, _scope.Name), "Quiet");
-        log.ToolTip = "Time not spent on one task, such as a meeting";
+        var log = Ui.Button("Log time…", () => TimeActions.Log(_session, null, _scope.Project, _scope.Name, null, _scope.Everything), "Quiet");
+        log.ToolTip = "Time spent on a task, or on something else such as a meeting";
         log.Margin = new Thickness(0, 0, 2, 0);
-        var copy = Ui.Button("Copy", Copy, "Quiet");
-        copy.ToolTip = "Copy the entries as rows for a timesheet or Excel: date, project, task, hours, note";
-        copy.Margin = new Thickness(0, 0, 4, 0);
+        var sheet = Ui.Button("Timesheet", () => _session.OpenTimesheet(), "Quiet");
+        sheet.ToolTip = "Day by day, month by month, and copying into a timesheet";
+        sheet.Margin = new Thickness(0, 0, 4, 0);
         var top = new DockPanel();
         Ui.Dock(top, _period, System.Windows.Controls.Dock.Right);
-        Ui.Dock(top, copy, System.Windows.Controls.Dock.Right);
+        Ui.Dock(top, sheet, System.Windows.Controls.Dock.Right);
         Ui.Dock(top, log, System.Windows.Controls.Dock.Right);
         top.Children.Add(heading);
 
@@ -64,7 +63,7 @@ public sealed class TimeCard : Border
         Child = body;
 
         foreach (var p in TimeService.Periods(DateOnly.FromDateTime(DateTime.Today))) _period.Items.Add(p.Name);
-        _period.SelectedIndex = 0;
+        _period.SelectedItem = "This week";
         _period.SelectionChanged += (_, _) => Ui.Try(Again);
     }
 
@@ -78,7 +77,7 @@ public sealed class TimeCard : Border
     private (string Name, DateOnly From, DateOnly To) Period()
     {
         var periods = TimeService.Periods(DateOnly.FromDateTime(DateTime.Today));
-        return periods.FirstOrDefault(p => p.Name == _period.SelectedItem as string, periods[0]);
+        return periods.FirstOrDefault(p => p.Name == _period.SelectedItem as string, periods[1]);
     }
 
     private void Again()
@@ -86,7 +85,6 @@ public sealed class TimeCard : Border
         var t = _session.Tracker;
         var (_, from, to) = Period();
         var (project, everything, _) = _scope;
-        _entries = t.Time.Entries(project, from, to, everything);
         var totals = t.Time.Totals(project, from, to, everything);
         var minutes = totals.Sum(x => x.Minutes);
         var capacity = TimeService.Capacity(from, to, t.HoursPerWeek);
@@ -117,21 +115,4 @@ public sealed class TimeCard : Border
             _rows.Children.Add(line);
         }
     }
-
-    /// <summary>One row per entry, tab-separated, so that it pastes into Excel or a timesheet as columns.</summary>
-    private void Copy()
-    {
-        if (_entries.Count == 0) { Ui.Info("No time logged in this period."); return; }
-        var names = _session.Tracker.Projects.List().ToDictionary(p => p.Id, p => p.Name);
-        var now = DateTime.UtcNow;
-        var lines = new List<string> { "Date\tProject\tTask\tHours\tNote" };
-        foreach (var e in _entries.OrderBy(e => e.WorkDate).ThenBy(e => e.Id))
-            lines.Add(string.Join("\t", e.WorkDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                e.ProjectId is { } p ? names.GetValueOrDefault(p, "Removed project") : "General",
-                Clean(e.TaskTitle), TimeService.Decimal(e.MinutesAt(now)), Clean(e.Note)));
-        Ui.Copy(string.Join("\r\n", lines));
-        Ui.Info($"Copied {Glance.Count(_entries.Count, "entry", "entries")} of {Period().Name.ToLowerInvariant()}. Paste them into Excel or a timesheet.");
-    }
-
-    private static string Clean(string text) => text.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
 }

@@ -3,6 +3,20 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.1 (20 December 2026)
+- **Timesheet tab.** The time log of the selected project, or of everything with All projects. **Week**: one row per
+  task, one column per day, with the totals of each day and the working time to compare. **Month**: a calendar with
+  the hours of each day, coloured by how full the day was. **Year**: every day of the year as a small square, and the
+  utilization of each month: working days, working time, time logged, the share, and the year so far. Click a day to
+  see its entries below; delete a wrong one there. **Log time…** logs on the day chosen. **Copy** puts the entries on
+  the clipboard for Excel or a timesheet, now with start and end.
+- **Timer.** The top bar has two new buttons: change when the timer started (if you began before pressing play), and
+  discard the timer (no time is logged; the timeline notes it).
+- **Log time** lets you choose a task, or type what else the time was spent on. Time can be entered as a span of the
+  day, such as 9:00-10:30; the start and end are kept.
+- **Overview.** The Time spent card has Today, and a Timesheet button. Click the Time this week tile to open the
+  timesheet.
+
 ## 3.0 (19 December 2026)
 - **Tasks, as simple as a to-do list.** Click a task's status to change it: one click, no window. New statuses:
   Waiting on others and On hold. Click the star to mark a task important. The panel on the right changes the task

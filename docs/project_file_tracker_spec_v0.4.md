@@ -488,3 +488,24 @@ Build choices [PROPOSED]:
 - The database is upgraded on first start of 3.0 (the Task and Event tables accept no project). A copy of the old
   database is kept next to it as `tracker-before-3.0.db`.
 - Billing, rates, approvals and invoices stay out of scope.
+
+## 29. Timesheet (1.0)
+
+Requested by the user after using 3.0 [CONFIRMED]: use the timesheet and utilization tool the user built before (a web
+app, uploaded as a zip) as the reference for task and time logging.
+
+What the reference has, and what was taken [PROPOSED]:
+- A timer that can be discarded and given an earlier start: taken. Discarding asks first and is a timeline entry.
+  An earlier start cannot be in the future, more than 24 hours ago, or inside time already logged with a start and end.
+- Manual entries with a start and end time: taken, as a span typed in the time field (9:00-10:30, past midnight too).
+- A month calendar with the hours of each day and the entries of the chosen day: taken (Timesheet tab, Month).
+- A year grid of days coloured by the hours logged, and a table of each month's working days, target hours, hours
+  logged, utilization and accumulated utilization: taken (Timesheet tab, Year). Target hours come from the working
+  week (Monday to Friday), not from fixed working days per month.
+- A week view: taken as a classic timesheet, tasks by day with day totals and working time.
+- History with a date and project filter, and delete: the Timesheet's entry list, filtered by period and day, with
+  the project from the project box.
+- CSV export: covered by Copy (tab-separated rows paste into Excel in any language). No file is written.
+- Not taken: project codes and activity codes, billable or internal, JSON backup and import (the app keeps its own
+  database and backups), and the AI assistant (the app makes no network calls).
+- Holidays and leave are not taken off the working time. Open whether they are needed.
