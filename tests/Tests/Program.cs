@@ -910,6 +910,51 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal(0, year[0].Minutes);
         Check.Equal("Today", TimeService.Periods(monday)[0].Name);
     }),
+    ("X1 The timesheet goes to Excel with dates, hours and sums, and never overwrites a file", w =>
+    {
+        Check.Equal("A|Z|AA|AZ|ZZ|AAA", string.Join("|", new[] { 0, 25, 26, 51, 701, 702 }.Select(Xlsx.Column)));
+        var monday = new DateOnly(2026, 12, 14);
+        var a = w.T.Tasks.Create(w.Id, "Draw <panel> & cables", "", null, WorkStatus.NotStarted, null);
+        w.T.Time.Log(a.Id, null, "", monday, 90, "", new TimeOnly(9, 0));
+        w.T.Time.Log(a.Id, null, "", monday.AddDays(2), 60, "Second \u0001 go");
+        w.T.Time.Log(null, null, "Admin", monday.AddDays(1), 30);
+        var entries = w.T.Time.Entries(null, monday, monday.AddDays(6), everything: true);
+        var names = w.T.Projects.List().ToDictionary(p => p.Id, p => p.Name);
+        var book = TimesheetExport.Build(entries, names, "All projects", monday, monday.AddDays(6), 40, DateTime.UtcNow);
+        Check.Equal("Summary|Entries|Grid|By task|By day", string.Join("|", book.Sheets.Select(s => s.Name)));
+        var file = Path.Combine(w.Base, TimesheetExport.FileName("All projects", monday, monday.AddDays(6)));
+        Check.Equal("Timesheet All projects 2026-W51.xlsx", Path.GetFileName(file));
+        Check.Equal("Timesheet Site 2026-12.xlsx", TimesheetExport.FileName("Site", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)));
+        Check.Equal("Timesheet A B 2026.xlsx", TimesheetExport.FileName("A/B", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31)));
+        book.Save(file);
+        Check.Throws(() => book.Save(file));
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(file))
+        {
+            var parts = zip.Entries.Select(e => e.FullName).ToList();
+            foreach (var part in new[] { "[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/worksheets/sheet5.xml" })
+                Check.True(parts.Contains(part), "the file has " + part);
+            string Read(string part)
+            {
+                using var reader = new StreamReader(zip.GetEntry(part)!.Open());
+                var xml = reader.ReadToEnd();
+                System.Xml.Linq.XDocument.Parse(xml);
+                return xml;
+            }
+            foreach (var part in parts) Read(part);
+            var sheet = Read("xl/worksheets/sheet2.xml");
+            Check.True(sheet.Contains("Draw &lt;panel&gt; &amp; cables") && sheet.Contains("Second  go"), "text is escaped and control characters left out");
+            Check.True(sheet.Contains($"<v>{monday.DayNumber - new DateOnly(1899, 12, 30).DayNumber}</v>"), "dates are Excel dates");
+            Check.True(sheet.Contains("<v>1.5</v>") && sheet.Contains("<v>0.375</v>"), "hours are numbers, and 9:00 is a time of day");
+            Check.True(sheet.Contains("<f>SUM(G2:G4)</f>") && sheet.Contains("<autoFilter ref=\"A1:H4\"/>") && sheet.Contains("state=\"frozen\""), "a total, a filter and a frozen heading");
+            var grid = Read("xl/worksheets/sheet3.xml");
+            Check.True(grid.Contains("<f>SUM(C2:I2)</f>") && grid.Contains("Mon 14 Dec"), "the grid sums each row across the days");
+            Check.True(Read("xl/workbook.xml").Contains("_xlnm._FilterDatabase"), "the filter ranges are named");
+        }
+        var year = TimesheetExport.Build(entries, names, "All projects", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), 40, DateTime.UtcNow);
+        Check.Equal("Summary|Entries|By task|By day|By month", string.Join("|", year.Sheets.Select(s => s.Name)));
+        Check.Equal(13, year.Sheets[4].Rows.Count - 1);
+        Check.Equal(367, year.Sheets[3].Rows.Count);
+    }),
     ("V1 A database from 2.9 opens in 3.0 with every task and timeline entry, and a copy of it is kept", w =>
     {
         var file = Path.Combine(w.Base, "old", "tracker.db");

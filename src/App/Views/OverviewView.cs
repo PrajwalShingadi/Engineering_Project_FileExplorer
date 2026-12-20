@@ -203,7 +203,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         _name.Text = "All projects";
         _facts.Text = $"{Glance.Count(all.Projects.Count, "project", "projects")}  ·  {Glance.Count(all.OpenGeneralTasks, "general task", "general tasks")} open";
 
-        var week = TimeService.Periods(today)[0];
+        var week = TimeService.Periods(today).Single(p => p.Name == "This week");
         var minutes = t.Time.Totals(null, week.From, week.To, everything: true).Sum(x => x.Minutes);
         var capacity = TimeService.Capacity(week.From, week.To, t.HoursPerWeek);
         var behind = all.Projects.Count(r => r.Progress.Behind > 0);
@@ -305,7 +305,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
             () => _session.Go(project.Id, TargetType.Email, 0));
 
         var t = _session.Tracker;
-        var week = TimeService.Periods(today)[0];
+        var week = TimeService.Periods(today).Single(p => p.Name == "This week");
         var totals = t.Time.Totals(project.Id, week.From, week.To);
         var minutes = totals.Sum(x => x.Minutes);
         var time = Glance.Tile(minutes == 0 ? "0 h" : TimeService.Hours(minutes), "Time this week",
