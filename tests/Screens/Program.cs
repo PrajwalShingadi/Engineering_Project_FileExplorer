@@ -149,6 +149,7 @@ public static class Program
             if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is ProgressView progressView) progressView.Select(tracker.Milestones.List(project.Id).First().Id);
             Pump();
             Save(window, names[i]);
+            if (i == 2) SaveCalendar(app, window, "07b calendar of a date box");
         }
 
         tabs.SelectedIndex = 3;
@@ -589,10 +590,12 @@ public static class Program
             Pump();
             if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasks) tasks.Select(t.Tasks.List(project.Id).First().Id);
             Pump();
-            var left = Find<Border>(window).Where(b => b.IsVisible && b.Background is SolidColorBrush s && s.Color == light)
+            // Buttons lighten on hover with a see-through layer that is white in dark mode: it does not count.
+            var left = Find<Border>(window).Where(b => b.IsVisible && b.Opacity >= 0.5 && b.Background is SolidColorBrush s && s.Color == light)
                 .Select(Describe).Distinct().Take(6).ToList();
             foreach (var where in left) Problems.Add($"{names[i]}: a panel stayed light ({where}).");
             Save(window, names[i]);
+            if (i == 3) SaveCalendar(app, window, "43b dark calendar");
         }
         Dialog(app, window, "47 dark log time window", () => TimeActions.Log(Field<Session>(window, "_session"), t.Tasks.List(project.Id).First().Id, project.Id));
         Themes.Choose(ThemeChoice.Light);
@@ -1171,6 +1174,38 @@ public static class Program
 
     internal static void Call(object owner, string name, params object?[] arguments) =>
         owner.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(owner, arguments);
+
+    /// <summary>
+    /// Drops down the calendar of the first date box on screen and saves it. Every day must show, in the ink of the theme.
+    /// </summary>
+    private static void SaveCalendar(Application app, Window window, string name)
+    {
+        var picker = Find<DatePicker>(window).FirstOrDefault(p => p.IsVisible);
+        if (picker is null) { Problems.Add(name + ": no date box on screen"); return; }
+        picker.IsDropDownOpen = true;
+        Pump();
+        try
+        {
+            if (picker.Template.FindName("PART_Popup", picker) is not Popup { Child: Calendar calendar })
+            {
+                Problems.Add(name + ": the calendar did not drop down");
+                return;
+            }
+            var days = Find<CalendarDayButton>(calendar).Where(d => d.IsVisible).ToList();
+            if (days.Count != 42) Problems.Add($"{name}: {days.Count} days show, not 42");
+            var ink = (Color)app.Resources[Themes.Dark ? "Ink.Dark" : "Ink.Light"];
+            var plain = days.FirstOrDefault(d => !d.IsInactive && !d.IsToday && !d.IsSelected);
+            if (plain?.Foreground is not SolidColorBrush { Color: var c } || c != ink) Problems.Add(name + ": the days are not in the ink of the theme");
+            if (calendar.Background is not SolidColorBrush { Color: var back } || back != (Color)app.Resources[Themes.Dark ? "Raised.Dark" : "Raised.Light"])
+                Problems.Add(name + ": the calendar is not on the raised colour of the theme");
+            SaveElement(calendar, name, window.Background);
+        }
+        finally
+        {
+            picker.IsDropDownOpen = false;
+            Pump();
+        }
+    }
 
     /// <summary>Where a border sits, for a problem report: its own content, the parents above it, and whether its brush can change.</summary>
     private static string Describe(Border b)
