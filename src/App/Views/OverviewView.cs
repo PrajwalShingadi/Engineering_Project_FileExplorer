@@ -280,7 +280,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
             : p.Milestones.Count > 0 ? "From milestones and their tasks" : p.Basis;
         var progress = Glance.Tile($"{p.Percent:0.#}%", "Progress", progressDetail, behind ? Glance.LateInk : null,
             () => _session.Go(project.Id, TargetType.Milestone, 0));
-        ((StackPanel)progress.Child).Children.Insert(2, Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Meter"), 6, p.Planned));
+        Glance.Words(progress).Children.Insert(2, Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Meter"), 6, p.Planned));
 
         var taskDetail = s.OpenTasks == 0 && s.DoneTasks == 0 ? "No tasks yet" : TaskLine(s.OverdueTasks, s.DueThisWeek, s.DoneTasks);
         var tasks = Glance.Tile(s.OpenTasks.ToString(), s.OpenTasks == 1 ? "Open task" : "Open tasks", taskDetail,

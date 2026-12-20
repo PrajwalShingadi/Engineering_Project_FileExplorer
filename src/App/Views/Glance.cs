@@ -101,8 +101,11 @@ public static class Glance
         return tile;
     }
 
+    /// <summary>The words of a tile: label, figure, detail.</summary>
+    public static StackPanel Words(Border tile) => (StackPanel)((DockPanel)tile.Child).Children[1];
+
     /// <summary>The figure of a tile.</summary>
-    public static TextBlock Figure(Border tile) => (TextBlock)((StackPanel)((DockPanel)tile.Child).Children[1]).Children[1];
+    public static TextBlock Figure(Border tile) => (TextBlock)Words(tile).Children[1];
 
     /// <summary>Tiles side by side in one card, with a hairline between them.</summary>
     public static Border Strip(Grid holder, IReadOnlyList<Border> tiles)
