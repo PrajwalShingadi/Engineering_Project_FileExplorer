@@ -13,9 +13,17 @@ public static class Glance
         "Done" or "Reached" or "Ready to mark reached" or "On track" => (Ui.Colour("SentInk"), Ui.Colour("SentSoft")),
         "In progress" or "Under way" => (Ui.Colour("ReceivedInk"), Ui.Colour("ReceivedSoft")),
         "Overdue" or "Late" or "Behind" => (LateInk, Ui.Colour("LateSoft")),
-        "Today" or "Due soon" or "Next 7 days" or "Waiting on others" => (Ui.Colour("WarnInk"), Ui.Colour("WarnSoft")),
+        _ when Soon(state) => (Ui.Colour("WarnInk"), Ui.Colour("WarnSoft")),
         _ => (Ui.Colour("Muted"), Ui.Colour("LineSoft"))
     };
+
+    private static bool Soon(string state) => state is "Today" or "Due soon" or "Next 7 days" or "Waiting on others";
+
+    /// <summary>
+    /// The colour of a bar in a state. Amber for due soon is brighter than its words, which must stay dark enough
+    /// to read; the other states use their ink.
+    /// </summary>
+    public static Brush Fill(string state) => Soon(state) ? Ui.Colour("WarnFill") : Colours(state).Ink;
 
     /// <summary>A rounded label, such as a status.</summary>
     public static Border Chip(string text, string? state = null, double size = 11)
@@ -25,8 +33,8 @@ public static class Glance
         {
             Background = soft, CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
-            // In the sign font, like the tag on a valve.
-            Child = new TextBlock { Text = text, FontFamily = Ui.Font("DisplayFont"), FontSize = size + 1, FontWeight = FontWeights.SemiBold, Foreground = ink }
+            // In the mono font, like the tag on a valve and the badges on the map. Its i and l stay apart at this size.
+            Child = new TextBlock { Text = text, FontFamily = Ui.Font("MonoFont"), FontSize = size - 0.5, FontWeight = FontWeights.Medium, Foreground = ink }
         };
     }
 

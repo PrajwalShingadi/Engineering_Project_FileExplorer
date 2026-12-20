@@ -11,14 +11,23 @@ Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
   file. **Copy** moved into the same menu.
 - **Light and dark.** The app follows the Windows setting for apps, and switches at once when Windows does. The
   button at the foot of the sidebar chooses: as Windows is set, light or dark. The title bar follows too.
-- **New look** ("Drawing office", see `docs/ui_style.md`): warm paper in light and graphite in dark. Main buttons
-  are ink. One red, the redline, is kept for what needs you: late tasks, mails without details, behind plan.
-  Big figures and titles are in a serif, counts and paths in a fixed-width face. The map is drawn on a dot grid.
-  Menus, lists and tips float with a soft shadow. The check box, the date box and its calendar are the app's own.
-  Text colours meet 4.5 to 1 in both themes.
+- **New look** ("Pipeline", see `docs/ui_style.md`): built like a well-run plant. A steel rail on the left, white
+  panels on cool grey in light, slate in dark; no warm colours. One process blue for the main buttons, what is
+  chosen and what flows. Colour is kept for state, as on a control-room screen: red alarms, amber for soon, green
+  for done, teal for received. Small, crisp corners. Menus, lists and tips float with a soft shadow. The check box,
+  the date box and its calendar are the app's own. Text colours meet 4.5 to 1 in both themes.
+- **Fonts.** Barlow, drawn after road and plant signs, for names, headings and big figures (read like gauges), and
+  IBM Plex Mono for counts, status tags, times and paths. Both come with the app (SIL Open Font License), so
+  nothing needs installing.
+- **Map as a pipe network.** Thick lines with round bends and joints. The way from the project to the chosen item
+  lights up blue, so you can see where it lives. Projects are steel nameplates. Folders and files have new pictures:
+  slate blue folders, and sheets with a folded corner in the colour of their kind.
+- **Progress as a pipeline.** The Progress screen shows the project as one pipe made of its milestones, each as
+  long as its share and filled as far as it has earned. Click one to open it.
+- **Gauges.** The Overview figures share one card; a figure that is bad news lights a red band along its top.
 - **Sidebar.** The screens are on the left, each with its count: matches to confirm, mails, open tasks, progress.
-  A count turns red when something needs you. Ctrl+1 to Ctrl+7 open the screens. Search and the project box are
-  at the top of the sidebar; the search scope shows only while searching.
+  A count that needs you is a red badge. Ctrl+1 to Ctrl+7 open the screens. Search and the project box are at the
+  top of the sidebar; the search scope shows only while searching.
 - **Narrow window.** Places hides itself when the window is narrower than 1240 pixels, so the map keeps its room.
 - **Timesheet.** The days of the week share the width and are tinted by how full they were. The year fills the card.
 - **Fixed:** the Time this week tiles on the Overview had shown today's time since 3.1.

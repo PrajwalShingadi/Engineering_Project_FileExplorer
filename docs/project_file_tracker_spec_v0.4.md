@@ -525,10 +525,15 @@ time; follow the Windows light or dark setting; a full upgrade of the look, with
   in `theme.txt` next to the database. The title bar follows. The date box and its calendar are the app's own and
   follow too; message boxes and the Save as window keep the Windows look.
 - The look [PROPOSED]: first "Drafting table". The user then shared pictures of their saved pins and asked for
-  something neater and cleaner, so it became "Drawing office": paper and graphite, ink buttons, one red for what
-  needs the user, a serif for big figures, a fixed-width face for counts and paths, the map on a dot grid. Described
-  in `docs/ui_style.md` with every colour in both themes, the type scale, spacing, corners, parts and rules. Text
-  meets 4.5 to 1 in both themes. The same guide is kept as a design system page.
+  something neater and cleaner, so it became "Drawing office" (paper, graphite, a red pen, a serif). The user then
+  said white was right but the warm, brown look felt like an old tool, and asked for an engineer's feel: solid,
+  like a steam plant or a pipeline, with more fonts, card styles and folder looks. So it became "Pipeline": a steel
+  rail, white panels on cool grey (slate in dark), one process blue, colour kept for state as on a control-room
+  screen, Barlow (sign and gauge fonts) and IBM Plex Mono shipped with the app under the SIL Open Font License,
+  the map drawn as a pipe network with the way to the chosen item lit, progress as a pipeline of milestones, gauge
+  tiles with an alarm band, new folder and file pictures. Described in `docs/ui_style.md` with every colour in both
+  themes, the type scale, spacing, corners, parts and rules. Text meets 4.5 to 1 in both themes. The same guide is
+  kept as a design system page.
 - Sidebar [PROPOSED]: the screens move from tabs to a sidebar with a count on each (Ctrl+1 to Ctrl+7). Places hides
   itself below 1240 pixels of window width so the map keeps its room.
 - Still open: whether holidays and leave come off the working time; whether exports need project or activity codes.

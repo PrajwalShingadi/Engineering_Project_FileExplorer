@@ -109,6 +109,7 @@ The blue is the colour of what moves and what you act on. It is never used for d
 
 | Key | Light | Dark | For |
 |---|---|---|---|
+| `WarnFill` | `#C98A00` | `#E0A63A` | The fill of a bar that is due soon: an amber lamp, brighter than its words. The chip beside it says the same |
 | `Alarm` | `#C42B1C` | `#C93A31` | A solid badge in the sidebar for a count that needs you, with white text, like an alarm lamp on a panel |
 
 Other colours, kept where they are used:
@@ -161,14 +162,16 @@ An empty day is `LineSoft`. A weekend day in the month is `Canvas`.
 | Voice | Font | Falls back to | For |
 |---|---|---|---|
 | UI | Segoe UI | | Everything you read and click |
-| Sign | Barlow Semi Condensed (Medium, SemiBold, Bold) | Segoe UI | The app's name, the project's name, card headings, tile labels, screen names in the rail, folder and project names on the map, chips, milestone names |
+| Sign | Barlow Semi Condensed (Medium, SemiBold, Bold) | Segoe UI | The app's name, the project's name, card headings, tile labels, screen names in the rail, folder and project names on the map, milestone names |
 | Gauge | Barlow Condensed (Medium, SemiBold) | Segoe UI | The figures of tiles, the percentage of progress, totals of time |
-| Mono | IBM Plex Mono (Regular, Medium, SemiBold) | Consolas | Counts, the project's facts and path, labels on the map, the running clock, the version, keys such as "Ctrl F" |
+| Mono | IBM Plex Mono (Regular, Medium, SemiBold) | Consolas | Counts, the project's facts and path, labels on the map, status chips, the running clock, the version, keys such as "Ctrl F" |
 | Icons | Segoe Fluent Icons | Segoe MDL2 Assets | Every icon |
 
 Barlow and IBM Plex Mono come with the app, in `src/App/Fonts`, under the SIL Open Font License (the licences are
-next to them). They are built into the program, so they look the same on every PC and need no install. The screen
-check makes sure each one is found in the weights the screens use.
+next to them). They are built into the program, so they look the same on every PC and need no install. Each
+family has a folder of its own: WPF counts Barlow Condensed and Barlow Semi Condensed as one family in two widths,
+and with both in one folder it picks the wider one. The screen check makes sure each font is found, in the weights
+the screens use.
 
 | Role | Font | Size | Weight |
 |---|---|---|---|
@@ -227,7 +230,8 @@ the sign font, `Muted`; the figure in the gauge font at 38; one line of detail. 
 `LateInk`, and a 3-point band in the same colour lights along the top of its gauge, like an alarm lamp. A gauge
 that opens something lights up under the mouse.
 
-**Chips** (`Glance.Chip`). Status words in the sign font on their soft colour, radius 4, like the tag on a valve.
+**Chips** (`Glance.Chip`). Status words in the mono font on their soft colour, radius 4, like the tag on a valve and
+the badges on the map. In the sign font, "Mail" read as "Mall" at this size; the mono font keeps i and l apart.
 
 **Bars** (`Glance.Bar`). Square-ended (radius 2), `LineSoft` pipe, `Meter` fill; `LateInk` when behind plan. A thin
 `Ink` mark shows where the work was planned to be by today.

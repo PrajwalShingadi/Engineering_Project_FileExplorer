@@ -218,7 +218,6 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
     private Border Row(MilestoneProgress m, DateOnly today)
     {
         var state = MilestoneService.State(m, today);
-        var (ink, _) = Glance.Colours(state);
         var filled = m.Milestone.ReachedDate is not null ? 100 : m.TotalTasks == 0 ? 0 : 100.0 * m.DoneTasks / m.TotalTasks;
 
         var name = new TextBlock { Text = m.Milestone.Name, FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -240,7 +239,7 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
 
         var body = new StackPanel();
         body.Children.Add(top);
-        body.Children.Add(Glance.Bar(filled, ink, 6));
+        body.Children.Add(Glance.Bar(filled, Glance.Fill(state), 6));
         body.Children.Add(facts);
         var row = new Border
         {

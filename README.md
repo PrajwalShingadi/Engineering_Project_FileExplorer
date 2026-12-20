@@ -40,7 +40,7 @@ If the build fails, send `build-log.txt`.
    and files appear on the map after the first check. A folder called `... Correspondence`, `Emails`, `Email`, `Mails`
    or `Mail` becomes the mail folder, and its subfolders the mail sections.
 2. **Map**: the main screen shows your projects as a mind map (see below). Select a folder and write a note saying what it is.
-3. **Emails**: a timeline of the project's mails. Sent mails are green bubbles above the line, received mails blue
+3. **Emails**: a timeline of the project's mails. Sent mails are green bubbles above the line, received mails teal
    bubbles below it, with the date and subject above each bubble and your latest note inside. Click a bubble to open
    the mail; its details and notes show on the right.
    - **Getting mails in**: save them from Outlook into the mail folder (usually `Emails`). They appear by themselves
