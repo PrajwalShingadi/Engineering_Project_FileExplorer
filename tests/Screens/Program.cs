@@ -97,11 +97,20 @@ public static class Program
         SaveElement(canvas.ContextMenu, "04 right-click menu", Brushes.White);
         canvas.ContextMenu.IsOpen = false;
 
-        // At first only the selected project is on the map; "All projects" in the box shows every one.
+        // At first only the selected project is on the map; "All projects" in the project bar's list shows every one.
         var other = tracker.Projects.List().First(p => p.Id != project.Id);
         if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 1) Problems.Add("Only the selected project should be on the map.");
-        var box = Field<ComboBox>(window, "_projects");
-        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Text == "All projects");
+        var box = Field<ProjectBar>(window, "_projectBar");
+        if (box.Projects.FirstOrDefault()?.Text != "All projects") Problems.Add("The project list does not start with All projects.");
+        box.OpenList();
+        Pump();
+        if (Field<Button>(box, "_chevron").ContextMenu is not { IsOpen: true } list) Problems.Add("The project list did not open.");
+        else
+        {
+            SaveElement(list, "04 project list", Brushes.White);
+            list.IsOpen = false;
+        }
+        box.Choose(box.Projects.First(c => c.Text == "All projects").Value);
         Pump();
         if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 2) Problems.Add("All projects should show every project on the map.");
         Save(window, "04a all projects");
@@ -132,10 +141,10 @@ public static class Program
         Pump();
         InSight(canvas, "after the arrow keys");
         CheckMap(tracker, canvas, "after opening and closing");
-        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == project.Id);
+        box.Choose(project.Id);
         Pump();
         if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 1 || map.ProjectId != project.Id)
-            Problems.Add("Choosing a project in the box should show it alone.");
+            Problems.Add("Choosing a project in the list should show it alone.");
 
         map.Select(file);
         Call(map, "Zoom", 0.6, new Point(300, 200));
@@ -148,6 +157,7 @@ public static class Program
         {
             tabs.SelectedIndex = i + 1;
             Pump();
+            if (Field<TabBar>(window, "_tabBar").SelectedIndex != i + 1) Problems.Add($"The tab bar does not mark the open screen ({names[i]}).");
             if (i == 1 && ((TabItem)tabs.SelectedItem).Tag is EmailsView mailsView) CheckMails(app, window, tracker, project, mailsView);
             if (i == 2 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasksView) tasksView.Select(tracker.Tasks.List(project.Id).First().Id);
             if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is ProgressView progressView) progressView.Select(tracker.Milestones.List(project.Id).First().Id);
@@ -163,6 +173,7 @@ public static class Program
         Field<TextBox>(window, "_query").Text = "cable";
         Call(window, "RunSearch");
         Pump();
+        if (Field<TabBar>(window, "_tabBar").SelectedIndex != -1) Problems.Add("The tab bar still marks a screen while search results are shown.");
         Save(window, "11 search");
         var scope = Field<ComboBox>(window, "_scope");
         scope.IsDropDownOpen = true;
@@ -430,14 +441,14 @@ public static class Program
         var running = t.Time.Running();
         if (running?.TaskId != added.Id) Problems.Add("The play button did not start the timer.");
         if (t.Tasks.Get(added.Id).Status != WorkStatus.InProgress) Problems.Add("Starting the timer did not set the task in progress.");
-        if (Field<Border>(window, "_timer").Visibility != Visibility.Visible) Problems.Add("The top bar does not show the running timer.");
+        if (Field<FrameworkElement>(window, "_timer").Visibility != Visibility.Visible) Problems.Add("The top bar does not show the running timer.");
         Save(window, "26 timer running");
         t.Time.Stop(running!.StartUtc!.Value.AddMinutes(25));
         t.Time.Log(added.Id, null, "", DateOnly.FromDateTime(DateTime.Today), 50, "Checked stock with the vendor");
         Call(tasks, "SetStatus", added.Id, WorkStatus.Waiting);
         Pump();
         if (t.Tasks.Get(added.Id).Status != WorkStatus.Waiting) Problems.Add("Choosing a status did not change it.");
-        if (Field<Border>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a stopped timer.");
+        if (Field<FrameworkElement>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a stopped timer.");
         Call(tasks, "SetStatus", added.Id, WorkStatus.Done);
         Pump();
         if (t.Tasks.Get(added.Id).Status != WorkStatus.Done) Problems.Add("Ticking a task off did not mark it done.");
@@ -462,7 +473,7 @@ public static class Program
         Ui.AskHook = null;
         Pump();
         if (t.Time.Running() is not null || t.Time.OfTask(again.Id).Count != 0) Problems.Add("Discarding the timer logged time.");
-        if (Field<Border>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a discarded timer.");
+        if (Field<FrameworkElement>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a discarded timer.");
         t.Time.Log(again.Id, null, "", DateOnly.FromDateTime(DateTime.Today), 90, "", new TimeOnly(8, 0));
 
         // The timesheet: the week by task and day, the month as a calendar, the year with its utilization.
@@ -504,8 +515,8 @@ public static class Program
         Pump();
 
         // All projects: the tasks of every project and the general tasks, which belong to none.
-        var box = Field<ComboBox>(window, "_projects");
-        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == 0);
+        var box = Field<ProjectBar>(window, "_projectBar");
+        box.Choose(0);
         tabs.SelectedIndex = 3;
         Pump();
         if (!Field<bool>(tasks, "_everything")) Problems.Add("With All projects the task list does not show every project.");
@@ -526,7 +537,7 @@ public static class Program
         tabs.SelectedIndex = 6;
         Pump();
         Save(window, "27c all projects timeline");
-        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == project.Id);
+        box.Choose(project.Id);
         tabs.SelectedIndex = 0;
         Pump();
     }
@@ -582,9 +593,10 @@ public static class Program
     {
         foreach (var (key, weight, file) in new[]
                  {
-                     ("DisplayFont", FontWeights.SemiBold, "BarlowSemiCondensed-SemiBold"), ("DisplayFont", FontWeights.Bold, "BarlowSemiCondensed-Bold"),
-                     ("FigureFont", FontWeights.SemiBold, "BarlowCondensed-SemiBold"), ("MonoFont", FontWeights.Normal, "IBMPlexMono-Regular"),
-                     ("MonoFont", FontWeights.Medium, "IBMPlexMono-Medium")
+                     ("UiFont", FontWeights.Normal, "Geist-Regular"), ("UiFont", FontWeights.Medium, "Geist-Medium"),
+                     ("DisplayFont", FontWeights.SemiBold, "Geist-SemiBold"), ("DisplayFont", FontWeights.Bold, "Geist-Bold"),
+                     ("FigureFont", FontWeights.SemiBold, "Geist-SemiBold"), ("MonoFont", FontWeights.Normal, "GeistMono-Regular"),
+                     ("MonoFont", FontWeights.Medium, "GeistMono-Medium")
                  })
         {
             var typeface = new Typeface((FontFamily)app.Resources[key], FontStyles.Normal, weight, FontStretches.Normal);
@@ -614,7 +626,10 @@ public static class Program
             Pump();
             // Buttons lighten on hover with a see-through layer that is white in dark mode: it does not count.
             var left = Find<Border>(window).Where(b => b.IsVisible && b.Opacity >= 0.5 && b.Background is SolidColorBrush s && s.Color == light)
-                .Select(Describe).Distinct().Take(6).ToList();
+                .Select(b => Describe(b, b.Background))
+                .Concat(Find<SquircleBorder>(window).Where(b => b.IsVisible && b.Opacity >= 0.5 && b.Background is SolidColorBrush s && s.Color == light)
+                    .Select(b => Describe(b, b.Background)))
+                .Distinct().Take(6).ToList();
             foreach (var where in left) Problems.Add($"{names[i]}: a panel stayed light ({where}).");
             // Text in the light ink, or in black, cannot be read on the dark panels.
             var inks = new[] { (Color)app.Resources["Ink.Light"], Colors.Black };
@@ -736,7 +751,7 @@ public static class Program
         Ui.InfoHook = infos.Add;
         Ui.AskHook = text => { Console.WriteLine("ASK      " + text.Replace("\n", " ")); return true; };
         var tabs = Field<TabControl>(window, "_tabs");
-        var tools = Find<ToolStrip>(window).First();
+        var tools = Field<ToolStrip>(window, "_tools");
         Field<TextBox>(window, "_query").Text = "";
         Call(window, "RunSearch");
         tabs.SelectedIndex = 0;
@@ -763,9 +778,11 @@ public static class Program
         map.Select(new MapKey(project.Id, TargetType.Project, project.Id), true);
         Pump(200);
         Expect(Buttons() == "0100", "on a project only Copy of the four is offered");
+        Expect(tools.IsVisible && Ui.Within<ProjectBar>(tools) is not null, "the file tools sit in the project bar on the map");
         tabs.SelectedIndex = 2;
         Pump(200);
         Expect(Buttons() == "0000", "the file tools rest on the other tabs");
+        Expect(!tools.IsVisible, "the file tools leave the project bar on the other tabs");
         tabs.SelectedIndex = 0;
 
         SelectFolder("Inputs");
@@ -1278,14 +1295,14 @@ public static class Program
     }
 
     /// <summary>Where a border sits, for a problem report: its own content, the parents above it, and whether its brush can change.</summary>
-    private static string Describe(Border b)
+    private static string Describe(Decorator b, Brush? background)
     {
         var path = new List<string> { b.Child?.GetType().Name ?? "empty" };
         DependencyObject? at = b;
         for (var up = 0; up < 6 && (at = VisualTreeHelper.GetParent(at!)) is not null; up++)
             path.Add(at is FrameworkElement { Name.Length: > 0 } named ? $"{at.GetType().Name} {named.Name}" : at.GetType().Name);
         var templated = b.TemplatedParent is null ? "" : $", in the template of {b.TemplatedParent.GetType().Name}";
-        var brush = b.Background is { IsFrozen: true } ? "fixed brush" : "brush that can change";
+        var brush = background is { IsFrozen: true } ? "fixed brush" : "brush that can change";
         return $"{string.Join(" < ", path)}{templated}, {b.ActualWidth:0}x{b.ActualHeight:0}, {brush}";
     }
 
