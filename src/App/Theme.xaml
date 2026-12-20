@@ -5,101 +5,101 @@
          Each colour has a light and a dark value. Themes.cs picks one set, following Windows unless the user chose.
          The values are in docs/ui_style.md too, with what each is for. -->
     <!-- The window behind everything -->
-    <Color x:Key="Canvas.Light">#F1F3F6</Color>
-    <Color x:Key="Canvas.Dark">#0D1218</Color>
+    <Color x:Key="Canvas.Light">#ECEDEF</Color>
+    <Color x:Key="Canvas.Dark">#0A0A0B</Color>
     <!-- Cards, panels, the toolbar -->
     <Color x:Key="Surface.Light">#FFFFFF</Color>
-    <Color x:Key="Surface.Dark">#141B23</Color>
+    <Color x:Key="Surface.Dark">#131315</Color>
     <!-- Menus, drop-down lists and tips, which float above -->
     <Color x:Key="Raised.Light">#FFFFFF</Color>
-    <Color x:Key="Raised.Dark">#1A232D</Color>
+    <Color x:Key="Raised.Dark">#232327</Color>
     <!-- The groove behind the tabs and other switches -->
-    <Color x:Key="Track.Light">#E8ECF1</Color>
-    <Color x:Key="Track.Dark">#0A0F14</Color>
+    <Color x:Key="Track.Light">#E2E3E6</Color>
+    <Color x:Key="Track.Dark">#111113</Color>
     <!-- The chosen tab or switch, standing up out of its groove -->
     <Color x:Key="Knob.Light">#FFFFFF</Color>
-    <Color x:Key="Knob.Dark">#24303D</Color>
+    <Color x:Key="Knob.Dark">#26262B</Color>
     <!-- Borders -->
-    <Color x:Key="Line.Light">#D8DEE5</Color>
-    <Color x:Key="Line.Dark">#25303C</Color>
+    <Color x:Key="Line.Light">#D9DADE</Color>
+    <Color x:Key="Line.Dark">#2A2A2F</Color>
     <!-- Rules inside a card, empty bars -->
-    <Color x:Key="LineSoft.Light">#E7EBF0</Color>
-    <Color x:Key="LineSoft.Dark">#1B242E</Color>
+    <Color x:Key="LineSoft.Light">#E7E8EB</Color>
+    <Color x:Key="LineSoft.Dark">#1E1E21</Color>
     <!-- Text -->
-    <Color x:Key="Ink.Light">#0F1720</Color>
-    <Color x:Key="Ink.Dark">#E3EAF1</Color>
+    <Color x:Key="Ink.Light">#0C0C0E</Color>
+    <Color x:Key="Ink.Dark">#F4F4F5</Color>
     <!-- Second text -->
-    <Color x:Key="Muted.Light">#4A5665</Color>
-    <Color x:Key="Muted.Dark">#9AA7B5</Color>
+    <Color x:Key="Muted.Light">#5E5F66</Color>
+    <Color x:Key="Muted.Dark">#A1A1A8</Color>
     <!-- Hints and labels that can be missed -->
-    <Color x:Key="Faint.Light">#606C79</Color>
-    <Color x:Key="Faint.Dark">#808E9C</Color>
+    <Color x:Key="Faint.Light">#74757D</Color>
+    <Color x:Key="Faint.Dark">#7C7C85</Color>
     <!-- Under the mouse -->
-    <Color x:Key="Hover.Light">#F0F3F6</Color>
-    <Color x:Key="Hover.Dark">#1A232D</Color>
+    <Color x:Key="Hover.Light">#F1F2F4</Color>
+    <Color x:Key="Hover.Dark">#1C1C1F</Color>
     <!-- Pressed, and the highlighted entry of a list -->
-    <Color x:Key="Pressed.Light">#E2E7ED</Color>
-    <Color x:Key="Pressed.Dark">#212C38</Color>
-    <!-- Behind the chosen row, day, node or entry: a light steel blue, as selection is in File Explorer -->
-    <Color x:Key="Chosen.Light">#E1ECF9</Color>
-    <Color x:Key="Chosen.Dark">#17304A</Color>
+    <Color x:Key="Pressed.Light">#E6E7EA</Color>
+    <Color x:Key="Pressed.Dark">#26262B</Color>
+    <!-- Behind the chosen row, day, node or entry: a neutral grey, so colour stays free for state -->
+    <Color x:Key="Chosen.Light">#E9EAED</Color>
+    <Color x:Key="Chosen.Dark">#26262B</Color>
     <!-- Laid thinly over a button under the mouse -->
     <Color x:Key="Shade.Light">#000000</Color>
     <Color x:Key="Shade.Dark">#FFFFFF</Color>
-    <!-- Process blue: what you can act on and what is chosen. Links, focus, the flow line to the chosen item, today -->
-    <Color x:Key="Accent.Light">#0A66C2</Color>
-    <Color x:Key="Accent.Dark">#4DA8F5</Color>
+    <!-- Signal orange: late, behind, overdue, missed, the live timer, focus, and the icon of the chosen tab. Nothing else. -->
+    <Color x:Key="Accent.Light">#F2490F</Color>
+    <Color x:Key="Accent.Dark">#FF5B1F</Color>
     <!-- Accent text that must stand out more -->
-    <Color x:Key="AccentDark.Light">#084C92</Color>
-    <Color x:Key="AccentDark.Dark">#7EC1FF</Color>
+    <Color x:Key="AccentDark.Light">#C93A08</Color>
+    <Color x:Key="AccentDark.Dark">#FF7C4A</Color>
     <!-- Behind blue marks: the timer, note counts, the drop target -->
-    <Color x:Key="AccentSoft.Light">#E4EFFB</Color>
-    <Color x:Key="AccentSoft.Dark">#112A44</Color>
-    <!-- The main button: solid process blue with white text -->
-    <Color x:Key="AccentFill.Light">#0B62BA</Color>
-    <Color x:Key="AccentFill.Dark">#1B6FC8</Color>
+    <Color x:Key="AccentSoft.Light">#FDEDE6</Color>
+    <Color x:Key="AccentSoft.Dark">#2A160E</Color>
+    <!-- The main button: solid ink (black in light, white in dark) -->
+    <Color x:Key="AccentFill.Light">#0C0C0E</Color>
+    <Color x:Key="AccentFill.Dark">#F4F4F5</Color>
     <!-- The main button under the mouse -->
-    <Color x:Key="AccentFillHover.Light">#09519B</Color>
-    <Color x:Key="AccentFillHover.Dark">#175FAD</Color>
+    <Color x:Key="AccentFillHover.Light">#2A2A2E</Color>
+    <Color x:Key="AccentFillHover.Dark">#DADADD</Color>
     <!-- Text on the main button -->
     <Color x:Key="OnAccent.Light">#FFFFFF</Color>
-    <Color x:Key="OnAccent.Dark">#FFFFFF</Color>
+    <Color x:Key="OnAccent.Dark">#0A0A0B</Color>
     <!-- Needs a look -->
-    <Color x:Key="WarnSoft.Light">#FFF2D3</Color>
-    <Color x:Key="WarnSoft.Dark">#2C2210</Color>
-    <Color x:Key="WarnInk.Light">#7A4F00</Color>
-    <Color x:Key="WarnInk.Dark">#F0C15E</Color>
+    <Color x:Key="WarnSoft.Light">#FBF1DC</Color>
+    <Color x:Key="WarnSoft.Dark">#2A2110</Color>
+    <Color x:Key="WarnInk.Light">#8A5A00</Color>
+    <Color x:Key="WarnInk.Dark">#F2B33D</Color>
     <!-- A bar that is due soon: an amber lamp. The words beside it say the same, so colour is not the only sign. -->
-    <Color x:Key="WarnFill.Light">#C98A00</Color>
-    <Color x:Key="WarnFill.Dark">#E0A63A</Color>
+    <Color x:Key="WarnFill.Light">#B07800</Color>
+    <Color x:Key="WarnFill.Dark">#F2B33D</Color>
     <!-- Late or behind -->
-    <Color x:Key="LateSoft.Light">#FDE8E6</Color>
-    <Color x:Key="LateSoft.Dark">#361819</Color>
-    <Color x:Key="LateInk.Light">#B42318</Color>
-    <Color x:Key="LateInk.Dark">#FF8B80</Color>
+    <Color x:Key="LateSoft.Light">#FDEDE6</Color>
+    <Color x:Key="LateSoft.Dark">#2A160E</Color>
+    <Color x:Key="LateInk.Light">#C93A08</Color>
+    <Color x:Key="LateInk.Dark">#FF7C4A</Color>
     <!-- Mails sent, and work done -->
-    <Color x:Key="SentInk.Light">#15773F</Color>
-    <Color x:Key="SentInk.Dark">#5FD38F</Color>
-    <Color x:Key="SentSoft.Light">#E1F3E8</Color>
-    <Color x:Key="SentSoft.Dark">#112A1C</Color>
+    <Color x:Key="SentInk.Light">#0F8A52</Color>
+    <Color x:Key="SentInk.Dark">#5FD49A</Color>
+    <Color x:Key="SentSoft.Light">#E4F4EC</Color>
+    <Color x:Key="SentSoft.Dark">#10261B</Color>
     <!-- Mails received -->
-    <Color x:Key="ReceivedInk.Light">#08707A</Color>
-    <Color x:Key="ReceivedInk.Dark">#4CCFD8</Color>
-    <Color x:Key="ReceivedSoft.Light">#DFF3F4</Color>
-    <Color x:Key="ReceivedSoft.Dark">#0C2A2E</Color>
+    <Color x:Key="ReceivedInk.Light">#0E7C86</Color>
+    <Color x:Key="ReceivedInk.Dark">#6FD3C7</Color>
+    <Color x:Key="ReceivedSoft.Light">#E0F2F3</Color>
+    <Color x:Key="ReceivedSoft.Dark">#0E2627</Color>
     <!-- The lines of the mind map -->
-    <Color x:Key="Wire.Light">#AEB9C5</Color>
-    <Color x:Key="Wire.Dark">#3A4756</Color>
-    <!-- How far along something is: progress bars and meters. Graphite, so that a bar only turns red when it is behind -->
-    <Color x:Key="Meter.Light">#1F70C9</Color>
-    <Color x:Key="Meter.Dark">#4DA8F5</Color>
+    <Color x:Key="Wire.Light">#C4C6CC</Color>
+    <Color x:Key="Wire.Dark">#3A3A40</Color>
+    <!-- How far along something is: progress bars and meters. Ink, so that a bar only turns orange when it is behind -->
+    <Color x:Key="Meter.Light">#0C0C0E</Color>
+    <Color x:Key="Meter.Dark">#F4F4F5</Color>
     <!-- Scroll bars -->
-    <Color x:Key="Thumb.Light">#C9D1DA</Color>
-    <Color x:Key="Thumb.Dark">#344150</Color>
-    <Color x:Key="ThumbHover.Light">#A9B4C0</Color>
-    <Color x:Key="ThumbHover.Dark">#445263</Color>
-    <Color x:Key="ThumbDrag.Light">#8F9BA8</Color>
-    <Color x:Key="ThumbDrag.Dark">#566577</Color>
+    <Color x:Key="Thumb.Light">#CBCCD1</Color>
+    <Color x:Key="Thumb.Dark">#34343A</Color>
+    <Color x:Key="ThumbHover.Light">#AEAFB6</Color>
+    <Color x:Key="ThumbHover.Dark">#45454C</Color>
+    <Color x:Key="ThumbDrag.Light">#8F9097</Color>
+    <Color x:Key="ThumbDrag.Dark">#5A5A62</Color>
 
     <!-- The sidebar: a steel rail down the left, dark in both themes -->
     <Color x:Key="Rail.Light">#121A23</Color>
@@ -130,8 +130,59 @@
     <Color x:Key="RailChosen.Dark">#1A2532</Color>
 
     <!-- A solid badge for a count that needs you, white text on it: late, behind, waiting to be confirmed -->
-    <Color x:Key="Alarm.Light">#C42B1C</Color>
-    <Color x:Key="Alarm.Dark">#C93A31</Color>
+    <Color x:Key="Alarm.Light">#F2490F</Color>
+    <Color x:Key="Alarm.Dark">#FF5B1F</Color>
+
+
+    <!-- Instrument look (docs/ui_plan.md) -->
+    <!-- Inside a card: notes, inner panels, segmented tracks -->
+    <Color x:Key="Sunk.Light">#F6F6F7</Color>
+    <Color x:Key="Sunk.Dark">#18181B</Color>
+    <!-- Unlit dots of the dot-matrix read-outs and dot charts -->
+    <Color x:Key="DotOff.Light">#F0F1F3</Color>
+    <Color x:Key="DotOff.Dark">#1A1A1D</Color>
+    <!-- Dots for what is planned or still open -->
+    <Color x:Key="DotMid.Light">#C9CACF</Color>
+    <Color x:Key="DotMid.Dark">#3A3A40</Color>
+    <!-- Due soon, or details still to fill in (marks; WarnInk is the text colour) -->
+    <Color x:Key="Soon.Light">#B07800</Color>
+    <Color x:Key="Soon.Dark">#F2B33D</Color>
+    <!-- Now and today, and nothing else -->
+    <Color x:Key="Now.Light">#2B7BD0</Color>
+    <Color x:Key="Now.Dark">#8EC5F2</Color>
+    <!-- Behind a today label -->
+    <Color x:Key="NowSoft.Light">#E6F0FA</Color>
+    <Color x:Key="NowSoft.Dark">#13222E</Color>
+    <!-- Ahead of plan, done well -->
+    <Color x:Key="Ok.Light">#0F8A52</Color>
+    <Color x:Key="Ok.Dark">#5FD49A</Color>
+    <!-- Behind an ahead label -->
+    <Color x:Key="OkSoft.Light">#E4F4EC</Color>
+    <Color x:Key="OkSoft.Dark">#10261B</Color>
+    <!-- Which project: five hues and grey, never a state -->
+    <Color x:Key="Project1.Light">#2B7BD0</Color>
+    <Color x:Key="Project1.Dark">#8EC5F2</Color>
+    <!-- Which project -->
+    <Color x:Key="Project2.Light">#5E8A0E</Color>
+    <Color x:Key="Project2.Dark">#C9E77A</Color>
+    <!-- Which project -->
+    <Color x:Key="Project3.Light">#6D4FD6</Color>
+    <Color x:Key="Project3.Dark">#B9A6F5</Color>
+    <!-- Which project -->
+    <Color x:Key="Project4.Light">#0E9384</Color>
+    <Color x:Key="Project4.Dark">#6FD3C7</Color>
+    <!-- Which project -->
+    <Color x:Key="Project5.Light">#52525B</Color>
+    <Color x:Key="Project5.Dark">#D4D4D8</Color>
+    <!-- Hour bars: the top of the glow -->
+    <Color x:Key="Heat1.Light">#FFB27A</Color>
+    <Color x:Key="Heat1.Dark">#FFC08A</Color>
+    <!-- Hour bars: the middle -->
+    <Color x:Key="Heat2.Light">#F2490F</Color>
+    <Color x:Key="Heat2.Dark">#FF5B1F</Color>
+    <!-- Hour bars: the foot -->
+    <Color x:Key="Heat3.Light">#A8300A</Color>
+    <Color x:Key="Heat3.Dark">#5C1A07</Color>
 
     <SolidColorBrush x:Key="Canvas" Color="{StaticResource Canvas.Light}"/>
     <SolidColorBrush x:Key="Surface" Color="{StaticResource Surface.Light}"/>
@@ -175,16 +226,32 @@
     <SolidColorBrush x:Key="RailChosen" Color="{StaticResource RailChosen.Light}"/>
     <SolidColorBrush x:Key="Alarm" Color="{StaticResource Alarm.Light}"/>
     <SolidColorBrush x:Key="ThumbDrag" Color="{StaticResource ThumbDrag.Light}"/>
+    <SolidColorBrush x:Key="Sunk" Color="{StaticResource Sunk.Light}"/>
+    <SolidColorBrush x:Key="DotOff" Color="{StaticResource DotOff.Light}"/>
+    <SolidColorBrush x:Key="DotMid" Color="{StaticResource DotMid.Light}"/>
+    <SolidColorBrush x:Key="Soon" Color="{StaticResource Soon.Light}"/>
+    <SolidColorBrush x:Key="Now" Color="{StaticResource Now.Light}"/>
+    <SolidColorBrush x:Key="NowSoft" Color="{StaticResource NowSoft.Light}"/>
+    <SolidColorBrush x:Key="Ok" Color="{StaticResource Ok.Light}"/>
+    <SolidColorBrush x:Key="OkSoft" Color="{StaticResource OkSoft.Light}"/>
+    <SolidColorBrush x:Key="Project1" Color="{StaticResource Project1.Light}"/>
+    <SolidColorBrush x:Key="Project2" Color="{StaticResource Project2.Light}"/>
+    <SolidColorBrush x:Key="Project3" Color="{StaticResource Project3.Light}"/>
+    <SolidColorBrush x:Key="Project4" Color="{StaticResource Project4.Light}"/>
+    <SolidColorBrush x:Key="Project5" Color="{StaticResource Project5.Light}"/>
+    <SolidColorBrush x:Key="Heat1" Color="{StaticResource Heat1.Light}"/>
+    <SolidColorBrush x:Key="Heat2" Color="{StaticResource Heat2.Light}"/>
+    <SolidColorBrush x:Key="Heat3" Color="{StaticResource Heat3.Light}"/>
 
-    <FontFamily x:Key="UiFont">Segoe UI</FontFamily>
-    <!-- The fonts below come with the app (src/App/Fonts, SIL Open Font License), so they look the same on every PC.
-         Barlow is drawn after road and plant signs: plain, sturdy and easy to read at a glance. -->
+    <FontFamily x:Key="UiFont">./Fonts/Geist/#Geist, Segoe UI</FontFamily>
+    <!-- The fonts come with the app (src/App/Fonts, SIL Open Font License), so they look the same on every PC.
+         Geist for all text, Geist Mono for what lines up. Big figures are drawn as dot matrix (Charts/DotFigure). -->
     <!-- Titles, card headings, folder and project names on the map -->
-    <FontFamily x:Key="DisplayFont">./Fonts/BarlowSemiCondensed/#Barlow Semi Condensed, Segoe UI</FontFamily>
+    <FontFamily x:Key="DisplayFont">./Fonts/Geist/#Geist, Segoe UI</FontFamily>
     <!-- Big figures, like the read-out of a gauge -->
-    <FontFamily x:Key="FigureFont">./Fonts/BarlowCondensed/#Barlow Condensed, Segoe UI</FontFamily>
+    <FontFamily x:Key="FigureFont">./Fonts/Geist/#Geist, Segoe UI</FontFamily>
     <!-- Monospace for what lines up or is read character by character: counts, times, sizes, paths, keys -->
-    <FontFamily x:Key="MonoFont">./Fonts/IBMPlexMono/#IBM Plex Mono, Consolas</FontFamily>
+    <FontFamily x:Key="MonoFont">./Fonts/GeistMono/#Geist Mono, Consolas</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <!-- The soft shadow under things that float: menus, drop-down lists and tips. It sits on a layer of its own
