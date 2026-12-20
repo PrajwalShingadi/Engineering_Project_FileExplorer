@@ -89,7 +89,7 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
             _state.Children.Add(Glance.Chip(behind ? $"{p.Behind:0.#}% behind plan" : "On track", behind ? "Behind" : "On track", 12));
             _state.Children.Add(new TextBlock
             {
-                Text = $"{planned:0.#}% was planned by today, from the milestones' target dates. The dark mark on the bar shows it.",
+                Text = $"{planned:0.#}% was planned by today, from the milestones' target dates. The mark on the bar shows it.",
                 FontSize = 12, Foreground = Ui.Colour("Muted"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
             });
         }

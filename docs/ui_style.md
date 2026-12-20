@@ -28,8 +28,8 @@ named here is a key there. Version 3.2.
 - The sun or moon at the right end of the toolbar chooses: **As Windows is set**, **Light** or **Dark**.
   The choice is kept in `theme.txt` next to the database.
 - The title bar takes the theme as well. On Windows 11 it takes the toolbar's colour, so the two run together.
-- Not themed, on purpose: the calendar that drops down from a date box, message boxes, and the Save as window.
-  Windows draws these, and they stay readable in both themes.
+- Not themed, on purpose: message boxes and the Save as window. Windows draws these, and they stay readable in
+  both themes.
 - How it works: `Themes.cs` owns one brush per colour key and changes the colour inside each brush. Everything on
   screen follows without being built again. The mind map and the heat colours are drawn again on `Themes.Changed`.
 
@@ -192,6 +192,11 @@ rest. Empty cells show a faint "·", not a 0.
 
 **Text boxes and drop-down boxes.** `Surface`, `Line` border, radius 8, 32 high. The border turns `Accent` while
 typing. A hint inside an empty box is `Faint`.
+
+**Date box** (the `DatePicker` style). Like a text box, with a calendar icon button at the right. The calendar it
+drops down is a `Raised` panel with `FloatShadow`, radius 10: day names in Caption `Faint`, days as 7-radius cells.
+Today has an `Accent` ring; the chosen day fills with `AccentFill`; days of the next and last month are `Faint`.
+A date box hands its calendar the `DropCalendar` style itself, because it would otherwise get none.
 
 **Check box.** 18 square, radius 5, a `Faint` border that turns `Accent` under the mouse. When ticked it fills with
 `AccentFill` and shows a white tick.

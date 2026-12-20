@@ -12,7 +12,7 @@ Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 - **Light and dark.** The app follows the Windows setting for apps, and switches at once when Windows does. The sun
   or moon at the right end of the toolbar chooses: as Windows is set, light or dark. The title bar follows too.
 - **New look** ("Drafting table", see `docs/ui_style.md`): indigo for what can be done, tabs with icons in a groove,
-  menus, lists and tips that float with a soft shadow, a check box and a date box of the app's own, and tiles with
+  menus, lists and tips that float with a soft shadow, a check box, a date box and its drop-down calendar of the app's own, and tiles with
   what they count on top and the figure under it. Text colours meet 4.5 to 1 in both themes.
 - **Timesheet.** The days of the week share the width and are tinted by how full they were. The year fills the card.
 - **Fixed:** the Time this week tiles on the Overview had shown today's time since 3.1.

@@ -48,7 +48,7 @@ public sealed class TimelineView : DockPanel, IProjectView, IAllProjects
             _detail.Text = _grid.SelectedItem is Row r ? $"{r.Label} {r.Time}\n{r.Item}: {r.Summary}\n{r.Details}" : "";
     }
 
-    private static TextBlock Label(string text) => new() { Text = text, Margin = new Thickness(0, 7, 6, 8) };
+    private static TextBlock Label(string text) => new() { Text = text, Margin = new Thickness(0, 0, 6, 8), VerticalAlignment = VerticalAlignment.Center };
 
     private static string Words(EventKind kind)
     {

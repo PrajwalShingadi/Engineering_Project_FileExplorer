@@ -80,7 +80,7 @@ If the build fails, send `build-log.txt`.
 6. **Progress**: add milestones with a share in percent, then give tasks a milestone. Each milestone has a card
    with its own bar, the time logged on its tasks and where it stands: Not started, Under way, Due soon, Late, Ready
    to mark reached or Reached. Tick or add its tasks in the panel on the right.
-   When milestones have target dates, the big bar has a dark mark for what was planned by today (the shares of
+   When milestones have target dates, the big bar has a mark for what was planned by today (the shares of
    the milestones due by then), and the app says whether the project is on track or how far behind.
 7. **Timesheet**: the time logged, as a week (tasks by day, with the totals of each day), a month (a calendar with
    the hours of each day) or a year (every day as a small square, and the utilization of each month: time logged

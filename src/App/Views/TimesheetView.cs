@@ -398,7 +398,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
         var dec = new DateOnly(year, 12, 31);
         var start = TimeService.Monday(jan);
         var weeks = (TimeService.Monday(dec).DayNumber - start.DayNumber) / 7 + 1;
-        // The squares grow with the room there is, so that the year fills the card, from 12 to 18 points.
+        // The squares grow with the room there is, so that the year fills the card, from 12 to 22 points.
         const double box = 12;
         var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
@@ -409,7 +409,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
         panel.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
-            var size = Math.Clamp(Math.Floor((e.NewSize.Width - 30) / weeks), box, 18);
+            var size = Math.Clamp(Math.Floor((e.NewSize.Width - 30) / weeks), box, 22);
             for (var w = 1; w <= weeks; w++) grid.ColumnDefinitions[w].Width = new GridLength(size);
             for (var r = 1; r <= 7; r++) grid.RowDefinitions[r].Height = new GridLength(size);
             foreach (var s in squares) s.Width = s.Height = size - 2;
