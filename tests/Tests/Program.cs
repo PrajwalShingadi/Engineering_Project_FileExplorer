@@ -1450,18 +1450,18 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("01-04 0 0/0 without date 1", Line(w.T.Charts.MailsByWeek(w.Id, new DateOnly(2027, 1, 4), new DateOnly(2027, 1, 10))));
         Check.Equal(" without date 1", Line(w.T.Charts.MailsByWeek(w.Id, monday, monday.AddDays(-1))));
     }),
-    ("G7 The schedule: one row per project from the day it was added to its last target date, milestones reached, missed, due or coming", w =>
+    ("G7 The schedule: one row per project from the day it was added to its last target date, milestones reached, late, due soon or coming", w =>
     {
         var today = new DateOnly(2026, 12, 16);
         w.AddedOn(new DateOnly(2026, 11, 2));
         var reached = w.T.Milestones.Add(w.Id, "Reached", 10, today.AddDays(-5));
         w.T.Milestones.Update(reached.Id, "Reached", 10, today.AddDays(-5), today.AddDays(-6));
-        var missed = w.T.Milestones.Add(w.Id, "Missed", 10, today.AddDays(-1));
+        var late = w.T.Milestones.Add(w.Id, "Late", 10, today.AddDays(-1));
         w.T.Milestones.Add(w.Id, "Due today", 10, today);
-        w.T.Milestones.Add(w.Id, "Due in 7 days", 10, today.AddDays(7));
-        w.T.Milestones.Add(w.Id, "Coming", 10, today.AddDays(8));
+        w.T.Milestones.Add(w.Id, "Due in 14 days", 10, today.AddDays(14));
+        w.T.Milestones.Add(w.Id, "Coming", 10, today.AddDays(15));
         w.T.Milestones.Add(w.Id, "Undated", 10, null);
-        w.T.Tasks.Create(w.Id, "m1", "", null, WorkStatus.Done, missed.Id);
+        w.T.Tasks.Create(w.Id, "m1", "", null, WorkStatus.Done, late.Id);
         var alpha = w.T.Projects.Create("Alpha", Path.Combine(w.Base, "alpha"));
         w.T.Tasks.Create(alpha.Id, "a1", "", null, WorkStatus.Done, null);
         w.T.Tasks.Create(alpha.Id, "a2", "", null, WorkStatus.NotStarted, null);
@@ -1472,10 +1472,10 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("Alpha|Demo", string.Join("|", rows.Select(r => r.Name)));
         var demo = rows[1];
         var p = w.T.Milestones.Progress(w.Id, today);
-        Check.True(demo.ProjectId == w.Id && demo.Start == new DateOnly(2026, 11, 2) && demo.End == today.AddDays(8), "from added to the last target");
+        Check.True(demo.ProjectId == w.Id && demo.Start == new DateOnly(2026, 11, 2) && demo.End == today.AddDays(15), "from added to the last target");
         Check.True(demo.Percent == p.Percent && demo.Planned == p.Planned, "done and planned as on the Overview");
         Check.Near(20, demo.Percent); Check.Near(30, demo.Planned!.Value); Check.Near(10, demo.Behind);
-        Check.Equal("Reached Reached|Missed Missed|Due today Due|Due in 7 days Due|Coming Coming|Undated Coming",
+        Check.Equal("Reached Reached|Late Late|Due today DueSoon|Due in 14 days DueSoon|Coming Coming|Undated Coming",
             string.Join("|", demo.Milestones.Select(m => $"{m.Name} {m.State}")));
         Check.True(demo.Milestones.All(m => m.Share == 10) && demo.Milestones[0].ReachedDate == today.AddDays(-6), "shares and reached date");
         var plain = rows[0];
@@ -1483,10 +1483,13 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Near(50, plain.Percent);
         // The day boundaries.
         Milestone On(DateOnly target, DateOnly? done = null) => new(0, w.Id, "x", 10, target, done);
-        Check.Equal(MilestoneState.Missed, ChartService.State(On(today.AddDays(-1)), today));
-        Check.Equal(MilestoneState.Due, ChartService.State(On(today), today));
-        Check.Equal(MilestoneState.Due, ChartService.State(On(today.AddDays(7)), today));
-        Check.Equal(MilestoneState.Coming, ChartService.State(On(today.AddDays(8)), today));
+        Check.Equal(MilestoneState.Late, ChartService.State(On(today.AddDays(-1)), today));
+        Check.Equal(MilestoneState.DueSoon, ChartService.State(On(today), today));
+        Check.Equal(MilestoneState.DueSoon, ChartService.State(On(today.AddDays(14)), today));
+        Check.Equal(MilestoneState.Coming, ChartService.State(On(today.AddDays(15)), today));
+        // The same words as the milestone list on the Progress tab.
+        Check.Equal("Late", MilestoneService.State(new MilestoneProgress(On(today.AddDays(-1)), 0, 0, 0), today));
+        Check.Equal("Due soon", MilestoneService.State(new MilestoneProgress(On(today.AddDays(14)), 0, 0, 0), today));
         Check.Equal(MilestoneState.Reached, ChartService.State(On(today.AddDays(-30), today.AddDays(-1)), today));
         Check.Equal(MilestoneState.Reached, ChartService.State(On(today.AddDays(30), today), today));
     }),

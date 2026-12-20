@@ -37,10 +37,10 @@ public sealed record MailWeek(DateOnly Monday, int Mails, int Sent, int Received
 public sealed record MailWeeks(List<MailWeek> Weeks, int WithoutDate);
 
 /// <summary>
-/// Where a milestone stands on the schedule. Missed: its target date has passed. Due: its target date is today or in the
-/// next 7 days. Coming: later, or no target date.
+/// Where a milestone stands on the schedule, in the same words as the milestone list (MilestoneService.State). Late: its
+/// target date has passed. DueSoon: its target date is today or in the next 14 days. Coming: later, or no target date.
 /// </summary>
-public enum MilestoneState { Reached, Missed, Due, Coming }
+public enum MilestoneState { Reached, Late, DueSoon, Coming }
 
 /// <param name="Share">Its share of the project, in percent.</param>
 public sealed record ScheduleMilestone(long Id, string Name, int Share, DateOnly? TargetDate, DateOnly? ReachedDate, MilestoneState State);
@@ -222,8 +222,8 @@ public sealed class ChartService(ProjectService projects, TaskService tasks, Mil
     public static MilestoneState State(Milestone m, DateOnly today) =>
         m.ReachedDate is not null ? MilestoneState.Reached
         : m.TargetDate is not { } target ? MilestoneState.Coming
-        : target < today ? MilestoneState.Missed
-        : target.DayNumber - today.DayNumber <= 7 ? MilestoneState.Due
+        : target < today ? MilestoneState.Late
+        : target.DayNumber - today.DayNumber <= 14 ? MilestoneState.DueSoon
         : MilestoneState.Coming;
 
     /// <summary>
