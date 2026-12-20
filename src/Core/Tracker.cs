@@ -24,6 +24,7 @@ public sealed class Tracker : IDisposable
     public SearchService Search { get; }
     public SummaryService Summaries { get; }
     public TimeService Time { get; }
+    public ChartService Charts { get; }
 
     public Tracker(string databaseFile)
     {
@@ -45,6 +46,7 @@ public sealed class Tracker : IDisposable
         Time = new TimeService(Db, Timeline, Tasks);
         Tasks.Time = Time;
         Summaries = new SummaryService(Projects, Tasks, Milestones, Emails, Files);
+        Charts = new ChartService(Projects, Tasks, Milestones, Time, Emails, Files, Timeline);
     }
 
     public static string DefaultDatabaseFile =>

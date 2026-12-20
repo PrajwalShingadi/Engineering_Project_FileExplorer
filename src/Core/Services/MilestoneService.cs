@@ -56,25 +56,39 @@ public sealed class MilestoneService(SqliteConnection db, TimelineService timeli
         var day = today ?? DateOnly.FromDateTime(DateTime.Today);
         var all = tasks.List(projectId).Where(t => t.Status != WorkStatus.Cancelled).ToList(); // cancelled tasks do not count
         var milestones = List(projectId);
+        static bool Done(ProjectTask t) => t.Status == WorkStatus.Done;
         if (milestones.Count == 0)
-        {
-            var percent = all.Count == 0 ? 0 : 100.0 * all.Count(t => t.Status == WorkStatus.Done) / all.Count;
-            return new Progress(percent, 0, all.Count, new(), $"{all.Count(t => t.Status == WorkStatus.Done)} of {all.Count} tasks done");
-        }
-        // TODO Q8: confirm partial credit from finished tasks (current) or credit only when a milestone is reached.
-        var rows = milestones.Select(m =>
-        {
-            var mine = all.Where(t => t.MilestoneId == m.Id).ToList();
-            var done = mine.Count(t => t.Status == WorkStatus.Done);
-            var fraction = m.ReachedDate is not null ? 1.0 : mine.Count == 0 ? 0.0 : (double)done / mine.Count;
-            return new MilestoneProgress(m, done, mine.Count, m.Percent * fraction);
-        }).ToList();
-        // What was planned by today: the shares of the milestones whose target date has come.
-        double? planned = milestones.Any(m => m.TargetDate is not null)
-            ? milestones.Where(m => m.TargetDate is { } d && d <= day).Sum(m => m.Percent) : null;
+            return new Progress(TaskShare(all, Done), 0, all.Count, new(), $"{all.Count(Done)} of {all.Count} tasks done");
+        var rows = Earned(all, milestones, Done, m => m.ReachedDate is not null);
         return new Progress(rows.Sum(r => r.Earned), milestones.Sum(m => m.Percent), all.Count(t => t.MilestoneId is null), rows,
-            "From milestones and their tasks", planned);
+            "From milestones and their tasks", Planned(milestones, day));
     }
+
+    // The three parts of the progress formula. The charts (ChartService) use the same ones for past weeks, with
+    // their own idea of which tasks were done and which milestones reached by then.
+
+    /// <summary>Progress without milestones: the share of the counted tasks that are done.</summary>
+    internal static double TaskShare(List<ProjectTask> counted, Func<ProjectTask, bool> done) =>
+        counted.Count == 0 ? 0 : 100.0 * counted.Count(done) / counted.Count;
+
+    // TODO Q8: confirm partial credit from finished tasks (current) or credit only when a milestone is reached.
+    /// <summary>What each milestone has earned: all of its share once reached, otherwise in proportion to its done tasks.</summary>
+    internal static List<MilestoneProgress> Earned(List<ProjectTask> counted, List<Milestone> milestones, Func<ProjectTask, bool> done,
+        Func<Milestone, bool> reached) =>
+        milestones.Select(m =>
+        {
+            var mine = counted.Where(t => t.MilestoneId == m.Id).ToList();
+            var finished = mine.Count(done);
+            var fraction = reached(m) ? 1.0 : mine.Count == 0 ? 0.0 : (double)finished / mine.Count;
+            return new MilestoneProgress(m, finished, mine.Count, m.Percent * fraction);
+        }).ToList();
+
+    /// <summary>
+    /// What was planned by a day: the shares of the milestones whose target date has come. Null when no milestone has
+    /// a target date.
+    /// </summary>
+    internal static double? Planned(List<Milestone> milestones, DateOnly day) =>
+        milestones.Any(m => m.TargetDate is not null) ? milestones.Where(m => m.TargetDate is { } d && d <= day).Sum(m => m.Percent) : null;
 
     /// <summary>Where a milestone stands today, in a word or two.</summary>
     public static string State(MilestoneProgress m, DateOnly today)
