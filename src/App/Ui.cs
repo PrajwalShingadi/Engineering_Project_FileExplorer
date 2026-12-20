@@ -3,13 +3,19 @@ using System.Diagnostics;
 namespace ProjectFileTracker.Desktop;
 
 /// <summary>What every screen needs.</summary>
-/// <param name="Go">Opens a record of a project on its tab: (project, kind of record, record).</param>
+/// <param name="Go">Opens a record on its tab: (project, or null for a general task; kind of record; record).</param>
 public sealed record Session(Tracker Tracker, Action Refresh, Action<TargetType, long, string> ShowHistory,
-    Action<long> CheckNow, Action<long> ReviewMatches, Action<long, TargetType, long> Go);
+    Action<long> CheckNow, Action<long> ReviewMatches, Action<long?, TargetType, long> Go);
 
 public interface IProjectView
 {
     void Reload(Project project);
+}
+
+/// <summary>A screen that can show every project at once, and general tasks, when the project box says All projects.</summary>
+public interface IAllProjects
+{
+    void ReloadAll();
 }
 
 /// <summary>A screen that can jump to one of its records, for search results.</summary>

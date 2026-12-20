@@ -18,6 +18,8 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
     private readonly NotesPanel _notes;
     private readonly Dictionary<long, Border> _rows = new();
     private List<long> _order = new();
+    private Dictionary<long, int> _minutes = new();
+    private List<ProjectTask> _tasks = new();
     private Project? _project;
     private long? _selected;
 
@@ -74,6 +76,8 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         _project = project;
         var today = DateOnly.FromDateTime(DateTime.Today);
         var p = _session.Tracker.Milestones.Progress(project.Id, today);
+        _minutes = _session.Tracker.Time.MinutesByTask(project.Id);
+        _tasks = _session.Tracker.Tasks.List(project.Id);
         var behind = p.Behind > 0;
         _percent.Text = $"{p.Percent:0.#}%";
         _percent.Foreground = behind ? Glance.LateInk : Ui.Colour("Ink");
@@ -96,6 +100,8 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
             if (p.TasksWithoutMilestone > 0) lines.Add($"{Glance.Count(p.TasksWithoutMilestone, "task has", "tasks have")} no milestone and do not count.");
             if (p.Planned is null) lines.Add("Give milestones a target date to see whether the project is on track.");
         }
+        var logged = _minutes.Values.Sum();
+        if (logged > 0) lines.Add($"Time logged on its tasks: {TimeService.Hours(logged)}.");
         _summary.Text = string.Join("\n", lines);
         _summary.Margin = new Thickness(0, 6, 0, 0);
 
@@ -139,7 +145,9 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         var when = m.Milestone.ReachedDate is { } r ? $"Reached {Time.Show(r)}"
             : m.Milestone.TargetDate is { } d ? $"Target {Time.Show(d)} ({Days(d, today)})" : "No target date";
         var tasks = m.TotalTasks == 0 ? "No tasks yet" : $"{m.DoneTasks} of {m.TotalTasks} tasks done";
-        var facts = Ui.Muted($"{tasks}  ·  {when}  ·  earned {m.Earned:0.#} of {m.Milestone.Percent}%", 11.5);
+        var minutes = Logged(m.Milestone.Id);
+        var facts = Ui.Muted($"{tasks}  ·  {when}  ·  earned {m.Earned:0.#} of {m.Milestone.Percent}%" +
+                             (minutes > 0 ? $"  ·  {TimeService.Hours(minutes)} logged" : ""), 11.5);
 
         var body = new StackPanel();
         body.Children.Add(top);
@@ -170,6 +178,10 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         });
         return row;
     }
+
+    /// <summary>The time logged on the tasks of a milestone.</summary>
+    private int Logged(long milestoneId) =>
+        _tasks.Where(x => x.MilestoneId == milestoneId).Sum(x => _minutes.GetValueOrDefault(x.Id));
 
     private static string Days(DateOnly d, DateOnly today)
     {
@@ -223,28 +235,57 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         actions.Children.Add(Ui.Button("Edit…", () => Edit(Selected())));
         _detail.Children.Add(actions);
 
-        var mine = t.Tasks.List(m.Milestone.ProjectId).Where(x => x.MilestoneId == id).ToList();
-        _detail.Children.Add(Ui.Muted(mine.Count == 0 ? "No tasks in this milestone yet. Add them on the Tasks tab, or mark the milestone reached when it is done."
-            : $"Tasks ({m.DoneTasks} of {m.TotalTasks} done). Click one to open it.", 12));
+        var mine = _tasks.Where(x => x.MilestoneId == id).ToList();
+        var minutes = Logged(id);
+        _detail.Children.Add(Ui.Muted(mine.Count == 0 ? "No tasks in this milestone yet. Add one below, or mark the milestone reached when it is done."
+            : $"Tasks: {m.DoneTasks} of {m.TotalTasks} done" + (minutes > 0 ? $", {TimeService.Hours(minutes)} logged" : "") +
+              ". Tick a task when it is done; click its name to open it.", 12));
         var tasks = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
         foreach (var task in mine)
         {
-            var line = new DockPanel { Margin = new Thickness(0, 1, 0, 1), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            var line = new DockPanel { Margin = new Thickness(0, 1, 0, 1), Background = Brushes.Transparent };
+            var taskId = task.Id;
+            var done = task.Status == WorkStatus.Done;
+            var box = new CheckBox { IsChecked = done, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Focusable = false,
+                ToolTip = done ? "Mark as not done" : "Mark as done" };
+            box.Click += (_, _) => Ui.Try(() =>
+            {
+                _session.Tracker.Tasks.SetStatus(taskId, done ? WorkStatus.NotStarted : WorkStatus.Done);
+                _selected = id;
+                Dispatcher.BeginInvoke(new Action(() => Ui.Try(_session.Refresh)));
+            });
+            Ui.Dock(line, box, System.Windows.Controls.Dock.Left);
             var status = TaskService.Words(task.Status);
             var chip = Glance.Chip(task.IsOverdueOn(today) ? TaskService.When(task, today) : status, task.IsOverdueOn(today) ? "Late" : status, 10.5);
             chip.Margin = new Thickness(6, 0, 0, 0);
             Ui.Dock(line, chip, System.Windows.Controls.Dock.Right);
-            line.Children.Add(new TextBlock
+            if (_minutes.GetValueOrDefault(taskId) is var spent and > 0)
+                Ui.Dock(line, new TextBlock { Text = TimeService.Hours(spent), FontSize = 11.5, Foreground = Ui.Colour("Muted"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center },
+                    System.Windows.Controls.Dock.Right);
+            var name = new TextBlock
             {
                 Text = task.Title, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
-                Foreground = task.IsOpen ? Ui.Colour("Ink") : Ui.Colour("Muted"),
+                Foreground = task.IsOpen ? Ui.Colour("Ink") : Ui.Colour("Muted"), Cursor = Cursors.Hand, ToolTip = "Open on the Tasks tab",
                 TextDecorations = task.IsOpen ? null : TextDecorations.Strikethrough
-            });
-            var taskId = task.Id;
-            line.MouseLeftButtonUp += (_, _) => _session.Go(m.Milestone.ProjectId, TargetType.Task, taskId);
+            };
+            name.MouseLeftButtonUp += (_, _) => _session.Go(m.Milestone.ProjectId, TargetType.Task, taskId);
+            line.Children.Add(name);
             tasks.Children.Add(line);
         }
         _detail.Children.Add(new ScrollViewer { Content = tasks, MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var quick = new TextBox();
+        var milestoneId = id;
+        void AddTask()
+        {
+            if (quick.Text.Trim().Length == 0) return;
+            _session.Tracker.Tasks.Create(Current.Id, quick.Text, "", null, WorkStatus.NotStarted, milestoneId);
+            _selected = milestoneId;
+            _session.Refresh();
+        }
+        quick.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Ui.Try(AddTask); } };
+        var adding = Ui.Hinted(quick, "Add a task to this milestone and press Enter");
+        adding.Margin = new Thickness(0, 6, 0, 0);
+        _detail.Children.Add(adding);
         _detail.Children.Add(new Border { Height = 1, Background = Ui.Colour("Line"), Margin = new Thickness(0, 10, 0, 10) });
         _notes.SetTarget(Current.Id, TargetType.Milestone, id, "Milestone notes");
     }

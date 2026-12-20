@@ -23,6 +23,7 @@ public sealed class Tracker : IDisposable
     public BrowseService Browse { get; }
     public SearchService Search { get; }
     public SummaryService Summaries { get; }
+    public TimeService Time { get; }
 
     public Tracker(string databaseFile)
     {
@@ -41,7 +42,9 @@ public sealed class Tracker : IDisposable
         Dates = new DatedEventService(Db, Timeline);
         Browse = new BrowseService(Files, Notes, Matches);
         Search = new SearchService(Db, Projects, Files, Emails, Tasks, Milestones, Dates);
-        Summaries = new SummaryService(Tasks, Milestones, Emails, Files);
+        Time = new TimeService(Db, Timeline, Tasks);
+        Tasks.Time = Time;
+        Summaries = new SummaryService(Projects, Tasks, Milestones, Emails, Files);
     }
 
     public static string DefaultDatabaseFile =>
@@ -64,6 +67,20 @@ public sealed class Tracker : IDisposable
     /// Where new projects are created, chosen when the app is installed. Empty when none was chosen.
     /// Projects that were opened from an existing folder keep their own place.
     /// </summary>
+    private string HoursSetting => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(DatabaseFile))!, "hours-per-week.txt");
+
+    /// <summary>The hours of a working week, for utilization. 40 unless changed.</summary>
+    public double HoursPerWeek
+    {
+        get => File.Exists(HoursSetting) && double.TryParse(File.ReadAllText(HoursSetting).Trim(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var h) && h > 0 ? h : 40;
+        set
+        {
+            if (value <= 0 || value > 168) throw new ArgumentException("Enter the hours of a working week, between 1 and 168.");
+            File.WriteAllText(HoursSetting, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
     public string ProjectsFolder
     {
         get => File.Exists(ProjectsFolderFile(DatabaseFile)) ? File.ReadAllText(ProjectsFolderFile(DatabaseFile)).Trim() : "";

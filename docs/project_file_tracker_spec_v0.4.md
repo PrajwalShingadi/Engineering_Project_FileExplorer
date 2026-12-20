@@ -445,3 +445,46 @@ Build choices [PROPOSED]:
   behind when progress is lower than that. With no target dates there is no plan. A milestone is Late when its target
   date has passed and it is not reached. Q8 is unchanged: partial credit from finished tasks.
 - Gantt charts, dependencies and resource planning stay out of scope (section 2.2).
+
+## 28. Simpler tasks, time logging and all projects (0.9)
+
+Requested by the user after using 2.9 [CONFIRMED]:
+- Changing a task's status must be easy, without an edit button and a popup window.
+- A task can be deleted outright instead of cancelled. The deletion is shown on the timeline.
+- The "More…" button on the Tasks tab is removed.
+- Tasks can be grouped, and there are more statuses. Features stay light.
+- Time logging: a task is started and ended, the start and finish times are noted, and the hours are logged in the
+  project. The Overview shows the tasks worked on this week or month, and the hours spent, for the selected project or
+  for all. A task made with no project selected is logged in the overall list (general tasks). A web timesheet and
+  utilization tool the user built before is the reference.
+
+This replaces, for tasks and time entries only, the rule that records are never hard-deleted (section 2.2 and
+section 27, "A task can be cancelled instead of deleted").
+
+Build choices [PROPOSED]:
+- Statuses: Not started, In progress, Waiting on others, On hold, Done. Waiting and On hold are open. Tasks cancelled
+  in 2.9 keep their status, are shown under Cancelled and can be deleted; Cancelled is no longer offered.
+- The task list works like a to-do app: a quick box, a tick box, a status chip that opens the statuses with one click,
+  a star for important tasks, and a play button. Groups (Due date, Status, Group, Milestone or Project, None) fold;
+  Done folds by default. The panel on the right changes the selected task in place and saves at once.
+- A group is a free name on a task, with the names used so far offered.
+- General tasks have no project, no milestone and no linked files. Notes need a project, so a general task uses its
+  description. They are shown, and added, when the project box says All projects.
+- Delete asks first. The task's file links go; its notes, timeline entries and logged time stay. The timeline entry
+  records what the task was: status, due date, group, description and the time logged on it.
+- The timer runs on one task at a time. Starting it sets the task in progress and stops a timer on another task.
+  Done, Waiting, On hold or Not started stops it. A run under a minute is not logged. A run over 10 hours asks for the
+  real end time. The timer keeps running when the app is closed. When a task is first started and when it is done are
+  stored on the task.
+- Time can also be entered by hand: for a task, for a project without a task, or for general work. An entry can be
+  deleted; the deletion is on the timeline. Logging and deleting time are timeline entries ("Time logged").
+- Utilization is the time logged divided by the working time of the period: the hours of a working week (40 unless
+  changed) spread over Monday to Friday. Periods: this week (Monday start), last week, this month, last month.
+- The Overview has a fifth tile (time this week) and a Time spent card: total, utilization bar, time per task, Log time,
+  and Copy, which copies one row per entry (date, project, task, hours, note) for Excel or a timesheet.
+- With All projects, the Overview shows tiles across everything, what needs attention in every project, each
+  project's progress and the time across everything; the Tasks and Timeline tabs show every project and general tasks.
+- Progress shows the time logged per milestone; tasks can be ticked off and added from the milestone panel.
+- The database is upgraded on first start of 3.0 (the Task and Event tables accept no project). A copy of the old
+  database is kept next to it as `tracker-before-3.0.db`.
+- Billing, rates, approvals and invoices stay out of scope.
