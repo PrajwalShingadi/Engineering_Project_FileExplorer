@@ -569,7 +569,7 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <Style TargetType="Calendar">
+    <Style x:Key="DropCalendar" TargetType="Calendar">
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
         <Setter Property="Background" Value="{DynamicResource Raised}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
@@ -592,7 +592,10 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style TargetType="Calendar" BasedOn="{StaticResource DropCalendar}"/>
+    <!-- A date box gives its calendar a style of its own (none unless set), so it is set here. -->
     <Style TargetType="DatePicker">
+        <Setter Property="CalendarStyle" Value="{StaticResource DropCalendar}"/>
         <Setter Property="MinHeight" Value="32"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
