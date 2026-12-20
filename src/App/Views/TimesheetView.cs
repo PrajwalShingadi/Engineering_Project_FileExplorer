@@ -21,7 +21,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
 
     private readonly Session _session;
     private readonly Dictionary<Range, RadioButton> _ranges = new();
-    private readonly TextBlock _label = new() { FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+    private readonly TextBlock _label = new() { FontSize = 19, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
     private readonly TextBlock _total = new() { FontSize = 38, FontFamily = Ui.Font("FigureFont"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom };
     private readonly TextBlock _share = Ui.Muted("", 12);
     private readonly Button _hours;

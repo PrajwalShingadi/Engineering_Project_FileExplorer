@@ -312,7 +312,9 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
             return;
         }
         var t = _session.Tracker;
-        _detail.Children.Add(Ui.Text(m.Milestone.Name, true, 16));
+        var title = Ui.Text(m.Milestone.Name, true, 20);
+        title.FontFamily = Ui.Font("DisplayFont");
+        _detail.Children.Add(title);
         var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         chips.Children.Add(Glance.Chip(MilestoneService.State(m, today)));
         chips.Children.Add(Glance.Chip($"{m.Milestone.Percent}% of project", "Share"));

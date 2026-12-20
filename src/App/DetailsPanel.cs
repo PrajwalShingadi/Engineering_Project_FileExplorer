@@ -14,7 +14,7 @@ public sealed class DetailsPanel : DockPanel
     private const double NotesHeight = 270; // the Notes/History switch and the room below it
     private readonly Session _session;
     private readonly Image _icon = new() { Width = 38, Height = 44, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
-    private readonly TextBox _name = new() { FontSize = 15, FontWeight = FontWeights.SemiBold };
+    private readonly TextBox _name = new() { FontSize = 18, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold };
     private readonly TextBlock _subtitle = Ui.Muted();
     private readonly TextBlock _problemText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     private readonly Border _problem;

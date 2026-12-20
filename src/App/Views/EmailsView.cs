@@ -27,7 +27,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
     private readonly Dictionary<long, Border> _bubbles = new();
 
     // The details of the selected mail, on the right.
-    private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _title = new() { FontSize = 19, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly Border _direction = new() { CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _directionText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
     private readonly Grid _facts = new() { Margin = new Thickness(0, 8, 0, 8) };

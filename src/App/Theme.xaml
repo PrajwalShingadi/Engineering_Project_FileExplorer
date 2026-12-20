@@ -176,11 +176,11 @@
     <!-- The fonts below come with the app (src/App/Fonts, SIL Open Font License), so they look the same on every PC.
          Barlow is drawn after road and plant signs: plain, sturdy and easy to read at a glance. -->
     <!-- Titles, card headings, folder and project names on the map -->
-    <FontFamily x:Key="DisplayFont">./Fonts/#Barlow Semi Condensed, Segoe UI</FontFamily>
+    <FontFamily x:Key="DisplayFont">./Fonts/BarlowSemiCondensed/#Barlow Semi Condensed, Segoe UI</FontFamily>
     <!-- Big figures, like the read-out of a gauge -->
-    <FontFamily x:Key="FigureFont">./Fonts/#Barlow Condensed, Segoe UI</FontFamily>
+    <FontFamily x:Key="FigureFont">./Fonts/BarlowCondensed/#Barlow Condensed, Segoe UI</FontFamily>
     <!-- Monospace for what lines up or is read character by character: counts, times, sizes, paths, keys -->
-    <FontFamily x:Key="MonoFont">./Fonts/#IBM Plex Mono, Consolas</FontFamily>
+    <FontFamily x:Key="MonoFont">./Fonts/IBMPlexMono/#IBM Plex Mono, Consolas</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <!-- The soft shadow under things that float: menus, drop-down lists and tips. It sits on a layer of its own

@@ -25,7 +25,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
     private readonly ComboBox _quickProject = new() { Width = 150, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Where the new task goes" };
     private readonly ComboBox _show = new() { Width = 112, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Which tasks to show" };
     private readonly ComboBox _groupBy = new() { Width = 116, ToolTip = "How the list is grouped" };
-    private readonly TextBlock _scope = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _scope = new() { FontSize = 19, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _counts = Ui.Muted("", 12);
     private readonly StackPanel _list = new() { Focusable = true, Background = Brushes.Transparent };
     private readonly StackPanel _detail = new();
@@ -555,7 +555,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
     {
         var box = new TextBox
         {
-            Text = task.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+            Text = task.Title, FontSize = 19, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
             BorderBrush = Brushes.Transparent, Background = Brushes.Transparent, Padding = new Thickness(4), Margin = new Thickness(-5, 2, 0, 6),
             ToolTip = "Click to change the title"
         };

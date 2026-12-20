@@ -10,7 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Fonts that come with the app (SIL Open Font License, see Fonts/OFL-*.txt) -->
-    <Resource Include="Fonts\*.ttf" />
+    <Resource Include="Fonts\**\*.ttf" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Core/Core.csproj" />
