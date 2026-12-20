@@ -31,6 +31,10 @@ public sealed class MainWindow : Window
     private readonly TextBox _query = new() { Height = 36 };
     private readonly ComboBox _scope = new() { Width = 128, Height = 36, Margin = new Thickness(6, 0, 0, 0) };
     private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly Border _timer = new() { Visibility = Visibility.Collapsed };
+    private readonly TextBlock _timerTask = new() { MaxWidth = 190, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _timerClock = new() { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+    private TimeEntry? _running;
 
     // Content
     private readonly Border _banner;
@@ -61,6 +65,7 @@ public sealed class MainWindow : Window
         _tracker = tracker;
         _watch = watch;
         _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches, (p, type, id) => Ui.Try(() => Go(p, type, id)));
+        TimeActions.Tick += () => { if (_running is not null) _timerClock.Text = TimeActions.Elapsed(_running); };
         Ui.Dress(this);
         Title = $"{Ui.AppName} {Ui.Version}";
         Width = Math.Min(1380, SystemParameters.WorkArea.Width);
@@ -76,9 +81,9 @@ public sealed class MainWindow : Window
         _results = new SearchView(_session, Reveal) { Visibility = Visibility.Collapsed };
         _timeline = new TimelineView(_session);
         _mapTab = Tab("Map", _map);
-        _overviewTab = Tab("Overview", new OverviewView(_session), 640, 680);
+        _overviewTab = Tab("Overview", new OverviewView(_session), 700, 750);
         _emailsTab = Tab("Emails", new EmailsView(_session), 640, 580);
-        _tasksTab = Tab("Tasks", new TasksView(_session), 640, 530);
+        _tasksTab = Tab("Tasks", new TasksView(_session), 760, 560);
         _progressTab = Tab("Progress", new ProgressView(_session), 640, 500);
         _timelineTab = Tab("Timeline", _timeline, 640, 440);
         // Chosen here: left to itself the tab strip picks it while the window is being laid out.
@@ -335,6 +340,7 @@ public sealed class MainWindow : Window
         var bar = new DockPanel { Margin = new Thickness(14, 12, 14, 4) };
         Ui.Dock(bar, _scope, Dock.Right);
         Ui.Dock(bar, search, Dock.Right);
+        Ui.Dock(bar, TimerPill(), Dock.Right);
         // Up to 260 wide, narrower when the window is small.
         var box = new Grid();
         box.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1000, GridUnitType.Star), MaxWidth = 260 });
@@ -342,6 +348,43 @@ public sealed class MainWindow : Window
         box.Children.Add(_projects);
         bar.Children.Add(box);
         return bar;
+    }
+
+    /// <summary>The running timer, wherever the user is: what it times, for how long, and a button to stop it.</summary>
+    private UIElement TimerPill()
+    {
+        var dot = new TextBlock { Text = "●", Foreground = Ui.Colour("Accent"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        var stop = Ui.Button("Stop", () => TimeActions.Stop(_session), "Primary");
+        stop.Margin = new Thickness(0);
+        stop.MinHeight = 26;
+        stop.Padding = new Thickness(10, 2, 10, 2);
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(dot);
+        row.Children.Add(_timerTask);
+        row.Children.Add(_timerClock);
+        row.Children.Add(stop);
+        _timer.Child = row;
+        _timer.Background = Ui.Colour("AccentSoft");
+        _timer.CornerRadius = new CornerRadius(18);
+        _timer.Padding = new Thickness(12, 4, 5, 4);
+        _timer.Margin = new Thickness(10, 0, 0, 0);
+        _timer.Cursor = Cursors.Hand;
+        _timer.ToolTip = "The timer is running. Click to open the task.";
+        _timer.MouseLeftButtonUp += (_, e) =>
+        {
+            if (Ui.Within<Button>(e.OriginalSource) is not null || _running?.TaskId is not { } task) return;
+            Ui.Try(() => Go(_running.ProjectId, TargetType.Task, task));
+        };
+        return _timer;
+    }
+
+    private void ShowTimer()
+    {
+        _running = _tracker.Time.Running();
+        _timer.Visibility = _running is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_running is null) return;
+        _timerTask.Text = _running.TaskTitle;
+        _timerClock.Text = TimeActions.Elapsed(_running);
     }
 
     /// <param name="width">The room the screen needs; with less it scrolls. 0 means it adapts by itself.</param>
@@ -479,15 +522,29 @@ public sealed class MainWindow : Window
         }
     }
 
-    /// <summary>Opens a record from another screen, such as the Overview's "Needs attention" list.</summary>
-    private void Go(long projectId, TargetType type, long id)
+    /// <summary>
+    /// Opens a record from another screen, such as the Overview's "Needs attention" list. A task stays in the list of all
+    /// projects if that is shown; a general task (no project) always opens there. Anything else opens its project.
+    /// </summary>
+    private void Go(long? projectId, TargetType type, long id)
     {
-        var project = new MapKey(projectId, TargetType.Project, projectId);
+        ClearSearch();
+        if (projectId is null || (type == TargetType.Task && _map.ShowAll))
+        {
+            if (!_map.ShowAll) { _map.ShowAll = true; _map.Load(); }
+            Switch(_tasksTab);
+            ShowSelection();
+            ReloadTab();
+            if (id > 0) ((ISelects)_tasksTab.Tag).Select(id);
+            return;
+        }
+        if (_map.ShowAll) { _map.ShowAll = false; }
+        var project = new MapKey(projectId.Value, TargetType.Project, projectId.Value);
         switch (type)
         {
             case TargetType.Folder or TargetType.File:
                 Switch(_mapTab);
-                _map.Select(new MapKey(projectId, type, id));
+                _map.Select(new MapKey(projectId.Value, type, id));
                 break;
             case TargetType.Email: OpenRecord(project, _emailsTab, id); break;
             case TargetType.Task: OpenRecord(project, _tasksTab, id); break;
@@ -501,14 +558,18 @@ public sealed class MainWindow : Window
         Switch(tab);
         _map.Select(project);
         ReloadTab();
-        if (tab.Tag is ISelects view) view.Select(id);
+        if (tab.Tag is ISelects view && id > 0) view.Select(id);
     }
 
     // ---- keeping the window up to date ----
 
+    /// <summary>With All projects in the box, a tab that can show every project does so; the others show the selected project.</summary>
     private void ReloadTab()
     {
-        if (Current is { } p && (_tabs.SelectedItem as TabItem)?.Tag is IProjectView view) view.Reload(p);
+        ShowTimer();
+        var view = (_tabs.SelectedItem as TabItem)?.Tag;
+        if (_map.ShowAll && view is IAllProjects all) all.ReloadAll();
+        else if (Current is { } p && view is IProjectView one) one.Reload(p);
     }
 
     /// <summary>Reads everything again, staying where the user is.</summary>

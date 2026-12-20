@@ -5,8 +5,8 @@ public enum FolderRole { Default, Custom, Template, Mail }
 public enum TargetType { Project, Folder, File, Email, Task, DatedEvent, Milestone }
 public enum TimeLabel { DetectedAt, RecordedAt, EnteredDate }
 public enum EmailDirection { Sent, Received }
-/// <summary>Cancelled tasks stay in the records and history but no longer count, since nothing is ever deleted.</summary>
-public enum WorkStatus { NotStarted, InProgress, Done, Cancelled }
+/// <summary>Cancelled is kept only for tasks cancelled in 2.9; it is no longer offered. Unwanted tasks are deleted.</summary>
+public enum WorkStatus { NotStarted, InProgress, OnHold, Waiting, Done, Cancelled }
 public enum PromptStatus { Pending, Confirmed, Rejected, Expired }
 
 public enum EventKind
@@ -17,7 +17,8 @@ public enum EventKind
     MatchPrompted, MatchConfirmed, MatchRejected,
     NoteAdded, NoteCorrected,
     SectionAdded, EmailAdded, EmailUpdated, MailFolderChosen,
-    TaskCreated, TaskEdited, TaskCompleted,
+    TaskCreated, TaskEdited, TaskCompleted, TaskStarted, TaskDeleted,
+    TimeLogged, TimeDeleted,
     MilestoneAdded, MilestoneEdited, MilestoneReached,
     DateEntered, DateCorrected,
     ScanWarning
@@ -36,7 +37,7 @@ public sealed record TrackedFile(long Id, long ProjectId, long? FolderId, string
 
 public sealed record Note(long Id, long ProjectId, TargetType TargetType, long TargetId, string Body, DateTime RecordedAtUtc, long? CorrectsNoteId);
 
-public sealed record TimelineEntry(long Id, long ProjectId, TargetType TargetType, long TargetId, EventKind Kind, TimeLabel TimeLabel,
+public sealed record TimelineEntry(long Id, long? ProjectId, TargetType TargetType, long TargetId, EventKind Kind, TimeLabel TimeLabel,
     DateTime? EventTimeUtc, DateOnly? EnteredDate, DateTime RecordedAtUtc, string ItemName, string Summary, string Details)
 {
     public string LabelText => TimeLabel switch
@@ -75,11 +76,25 @@ public sealed record Email(long Id, long ProjectId, long TrackedFileId, string T
 
 public sealed record EmailThreadNode(Email Email, List<EmailThreadNode> Replies);
 
-public sealed record ProjectTask(long Id, long ProjectId, string Title, string Description, DateOnly? DueDate, WorkStatus Status,
-    long? MilestoneId, DateTime RecordedAtUtc)
+/// <param name="ProjectId">Null for a general task, which belongs to no project.</param>
+/// <param name="StartedUtc">When it was first started; <paramref name="CompletedUtc"/> when it was marked done.</param>
+public sealed record ProjectTask(long Id, long? ProjectId, string Title, string Description, DateOnly? DueDate, WorkStatus Status,
+    long? MilestoneId, DateTime RecordedAtUtc, string GroupName = "", bool Important = false, DateTime? StartedUtc = null,
+    DateTime? CompletedUtc = null)
 {
-    public bool IsOpen => Status is WorkStatus.NotStarted or WorkStatus.InProgress;
+    public bool IsOpen => Status is WorkStatus.NotStarted or WorkStatus.InProgress or WorkStatus.OnHold or WorkStatus.Waiting;
     public bool IsOverdueOn(DateOnly today) => IsOpen && DueDate is { } d && d < today;
+}
+
+/// <summary>
+/// Time spent on a task, or on a project or general work without a task. A running timer has a start and no end yet.
+/// <paramref name="TaskTitle"/> is kept so that the time still reads well after its task is deleted.
+/// </summary>
+public sealed record TimeEntry(long Id, long? ProjectId, long? TaskId, string TaskTitle, DateOnly WorkDate, DateTime? StartUtc,
+    DateTime? EndUtc, int? Minutes, string Note, DateTime RecordedAtUtc)
+{
+    public bool Running => StartUtc is not null && EndUtc is null;
+    public int MinutesAt(DateTime nowUtc) => Minutes ?? (StartUtc is { } s ? Math.Max(0, (int)(nowUtc - s).TotalMinutes) : 0);
 }
 
 public sealed record Milestone(long Id, long ProjectId, string Name, int Percent, DateOnly? TargetDate, DateOnly? ReachedDate);

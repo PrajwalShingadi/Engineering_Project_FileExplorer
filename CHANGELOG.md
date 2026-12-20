@@ -3,6 +3,27 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.0 (19 December 2026)
+- **Tasks, as simple as a to-do list.** Click a task's status to change it: one click, no window. New statuses:
+  Waiting on others and On hold. Click the star to mark a task important. The panel on the right changes the task
+  in place and saves as you go: title, status, due date, group, milestone, description, linked files. The "More…"
+  button is gone.
+- **Delete a task.** Delete task (or the Delete key) removes it after a question. The deletion is on the timeline
+  with what the task was. Its notes, history and logged time stay. Cancel is no longer offered; tasks cancelled in
+  2.9 can be deleted.
+- **Groups.** Give a task a group (any name, such as Site or Drawings). Group the list by due date, status, group,
+  milestone or project. Click a group to fold it; Done is folded.
+- **Time logging.** Press play on a task to start the timer and stop it when you finish. Start and end are kept and
+  the time is logged. One timer runs at a time; the top bar shows it with a Stop button. A timer left running for
+  over 10 hours asks when you really stopped. **Log time…** enters time by hand, for a task, a project or general work.
+- **Time on the Overview.** A "Time this week" tile and a Time spent card: hours this or last week or month, how much
+  of your working week that is (40 hours unless changed), time per task, and **Copy** for Excel or a timesheet.
+- **All projects.** With All projects in the project box, the Overview shows every project's progress, what needs
+  attention anywhere and the time across everything. Tasks and Timeline show every project.
+- **General tasks.** Tasks that belong to no project, made in the Tasks tab while All projects is chosen.
+- **Progress** shows the time logged on each milestone, and its tasks can be ticked off or added in its panel.
+- **Upgrade.** The database is upgraded on first start. A copy of the old one is kept as `tracker-before-3.0.db`.
+
 ## 2.9 (19 December 2026)
 - **Overview at a glance.** The project's name, facts and buttons at the top, then four tiles: progress, open tasks,
   the next milestone and mails. Click a tile to open its tab. **Needs attention** lists late and near tasks, late

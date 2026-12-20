@@ -17,11 +17,64 @@ public static class Database
         // Added in 2.7: the colour of a mail section.
         if (!db.Query("PRAGMA table_info(Section)", r => r.Text("name")).Contains("Colour"))
             db.Script("ALTER TABLE Section ADD COLUMN Colour TEXT;");
+        // Added in 3.0: tasks that belong to no project (general tasks), with a group, a star and when they were started
+        // and finished; their timeline entries have no project either. SQLite cannot drop NOT NULL, so the two tables are
+        // copied into new ones. Every row is kept with its id. A copy of the database as it was is saved next to it first.
+        if (NotNull(db, "Task", "ProjectId") || NotNull(db, "Event", "ProjectId")) KeepCopy(db, file, "before-3.0");
+        if (NotNull(db, "Task", "ProjectId"))
+            db.Script("""
+                PRAGMA foreign_keys = OFF;
+                BEGIN;
+                CREATE TABLE TaskNew(
+                    Id INTEGER PRIMARY KEY, ProjectId INTEGER REFERENCES Project(Id), Title TEXT NOT NULL, Description TEXT NOT NULL,
+                    DueDate TEXT, Status TEXT NOT NULL, MilestoneId INTEGER REFERENCES Milestone(Id), RecordedAtUtc TEXT NOT NULL,
+                    GroupName TEXT NOT NULL DEFAULT '', Important INTEGER NOT NULL DEFAULT 0, StartedUtc TEXT, CompletedUtc TEXT);
+                INSERT INTO TaskNew(Id,ProjectId,Title,Description,DueDate,Status,MilestoneId,RecordedAtUtc)
+                    SELECT Id,ProjectId,Title,Description,DueDate,Status,MilestoneId,RecordedAtUtc FROM Task;
+                DROP TABLE Task;
+                ALTER TABLE TaskNew RENAME TO Task;
+                COMMIT;
+                PRAGMA foreign_keys = ON;
+                """);
+        if (NotNull(db, "Event", "ProjectId"))
+        {
+            db.Script("""
+                PRAGMA foreign_keys = OFF;
+                BEGIN;
+                DROP TRIGGER IF EXISTS EventNoUpdate;
+                DROP TRIGGER IF EXISTS EventNoDelete;
+                CREATE TABLE EventNew(
+                    Id INTEGER PRIMARY KEY, ProjectId INTEGER REFERENCES Project(Id), TargetType TEXT NOT NULL, TargetId INTEGER NOT NULL,
+                    Kind TEXT NOT NULL, TimeLabel TEXT NOT NULL, EventTimeUtc TEXT, EnteredDate TEXT, RecordedAtUtc TEXT NOT NULL,
+                    ItemName TEXT NOT NULL, Summary TEXT NOT NULL, Details TEXT NOT NULL);
+                INSERT INTO EventNew(Id,ProjectId,TargetType,TargetId,Kind,TimeLabel,EventTimeUtc,EnteredDate,RecordedAtUtc,ItemName,Summary,Details)
+                    SELECT Id,ProjectId,TargetType,TargetId,Kind,TimeLabel,EventTimeUtc,EnteredDate,RecordedAtUtc,ItemName,Summary,Details FROM Event;
+                DROP TABLE Event;
+                ALTER TABLE EventNew RENAME TO Event;
+                COMMIT;
+                PRAGMA foreign_keys = ON;
+                """);
+            db.Script(Schema); // puts the index and the triggers that keep timeline entries from being changed back
+        }
         return db;
     }
 
+    /// <summary>Saves a copy of the database before its tables are changed. An existing copy is never overwritten.</summary>
+    private static void KeepCopy(SqliteConnection db, string file, string label)
+    {
+        var full = Path.GetFullPath(file);
+        var copy = Path.Combine(Path.GetDirectoryName(full)!, Path.GetFileNameWithoutExtension(full) + "-" + label + Path.GetExtension(full));
+        if (File.Exists(copy)) return;
+        db.Execute("VACUUM INTO ?", copy);
+    }
+
+    private static bool NotNull(SqliteConnection db, string table, string column) =>
+        db.Query($"PRAGMA table_info({table})", r => (Name: r.Text("name"), NotNull: r.Long("notnull") != 0))
+          .Any(c => c.Name == column && c.NotNull);
+
     // TODO Q13: the database is not encrypted. Ask before adding encryption.
     // Notes, timeline entries and dated events are protected by triggers: they can only be added.
+    // Tasks and time entries can be deleted by the user (asked for in 3.0); each deletion is on the timeline.
     // Tracked files and folders are never deleted, only marked Missing.
     private const string Schema = """
     CREATE TABLE IF NOT EXISTS Project(
@@ -41,7 +94,7 @@ public static class Database
         Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), TargetType TEXT NOT NULL, TargetId INTEGER NOT NULL,
         Body TEXT NOT NULL, RecordedAtUtc TEXT NOT NULL, CorrectsNoteId INTEGER REFERENCES Note(Id));
     CREATE TABLE IF NOT EXISTS Event(
-        Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), TargetType TEXT NOT NULL, TargetId INTEGER NOT NULL,
+        Id INTEGER PRIMARY KEY, ProjectId INTEGER REFERENCES Project(Id), TargetType TEXT NOT NULL, TargetId INTEGER NOT NULL,
         Kind TEXT NOT NULL, TimeLabel TEXT NOT NULL, EventTimeUtc TEXT, EnteredDate TEXT, RecordedAtUtc TEXT NOT NULL,
         ItemName TEXT NOT NULL, Summary TEXT NOT NULL, Details TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS MatchPrompt(
@@ -59,10 +112,15 @@ public static class Database
         Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), Name TEXT NOT NULL, Percent INTEGER NOT NULL,
         TargetDate TEXT, ReachedDate TEXT);
     CREATE TABLE IF NOT EXISTS Task(
-        Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), Title TEXT NOT NULL, Description TEXT NOT NULL,
-        DueDate TEXT, Status TEXT NOT NULL, MilestoneId INTEGER REFERENCES Milestone(Id), RecordedAtUtc TEXT NOT NULL);
+        Id INTEGER PRIMARY KEY, ProjectId INTEGER REFERENCES Project(Id), Title TEXT NOT NULL, Description TEXT NOT NULL,
+        DueDate TEXT, Status TEXT NOT NULL, MilestoneId INTEGER REFERENCES Milestone(Id), RecordedAtUtc TEXT NOT NULL,
+        GroupName TEXT NOT NULL DEFAULT '', Important INTEGER NOT NULL DEFAULT 0, StartedUtc TEXT, CompletedUtc TEXT);
     CREATE TABLE IF NOT EXISTS TaskFileLink(
         TaskId INTEGER NOT NULL REFERENCES Task(Id), TrackedFileId INTEGER NOT NULL REFERENCES TrackedFile(Id), PRIMARY KEY(TaskId, TrackedFileId));
+    CREATE TABLE IF NOT EXISTS TimeEntry(
+        Id INTEGER PRIMARY KEY, ProjectId INTEGER REFERENCES Project(Id), TaskId INTEGER REFERENCES Task(Id) ON DELETE SET NULL,
+        TaskTitle TEXT NOT NULL, WorkDate TEXT NOT NULL, StartUtc TEXT, EndUtc TEXT, Minutes INTEGER, Note TEXT NOT NULL,
+        RecordedAtUtc TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS DatedEvent(
         Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL REFERENCES Project(Id), Kind TEXT NOT NULL, EnteredDate TEXT NOT NULL,
         RecordedAtUtc TEXT NOT NULL, TrackedFileId INTEGER REFERENCES TrackedFile(Id), CorrectsId INTEGER REFERENCES DatedEvent(Id));
@@ -71,6 +129,7 @@ public static class Database
     CREATE INDEX IF NOT EXISTS IxFolder ON Folder(ProjectId);
     CREATE INDEX IF NOT EXISTS IxNote ON Note(TargetType, TargetId);
     CREATE INDEX IF NOT EXISTS IxEvent ON Event(ProjectId);
+    CREATE INDEX IF NOT EXISTS IxTime ON TimeEntry(WorkDate);
 
     CREATE TRIGGER IF NOT EXISTS NoteNoUpdate BEFORE UPDATE ON Note BEGIN SELECT RAISE(ABORT, 'Notes cannot be edited'); END;
     CREATE TRIGGER IF NOT EXISTS NoteNoDelete BEFORE DELETE ON Note BEGIN SELECT RAISE(ABORT, 'Notes cannot be deleted'); END;

@@ -20,7 +20,7 @@ public static class Glance
         "Done" or "Reached" or "Ready to mark reached" or "On track" => (Ui.Colour("SentInk"), Ui.Colour("SentSoft")),
         "In progress" or "Under way" => (Ui.Colour("Accent"), Ui.Colour("AccentSoft")),
         "Overdue" or "Late" or "Behind" => (LateInk, Ui.Colour("LateSoft")),
-        "Today" or "Due soon" or "Next 7 days" => (Ui.Colour("WarnInk"), Ui.Colour("WarnSoft")),
+        "Today" or "Due soon" or "Next 7 days" or "Waiting on others" => (Ui.Colour("WarnInk"), Ui.Colour("WarnSoft")),
         _ => (Ui.Colour("Muted"), Ui.Colour("LineSoft"))
     };
 

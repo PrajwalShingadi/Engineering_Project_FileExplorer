@@ -2,9 +2,13 @@ using System.Text.RegularExpressions;
 
 namespace ProjectFileTracker.Desktop;
 
-public sealed class TimelineView : DockPanel, IProjectView
+/// <summary>
+/// What happened, newest first: of the selected project, or with All projects in the box, of every project and of
+/// general tasks. The history of one item is shown wherever it belongs.
+/// </summary>
+public sealed class TimelineView : DockPanel, IProjectView, IAllProjects
 {
-    private sealed record Row(long Id, string Time, string Label, string Kind, string Item, string Summary, string Details);
+    private sealed record Row(long Id, string Time, string Label, string Kind, string Project, string Item, string Summary, string Details);
 
     private readonly Session _session;
     private readonly ComboBox _kind = new() { Width = 180, Margin = new Thickness(0, 0, 8, 8) };
@@ -13,10 +17,11 @@ public sealed class TimelineView : DockPanel, IProjectView
     private readonly TextBox _search = new() { Width = 170, Margin = new Thickness(0, 0, 8, 8) };
     private readonly TextBlock _itemText = new() { Margin = new Thickness(6, 7, 0, 8), FontWeight = FontWeights.SemiBold };
     private readonly DataGrid _grid = Ui.Table(("Time", "Time", 136), ("Time label", "Label", 96), ("Kind", "Kind", 130),
-        ("Item", "Item", 200), ("Summary", "Summary", 0));
+        ("Project", "Project", 130), ("Item", "Item", 200), ("Summary", "Summary", 0));
     private readonly TextBox _detail = Ui.ReadOnly();
     private (TargetType Type, long Id, string Name)? _item;
     private Project? _project;
+    private bool _everything;
     private bool _loading;
 
     public TimelineView(Session session)
@@ -53,7 +58,9 @@ public sealed class TimelineView : DockPanel, IProjectView
 
     private void Again()
     {
-        if (!_loading && _project is not null) Ui.Try(() => Reload(_project));
+        if (_loading) return;
+        if (_everything) Ui.Try(ReloadAll);
+        else if (_project is not null) Ui.Try(() => Reload(_project));
     }
 
     private void Clear()
@@ -75,13 +82,32 @@ public sealed class TimelineView : DockPanel, IProjectView
 
     public void Reload(Project project)
     {
-        if (_project is not null && _project.Id != project.Id) _item = null;
+        if (_everything || (_project is not null && _project.Id != project.Id)) _item = null;
+        _everything = false;
         _project = project;
+        Show();
+    }
+
+    public void ReloadAll()
+    {
+        if (!_everything) _item = null;
+        _everything = true;
+        Show();
+    }
+
+    private void Show()
+    {
+        var t = _session.Tracker;
         var selected = (_grid.SelectedItem as Row)?.Id;
         _itemText.Text = _item is { } i ? "Showing only: " + i.Name : "";
-        var rows = _session.Tracker.Timeline.List(project.Id, _item?.Type, _item?.Id, (_kind.SelectedItem as Choice<EventKind?>)?.Value,
-                Ui.Date(_from), Ui.Date(_to), _search.Text)
-            .Select(e => new Row(e.Id, e.TimeText, e.LabelText, Words(e.Kind), e.ItemName, e.Summary, e.Details)).ToList();
+        // One item's history is found wherever it is: a general task has no project.
+        var everything = _everything || _item is not null;
+        var names = t.Projects.List().ToDictionary(p => p.Id, p => p.Name);
+        var rows = t.Timeline.List(_project?.Id, _item?.Type, _item?.Id, (_kind.SelectedItem as Choice<EventKind?>)?.Value,
+                Ui.Date(_from), Ui.Date(_to), _search.Text, everything)
+            .Select(e => new Row(e.Id, e.TimeText, e.LabelText, Words(e.Kind),
+                e.ProjectId is { } p ? names.GetValueOrDefault(p, "Removed project") : "General", e.ItemName, e.Summary, e.Details)).ToList();
+        _grid.Columns[3].Visibility = _everything ? Visibility.Visible : Visibility.Collapsed;
         _grid.ItemsSource = rows;
         _grid.SelectedItem = rows.FirstOrDefault(r => r.Id == selected);
     }
