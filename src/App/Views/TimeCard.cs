@@ -10,7 +10,7 @@ public sealed class TimeCard : Border
 {
     private readonly Session _session;
     private readonly ComboBox _period = new() { Width = 120, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly TextBlock _total = new() { FontSize = 24, FontFamily = Ui.Font("DisplayFont"), VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly TextBlock _total = new() { FontSize = 32, FontFamily = Ui.Font("FigureFont"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom };
     private readonly TextBlock _share = Ui.Muted("", 12);
     private readonly ContentControl _bar = new();
     private readonly StackPanel _rows = new();
@@ -23,7 +23,7 @@ public sealed class TimeCard : Border
         Background = Ui.Colour("Surface");
         BorderBrush = Ui.Colour("Line");
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(12);
+        CornerRadius = new CornerRadius(8);
         Padding = new Thickness(14, 12, 14, 12);
 
         // One line for the heading and the buttons, one for the total, then the bar and the time per task.

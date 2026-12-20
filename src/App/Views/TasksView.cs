@@ -367,7 +367,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
 
         var row = new Border
         {
-            Child = grid, Padding = new Thickness(10, 5, 6, 5), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 2),
+            Child = grid, Padding = new Thickness(10, 5, 6, 5), CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 0, 2),
             Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = task.Id,
             ToolTip = task.Description.Length > 0 ? task.Description : null
         };
@@ -611,7 +611,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         {
             _detailClock = new TextBlock
             {
-                Text = TimeActions.Elapsed(_running), FontSize = 24, FontFamily = Ui.Font("MonoFont"), Foreground = Ui.Colour("Accent"),
+                Text = TimeActions.Elapsed(_running), FontSize = 24, FontFamily = Ui.Font("MonoFont"), FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Accent"),
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 8)
             };
             top.Children.Add(_detailClock);
@@ -660,7 +660,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         if (entries.Count > 6) body.Children.Add(Ui.Muted($"and {entries.Count - 6} older entries", 11.5));
         return new Border
         {
-            Child = body, Background = Ui.Colour("Canvas"), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 10),
+            Child = body, Background = Ui.Colour("Canvas"), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0, 0, 0, 12)
         };
     }

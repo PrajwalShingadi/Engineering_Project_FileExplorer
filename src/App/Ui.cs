@@ -116,14 +116,14 @@ public static class Ui
     public static Border Track(UIElement content) => new()
     {
         Child = content, Background = Colour("Track"), BorderBrush = Colour("LineSoft"), BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(10), Padding = new Thickness(3)
+        CornerRadius = new CornerRadius(8), Padding = new Thickness(3)
     };
 
     /// <summary>A rounded panel in the surface colour.</summary>
     public static Border Card(UIElement content, double padding = 16) => new()
     {
         Background = Colour("Surface"), BorderBrush = Colour("Line"), BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(12), Padding = new Thickness(padding), Child = content
+        CornerRadius = new CornerRadius(8), Padding = new Thickness(padding), Child = content
     };
 
     public static Button Button(string text, Action click, string? look = null)

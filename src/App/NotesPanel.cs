@@ -91,7 +91,7 @@ public sealed class NotesPanel : DockPanel
         panel.Children.Add(body);
         return new Border
         {
-            Child = panel, Background = Ui.Colour("Canvas"), CornerRadius = new CornerRadius(9),
+            Child = panel, Background = Ui.Colour("Canvas"), CornerRadius = new CornerRadius(6),
             Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(0, 0, 4, 8)
         };
     }

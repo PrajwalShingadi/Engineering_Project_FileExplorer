@@ -7,7 +7,7 @@ namespace ProjectFileTracker.Desktop;
 /// <summary>Draws the mind map. Only what is in sight is drawn, so that large projects stay quick.</summary>
 public sealed class MapCanvas : FrameworkElement
 {
-    private const double Edge = 24, TopSpace = 24, RowHeight = 32, NodeHeight = 28, LineSpace = 54, TextLimit = 280, Bend = 7;
+    private const double Edge = 24, TopSpace = 24, RowHeight = 32, NodeHeight = 28, LineSpace = 54, TextLimit = 280, Bend = 9;
 
     private MapLayout _layout = MapLayout.Arrange(Array.Empty<MapBranch>());
     private double[] _columns = Array.Empty<double>();
@@ -80,10 +80,10 @@ public sealed class MapCanvas : FrameworkElement
 
     private FormattedText Text(string text, int style, Brush brush)
     {
-        // The project in the serif, like the title of a drawing; folders and files in the UI font; labels in monospace.
-        var weight = style switch { FolderText => FontWeights.SemiBold, _ => FontWeights.Normal };
-        var size = style switch { ProjectText => 16.5, BadgeText => 10.5, _ => 13.0 };
-        var font = style switch { ProjectText => "DisplayFont", BadgeText => "MonoFont", _ => "UiFont" };
+        // Projects and folders in the sign font, like tags on plant; files in the UI font; labels in monospace.
+        var weight = style switch { ProjectText => FontWeights.Bold, FolderText => FontWeights.SemiBold, BadgeText => FontWeights.Medium, _ => FontWeights.Normal };
+        var size = style switch { ProjectText => 17, FolderText => 14.5, BadgeText => 10.5, _ => 13.0 };
+        var font = style switch { ProjectText or FolderText => "DisplayFont", BadgeText => "MonoFont", _ => "UiFont" };
         return new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface(Ui.Font(font), FontStyles.Normal, weight, FontStretches.Normal), size, brush,
             VisualTreeHelper.GetDpi(this).PixelsPerDip)
@@ -131,11 +131,14 @@ public sealed class MapCanvas : FrameworkElement
         var to = (int)Math.Ceiling((_inSight.Bottom - TopSpace) / RowHeight) + 1;
         var (first, end) = _layout.InRows(from, to);
 
-        // A copy of the theme's colour: freezing a pen freezes its brush, and the theme's brushes must stay free to change.
-        var pen = new Pen(new SolidColorBrush(((SolidColorBrush)Ui.Colour("Wire")).Color), 1.3);
-        pen.Freeze();
-        foreach (var i in _layout.Above(first)) Lines(dc, pen, i);
-        for (var i = first; i < end; i++) Lines(dc, pen, i);
+        // The lines are pipes: thick, with round bends and a joint where a branch leaves. The run from the project to
+        // the chosen item is the flow line, in blue, so where an item lives can be seen at a glance.
+        // Copies of the theme's colours: freezing a pen freezes its brush, and the theme's brushes must stay free to change.
+        var pen = Pipe("Wire", 2.2);
+        var joint = Frozen("Wire");
+        foreach (var i in _layout.Above(first)) Lines(dc, pen, joint, i);
+        for (var i = first; i < end; i++) Lines(dc, pen, joint, i);
+        Flow(dc);
         for (var i = first; i < end; i++) Node(dc, i);
     }
 
@@ -158,11 +161,25 @@ public sealed class MapCanvas : FrameworkElement
         return brush;
     }
 
+    private static SolidColorBrush Frozen(string key)
+    {
+        var brush = new SolidColorBrush(((SolidColorBrush)Ui.Colour(key)).Color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Pen Pipe(string key, double thickness)
+    {
+        var pen = new Pen(Frozen(key), thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        pen.Freeze();
+        return pen;
+    }
+
     /// <summary>
-    /// The lines from a node to its branches: straight across to the first one, and a trunk down to the last.
-    /// The branches between draw their own short line from the trunk.
+    /// The pipes from a node to its branches: straight across to the first one, and a trunk down to the last, with a
+    /// round bend. The branches between draw their own short pipe from the trunk, with a joint where they leave it.
     /// </summary>
-    private void Lines(DrawingContext dc, Pen pen, int i)
+    private void Lines(DrawingContext dc, Pen pen, Brush joint, int i)
     {
         var node = _layout.Nodes[i];
         var here = Place(i);
@@ -170,24 +187,46 @@ public sealed class MapCanvas : FrameworkElement
         {
             var y = Middle(here);
             dc.DrawLine(pen, new Point(here.X - 22, y), new Point(here.X - 5, y));
+            dc.DrawEllipse(joint, null, new Point(here.X - 22, y), 3.2, 3.2);
         }
         if (node.LastChild < 0) return;
         var child = Place(i + 1).X;
-        var trunk = child - 22;
         var top = Middle(here);
         dc.DrawLine(pen, new Point(here.Right + 7, top), new Point(child - 5, top));
         if (node.LastChild == i + 1) return;
-        var bottom = Middle(Place(node.LastChild));
+        dc.DrawEllipse(joint, null, new Point(child - 22, top), 3.2, 3.2);
+        dc.DrawGeometry(null, pen, Run(child - 22, top, Middle(Place(node.LastChild)), child - 5));
+    }
+
+    /// <summary>Down a trunk from one row to another, round the bend, and across to a branch.</summary>
+    private static StreamGeometry Run(double trunk, double top, double bottom, double end)
+    {
         var shape = new StreamGeometry();
         using (var path = shape.Open())
         {
             path.BeginFigure(new Point(trunk, top), false, false);
             path.LineTo(new Point(trunk, bottom - Bend), true, true);
             path.QuadraticBezierTo(new Point(trunk, bottom), new Point(trunk + Bend, bottom), true, true);
-            path.LineTo(new Point(child - 5, bottom), true, true);
+            path.LineTo(new Point(end, bottom), true, true);
         }
         shape.Freeze();
-        dc.DrawGeometry(null, pen, shape);
+        return shape;
+    }
+
+    /// <summary>The flow line: the pipes from the project down to the chosen item, drawn over the others in blue.</summary>
+    private void Flow(DrawingContext dc)
+    {
+        if (_selected < 0 || _selected >= _layout.Nodes.Count) return;
+        var pen = Pipe("Accent", 2.6);
+        for (var c = _selected; _layout.Nodes[c].Parent >= 0; c = _layout.Nodes[c].Parent)
+        {
+            var p = _layout.Nodes[c].Parent;
+            var from = Place(p);
+            var to = Place(c);
+            var top = Middle(from);
+            dc.DrawLine(pen, new Point(from.Right + 7, top), new Point(c == p + 1 ? to.X - 5 : to.X - 22, top));
+            if (c != p + 1) dc.DrawGeometry(null, pen, Run(to.X - 22, top, Middle(to), to.X - 5));
+        }
     }
 
     private void Node(DrawingContext dc, int i)
@@ -195,13 +234,14 @@ public sealed class MapCanvas : FrameworkElement
         var branch = _layout.Nodes[i].Branch;
         var r = Place(i);
         var y = Middle(r);
-        // Projects and folders are nodes with an edge, as in a diagram; files are plain leaves until pointed at.
-        // What is chosen is grey with an ink edge; only a drop target is red.
-        if (i == _dropTarget) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 2), r, 8, 8);
-        else if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("Chosen"), new Pen(Ui.Colour("Ink"), 1.5), r, 8, 8);
-        else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Wire"), 1), r, 8, 8);
-        else if (branch.IsProject) dc.DrawRoundedRectangle(Ui.Colour("Raised"), new Pen(Ui.Colour("Wire"), 1.2), r, 8, 8);
-        else if (branch.Entry.IsFolder) dc.DrawRoundedRectangle(Ui.Colour("Raised"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
+        // Projects are steel nameplates, the source of the pipes; folders are nodes with an edge; files are plain
+        // leaves until pointed at. What is chosen is light blue with a blue edge, as in File Explorer.
+        var plate = branch.IsProject && i != _dropTarget && i != _selected && !_marked.Contains(i) && i != _hovered;
+        if (i == _dropTarget) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 2), r, 6, 6);
+        else if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("Chosen"), new Pen(Ui.Colour("Accent"), 1.6), r, 6, 6);
+        else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Wire"), 1), r, 6, 6);
+        else if (plate) dc.DrawRoundedRectangle(Ui.Colour("Rail"), new Pen(Ui.Colour("RailLine"), 1), r, 6, 6);
+        else if (branch.Entry.IsFolder) dc.DrawRoundedRectangle(Ui.Colour("Raised"), new Pen(Ui.Colour("Line"), 1), r, 6, 6);
 
         var x = r.X + 8;
         if (branch.Entry.IsFolder)
@@ -210,7 +250,7 @@ public sealed class MapCanvas : FrameworkElement
             {
                 var arrow = branch.Open ? Geometry.Parse("M0,3 L4.5,7.5 L9,3") : Geometry.Parse("M2,0.5 L6.5,5 L2,9.5");
                 dc.PushTransform(new TranslateTransform(x, y - 5));
-                dc.DrawGeometry(null, new Pen(Ui.Colour("Muted"), 1.7), arrow);
+                dc.DrawGeometry(null, new Pen(Ui.Colour(plate ? "RailMuted" : "Muted"), 1.7), arrow);
                 dc.Pop();
             }
             x += 18; // the space is kept for folders with nothing in them, so that icons line up
@@ -220,7 +260,7 @@ public sealed class MapCanvas : FrameworkElement
         var icon = branch.Entry.IsFolder ? new Rect(x, y - 8.5, 18, 17) : new Rect(x + 1, y - 9.5, 16, 19);
         dc.DrawImage(Icons.For(branch.Entry.Kind), icon);
         x += 26;
-        var name = Text(branch.Entry.Name, StyleOf(branch), Ui.Colour("Ink"));
+        var name = Text(branch.Entry.Name, StyleOf(branch), Ui.Colour(plate ? "RailInk" : "Ink"));
         dc.DrawText(name, new Point(x, y - name.Height / 2));
         if (faded) dc.Pop();
         x += TextWidth(branch.Entry.Name, StyleOf(branch)) + 8;
@@ -228,8 +268,8 @@ public sealed class MapCanvas : FrameworkElement
         {
             var chip = back.Length > 0;
             var width = TextWidth(text, BadgeText) + (chip ? 14 : 2);
-            if (chip) dc.DrawRoundedRectangle(Ui.Colour(back), null, new Rect(x, y - 8.5, width, 17), 5, 5);
-            var label = Text(text, BadgeText, Ui.Colour(ink));
+            if (chip) dc.DrawRoundedRectangle(Ui.Colour(back), null, new Rect(x, y - 8.5, width, 17), 4, 4);
+            var label = Text(text, BadgeText, Ui.Colour(plate && !chip ? "RailMuted" : ink));
             dc.DrawText(label, new Point(x + (chip ? 7 : 1), y - label.Height / 2));
             x += width + 6;
         }

@@ -9,7 +9,7 @@ namespace ProjectFileTracker.Desktop;
 public sealed class ProgressView : DockPanel, IProjectView, ISelects
 {
     private readonly Session _session;
-    private readonly TextBlock _percent = new() { FontSize = 40, FontFamily = Ui.Font("DisplayFont") };
+    private readonly TextBlock _percent = new() { FontSize = 54, FontFamily = Ui.Font("FigureFont"), FontWeight = FontWeights.SemiBold };
     private readonly ContentControl _bar = new();
     private readonly WrapPanel _state = new() { Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBlock _summary = Ui.Muted("", 12);
@@ -81,7 +81,7 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         var behind = p.Behind > 0;
         _percent.Text = $"{p.Percent:0.#}%";
         _percent.Foreground = behind ? Glance.LateInk : Ui.Colour("Ink");
-        _bar.Content = Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Meter"), 10, p.Planned);
+        _bar.Content = p.Milestones.Count == 0 ? Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Meter"), 10, p.Planned) : Pipeline(p, today);
 
         _state.Children.Clear();
         if (p.Planned is { } planned)
@@ -124,6 +124,95 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
 
     public void Select(long id) => Choose(_rows.ContainsKey(id) ? id : null);
 
+    /// <summary>
+    /// The project as a pipeline: one length of pipe per milestone, as long as its share, filled as far as it has
+    /// earned, with a flange between lengths. What is not yet given to a milestone is a dashed length at the end.
+    /// A mark shows where the work was planned to be by today. Click a length to open its milestone.
+    /// </summary>
+    private Grid Pipeline(Progress p, DateOnly today)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 6, 0, 2) };
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var lengths = p.Milestones.Select(m => (Id: (long?)m.Milestone.Id, Share: (double)m.Milestone.Percent, Name: m.Milestone.Name, Milestone: m)).ToList();
+        if (p.AssignedPercent < 100) lengths.Add((null, 100 - p.AssignedPercent, "Not given to a milestone", null!));
+        for (var i = 0; i < lengths.Count; i++)
+        {
+            var (id, share, name, m) = lengths[i];
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(share, 1), GridUnitType.Star) });
+            var gap = i == 0 ? 0 : 4;
+            var pipe = new Grid { Margin = new Thickness(gap, 0, 0, 0) };
+            if (m is null)
+                pipe.Children.Add(new System.Windows.Shapes.Rectangle
+                {
+                    Stroke = Ui.Colour("Wire"), StrokeThickness = 1.2, StrokeDashArray = new DoubleCollection { 3, 2 }, RadiusX = 2, RadiusY = 2
+                });
+            else
+            {
+                var state = MilestoneService.State(m, today);
+                var fill = state == "Late" ? Glance.LateInk : state == "Reached" ? Ui.Colour("SentInk") : Ui.Colour("Meter");
+                var earned = share <= 0 ? 0 : Math.Clamp(m.Earned / share, 0, 1);
+                pipe.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(earned, GridUnitType.Star) });
+                pipe.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - earned, GridUnitType.Star) });
+                var track = new Border { Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(2) };
+                Grid.SetColumnSpan(track, 2);
+                pipe.Children.Add(track);
+                pipe.Children.Add(new Border { Background = fill, CornerRadius = new CornerRadius(2) });
+            }
+            Grid.SetColumn(pipe, i);
+            grid.Children.Add(pipe);
+            if (i > 0)
+            {
+                // The flange between two lengths of pipe.
+                var flange = new Border
+                {
+                    Width = 4, Background = Ui.Colour("Muted"), CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(0, -4, 0, -4)
+                };
+                Grid.SetColumn(flange, i);
+                grid.Children.Add(flange);
+            }
+            var label = new StackPanel { Margin = new Thickness(gap, 6, 6, 0) };
+            label.Children.Add(new TextBlock
+            {
+                Text = name, FontFamily = Ui.Font("DisplayFont"), FontSize = 13, FontWeight = FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = Ui.Colour(m is null ? "Faint" : "Ink")
+            });
+            label.Children.Add(new TextBlock
+            {
+                Text = m is null ? $"{share:0}%" : $"{m.Earned:0.#} of {share:0}%", FontFamily = Ui.Font("MonoFont"), FontSize = 10.5,
+                Foreground = Ui.Colour("Faint"), TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            Grid.SetRow(label, 1);
+            Grid.SetColumn(label, i);
+            grid.Children.Add(label);
+            if (id is { } chosen)
+            {
+                // The length and its words open the milestone.
+                var hit = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = $"{name}: {m!.Earned:0.#} of {share:0}% earned. Click to open it." };
+                Grid.SetColumn(hit, i);
+                Grid.SetRowSpan(hit, 2);
+                hit.MouseLeftButtonUp += (_, _) => Ui.Try(() => Choose(chosen));
+                grid.Children.Add(hit);
+            }
+        }
+        if (p.Planned is { } planned)
+        {
+            // Where the work was planned to be by today, across the whole pipeline.
+            var mark = new Grid { Margin = new Thickness(0, -5, 0, -5), IsHitTestVisible = false };
+            var at = Math.Clamp(planned / 100, 0, 1);
+            mark.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(at, GridUnitType.Star) });
+            mark.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2) });
+            mark.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - at, GridUnitType.Star) });
+            var line = new Border { Background = Ui.Colour("Ink") };
+            Grid.SetColumn(line, 1);
+            mark.Children.Add(line);
+            Grid.SetColumnSpan(mark, lengths.Count);
+            grid.Children.Add(mark);
+        }
+        return grid;
+    }
+
     // ---- the milestones ----
 
     private Border Row(MilestoneProgress m, DateOnly today)
@@ -155,7 +244,7 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         body.Children.Add(facts);
         var row = new Border
         {
-            Child = body, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 0, 6),
+            Child = body, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 0, 6),
             BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(1), Background = Brushes.Transparent, Cursor = Cursors.Hand
         };
         var id = m.Milestone.Id;
@@ -207,7 +296,7 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         {
             var on = id == _selected;
             row.Background = on ? Ui.Colour("Chosen") : Brushes.Transparent;
-            row.BorderBrush = on ? Ui.Colour("Ink") : Ui.Colour("Line");
+            row.BorderBrush = on ? Ui.Colour("Accent") : Ui.Colour("Line");
         }
     }
 

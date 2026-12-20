@@ -207,6 +207,7 @@ public static class Program
         TryPreviewAndMenu(window, tracker, project, map);
         TryPlaces(window, tracker, project, map, work);
         TryWorkTabs(app, window, tracker, project, map);
+        TryFonts(app);
         TryDark(app, window, tracker, project, map);
         TryMailFolder(window, tracker, map, work);
         TryRemove(window, tracker, map, work);
@@ -572,6 +573,23 @@ public static class Program
     /// <summary>
     /// The dark theme, switched while the window is open: every colour must follow at once, with nothing left light.
     /// </summary>
+    /// <summary>The fonts that come with the app are found, in the weights the screens use, and not stood in for.</summary>
+    private static void TryFonts(Application app)
+    {
+        foreach (var (key, weight, file) in new[]
+                 {
+                     ("DisplayFont", FontWeights.SemiBold, "BarlowSemiCondensed-SemiBold"), ("DisplayFont", FontWeights.Bold, "BarlowSemiCondensed-Bold"),
+                     ("FigureFont", FontWeights.SemiBold, "BarlowCondensed-SemiBold"), ("MonoFont", FontWeights.Normal, "IBMPlexMono-Regular"),
+                     ("MonoFont", FontWeights.Medium, "IBMPlexMono-Medium")
+                 })
+        {
+            var typeface = new Typeface((FontFamily)app.Resources[key], FontStyles.Normal, weight, FontStretches.Normal);
+            if (!typeface.TryGetGlyphTypeface(out var glyphs) || !glyphs.FontUri.ToString().Contains(file, StringComparison.OrdinalIgnoreCase))
+                Problems.Add($"Font {key} {weight}: not the app's own {file}" + (glyphs is null ? "" : $" ({glyphs.FontUri})"));
+            else Console.WriteLine($"FONT     {key} {weight}: {Path.GetFileName(glyphs.FontUri.LocalPath)}");
+        }
+    }
+
     private static void TryDark(Application app, MainWindow window, Tracker t, Project project, MapView map)
     {
         var tabs = Field<TabControl>(window, "_tabs");

@@ -107,7 +107,7 @@ public sealed class MainWindow : Window
         bannerRow.Children.Add(_bannerText);
         _banner = new Border
         {
-            Child = bannerRow, Background = Ui.Colour("WarnSoft"), CornerRadius = new CornerRadius(10),
+            Child = bannerRow, Background = Ui.Colour("WarnSoft"), CornerRadius = new CornerRadius(6),
             Padding = new Thickness(14, 9, 10, 9), Margin = new Thickness(14, 12, 14, 0), Visibility = Visibility.Collapsed
         };
 
@@ -116,8 +116,9 @@ public sealed class MainWindow : Window
         _body.Children.Add(_results);
         _main.Children.Add(_body);
 
-        var hello = Ui.Text("Welcome", false, 34);
+        var hello = Ui.Text("Welcome", false, 38);
         hello.FontFamily = Ui.Font("DisplayFont");
+        hello.FontWeight = FontWeights.Bold;
         hello.HorizontalAlignment = HorizontalAlignment.Center;
         _welcome.Children.Add(hello);
         _welcome.Children.Add(Ui.Muted("Create your first project, or open a project folder you already have, to see it as a map with notes on every folder and file.", 13));
@@ -356,21 +357,20 @@ public sealed class MainWindow : Window
     /// </summary>
     private UIElement Sidebar()
     {
-        var mark = new Grid { Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-        mark.Children.Add(new Border { Background = Ui.Colour("AccentFill"), CornerRadius = new CornerRadius(8) });
+        // The app's mark: a blue plate with a folder on it, like the tag on a piece of plant.
+        var mark = new Grid { Width = 30, Height = 30, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        mark.Children.Add(new Border { Background = Ui.Colour("AccentFill"), CornerRadius = new CornerRadius(6) });
         mark.Children.Add(new TextBlock
         {
-            Text = "\uE8B7", FontFamily = Ui.Font("IconFont"), FontSize = 13, Foreground = Ui.Colour("OnAccent"),
+            Text = "\uE8B7", FontFamily = Ui.Font("IconFont"), FontSize = 14, Foreground = Ui.Colour("OnAccent"),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         });
-        mark.Children.Add(new System.Windows.Shapes.Ellipse
-        {
-            Width = 8, Height = 8, Fill = Ui.Colour("Accent"), Stroke = Ui.Colour("Surface"), StrokeThickness = 1.5,
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -3, -3, 0)
-        });
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        names.Children.Add(new TextBlock { Text = Ui.AppName, FontWeight = FontWeights.SemiBold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-        names.Children.Add(new TextBlock { Text = "Version " + Ui.Version, FontFamily = Ui.Font("MonoFont"), FontSize = 10.5, Foreground = Ui.Colour("Faint") });
+        names.Children.Add(new TextBlock
+        {
+            Text = Ui.AppName, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.Bold, FontSize = 16, TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        names.Children.Add(new TextBlock { Text = "Version " + Ui.Version, FontFamily = Ui.Font("MonoFont"), FontSize = 10.5, Foreground = Ui.Colour("RailMuted") });
         var brand = new DockPanel { Margin = new Thickness(2, 0, 0, 18) };
         Ui.Dock(brand, mark, Dock.Left);
         brand.Children.Add(names);
@@ -378,10 +378,11 @@ public sealed class MainWindow : Window
         _query.Height = 34;
         _query.Padding = new Thickness(_query.Padding.Left, _query.Padding.Top, 52, _query.Padding.Bottom);
         var search = Ui.Hinted(_query, "Search");
+        ((TextBlock)search.Children[1]).Foreground = Ui.Colour("RailMuted");
         search.Children.Add(new Border
         {
-            Child = new TextBlock { Text = "Ctrl F", FontFamily = Ui.Font("MonoFont"), FontSize = 10, Foreground = Ui.Colour("Faint") },
-            BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(5, 1, 5, 1),
+            Child = new TextBlock { Text = "Ctrl F", FontFamily = Ui.Font("MonoFont"), FontSize = 10, Foreground = Ui.Colour("RailMuted") },
+            BorderBrush = Ui.Colour("RailLine"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 1, 5, 1),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
             IsHitTestVisible = false
         });
@@ -408,22 +409,31 @@ public sealed class MainWindow : Window
 
         var foot = new Border
         {
-            Child = ThemeButton(), BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = ThemeButton(), BorderBrush = Ui.Colour("RailLine"), BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(0, 8, 0, 0)
         };
         var panel = new DockPanel { Margin = new Thickness(14, 16, 14, 10) };
         Ui.Dock(panel, foot, Dock.Bottom);
         panel.Children.Add(new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
-        return new Border
-        {
-            Child = panel, Width = 236, Background = Ui.Colour("Surface"), BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(0, 0, 1, 0)
-        };
+        // A steel rail, dark in both themes, like the frame of a control panel. The boxes and buttons on it take the
+        // rail's colours: the theme's brushes are swapped for the rail's inside it.
+        var rail = new Border { Child = panel, Width = 236, Background = Ui.Colour("Rail") };
+        foreach (var (key, railKey) in new[]
+                 {
+                     ("Surface", "RailBox"), ("Raised", "RailBox"), ("Line", "RailLine"), ("LineSoft", "RailLine"), ("Ink", "RailInk"),
+                     ("Muted", "RailMuted"), ("Faint", "RailMuted"), ("Hover", "RailHover"), ("Pressed", "RailChosen"), ("Chosen", "RailChosen"),
+                     ("Knob", "RailChosen"), ("Track", "Rail")
+                 })
+            rail.Resources[key] = Ui.Colour(railKey);
+        System.Windows.Documents.TextElement.SetForeground(rail, Ui.Colour("RailInk"));
+        return rail;
     }
 
     /// <summary>A small grey label over a group in the sidebar.</summary>
     private static TextBlock Caption(string text) => new()
     {
-        Text = text, FontSize = 11, FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Faint"), Margin = new Thickness(2, 18, 0, 6)
+        Text = text, FontFamily = Ui.Font("DisplayFont"), FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = Ui.Colour("RailMuted"),
+        Margin = new Thickness(2, 18, 0, 6)
     };
 
     /// <summary>Light, dark, or as Windows is set: a sun or a moon and what is in use, with a menu.</summary>
@@ -489,7 +499,7 @@ public sealed class MainWindow : Window
         row.Children.Add(discard);
         _timer.Child = row;
         _timer.Background = Ui.Colour("AccentSoft");
-        _timer.CornerRadius = new CornerRadius(18);
+        _timer.CornerRadius = new CornerRadius(6);
         _timer.Padding = new Thickness(12, 4, 5, 4);
         _timer.Margin = new Thickness(10, 0, 0, 0);
         _timer.Cursor = Cursors.Hand;
@@ -529,8 +539,8 @@ public sealed class MainWindow : Window
         {
             Text = glyph, FontFamily = Ui.Font("IconFont"), FontSize = 14, FontWeight = FontWeights.Normal, Width = 26, VerticalAlignment = VerticalAlignment.Center
         };
-        var count = new TextBlock { FontFamily = Ui.Font("MonoFont"), FontSize = 11, FontWeight = FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center };
-        var pill = new Border { Child = count, CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center };
+        var count = new TextBlock { FontFamily = Ui.Font("MonoFont"), FontSize = 11, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center };
+        var pill = new Border { Child = count, CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center };
         var row = new DockPanel();
         Ui.Dock(row, icon, Dock.Left);
         Ui.Dock(row, pill, Dock.Right);
@@ -592,8 +602,9 @@ public sealed class MainWindow : Window
         var (_, _, pill, count) = _nav.First(n => n.Tab == tab);
         count.Text = text;
         pill.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        pill.Background = needsLook ? Ui.Colour("AccentSoft") : Brushes.Transparent;
-        count.Foreground = Ui.Colour(needsLook ? "Accent" : "Faint");
+        // A count that needs you is a solid red badge, like an alarm on a panel; the others are quiet.
+        pill.Background = needsLook ? Ui.Colour("Alarm") : Brushes.Transparent;
+        count.Foreground = Ui.Colour(needsLook ? "OnAccent" : "RailMuted");
     }
 
     private void Switch(TabItem tab)

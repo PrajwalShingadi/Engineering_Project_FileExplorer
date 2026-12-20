@@ -10,7 +10,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
     private sealed record DateRow(long Id, string Date, string What, string File, string State, string Recorded);
 
     private readonly Session _session;
-    private readonly TextBlock _name = new() { FontSize = 30, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _name = new() { FontSize = 32, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _description = Ui.Muted("", 13);
     private readonly TextBlock _facts = Ui.Muted("", 12);
     private readonly TextBlock _warning = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -59,7 +59,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         var head = new DockPanel();
         Ui.Dock(head, _buttons, System.Windows.Controls.Dock.Right);
         head.Children.Add(words);
-        // The name stands on the page in the serif, like the title of a drawing; the tiles follow in one card.
+        // The name stands on the page in the sign font, like the nameplate of a plant; the gauges follow in one card.
         _name.FontFamily = Ui.Font("DisplayFont");
         head.Margin = new Thickness(2, 0, 0, 16);
         var strip = Ui.Card(_tiles, 0);
@@ -295,10 +295,12 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
             var state = MilestoneService.State(m, today);
             next = Glance.Tile(m.Milestone.Name, "Next milestone", $"{target}  ·  {m.DoneTasks} of {m.TotalTasks} tasks done",
                 state == "Late" ? Glance.LateInk : null, () => _session.Go(project.Id, TargetType.Milestone, m.Milestone.Id));
-            var big = (TextBlock)((StackPanel)next.Child).Children[1];
-            big.FontSize = 17;
+            // A name, not a number: in the sign font, smaller.
+            var big = Glance.Figure(next);
+            big.FontFamily = Ui.Font("DisplayFont");
+            big.FontSize = 21;
             big.TextTrimming = TextTrimming.CharacterEllipsis;
-            big.Margin = new Thickness(0, 4, 0, 4);
+            big.Margin = new Thickness(0, 6, 0, 8);
         }
         else next = Glance.Tile("None", "Next milestone", p.Milestones.Count > 0 ? "All milestones reached" : "No milestones yet",
             null, () => _session.Go(project.Id, TargetType.Milestone, 0));

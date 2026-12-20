@@ -187,7 +187,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         var (strong, soft) = Ui.SectionColour(colour);
         return new Border
         {
-            Background = soft, BorderBrush = strong, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            Background = soft, BorderBrush = strong, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
             Padding = new Thickness(7, 1, 7, 1), Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
             Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = strong, TextTrimming = TextTrimming.CharacterEllipsis }
         };
@@ -293,7 +293,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         var bubble = new Border
         {
             Child = message, Background = fill, BorderBrush = selected || inSection ? paint : Ui.Colour("Line"), BorderThickness = new Thickness(selected ? 2 : 1),
-            CornerRadius = new CornerRadius(14), Padding = new Thickness(selected ? 11 : 12, selected ? 8 : 9, 12, 9)
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(selected ? 11 : 12, selected ? 8 : 9, 12, 9)
         };
         _bubbles[mail.Id] = bubble;
 

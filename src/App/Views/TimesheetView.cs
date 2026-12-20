@@ -22,7 +22,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
     private readonly Session _session;
     private readonly Dictionary<Range, RadioButton> _ranges = new();
     private readonly TextBlock _label = new() { FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly TextBlock _total = new() { FontSize = 30, FontFamily = Ui.Font("DisplayFont"), VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly TextBlock _total = new() { FontSize = 38, FontFamily = Ui.Font("FigureFont"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom };
     private readonly TextBlock _share = Ui.Muted("", 12);
     private readonly Button _hours;
     private readonly ContentControl _bar = new();
@@ -371,9 +371,9 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
             var chosen = day == _day;
             var cell = new Border
             {
-                Child = inside, Height = 46, Margin = new Thickness(2), Padding = new Thickness(7, 4, 7, 4), CornerRadius = new CornerRadius(8),
+                Child = inside, Height = 46, Margin = new Thickness(2), Padding = new Thickness(7, 4, 7, 4), CornerRadius = new CornerRadius(6),
                 Background = minutes > 0 ? Heat(minutes, false) : Ui.Colour(weekend ? "Canvas" : "LineSoft"),
-                BorderBrush = chosen ? Ui.Colour("Ink") : Brushes.Transparent, BorderThickness = new Thickness(1.5),
+                BorderBrush = chosen ? Ui.Colour("Accent") : Brushes.Transparent, BorderThickness = new Thickness(1.5),
                 Cursor = Cursors.Hand, ToolTip = $"{day.ToString("dddd d MMMM", Words)}: {(minutes > 0 ? TimeService.Hours(minutes) : "nothing logged")}"
             };
             var d = day;

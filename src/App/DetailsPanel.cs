@@ -49,7 +49,7 @@ public sealed class DetailsPanel : DockPanel
         _problemText.Foreground = Ui.Colour("WarnInk");
         _problem = new Border
         {
-            Child = _problemText, Background = Ui.Colour("WarnSoft"), CornerRadius = new CornerRadius(8),
+            Child = _problemText, Background = Ui.Colour("WarnSoft"), CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 10)
         };
 

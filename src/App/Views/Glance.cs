@@ -23,23 +23,27 @@ public static class Glance
         var (ink, soft) = Colours(state ?? text);
         return new Border
         {
-            Background = soft, CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 1, 7, 2), Margin = new Thickness(0, 0, 6, 0),
+            Background = soft, CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
-            Child = new TextBlock { Text = text, FontSize = size, FontWeight = FontWeights.SemiBold, Foreground = ink }
+            // In the sign font, like the tag on a valve.
+            Child = new TextBlock { Text = text, FontFamily = Ui.Font("DisplayFont"), FontSize = size + 1, FontWeight = FontWeights.SemiBold, Foreground = ink }
         };
     }
 
-    /// <summary>A slim bar filled to a percentage, with an optional mark where it should be by today.</summary>
+    /// <summary>
+    /// A slim bar filled to a percentage, with an optional mark where it should be by today. Square-ended, like a length
+    /// of pipe filling up.
+    /// </summary>
     public static Grid Bar(double percent, Brush fill, double height = 6, double? planned = null)
     {
         var share = Math.Clamp(percent / 100, 0, 1);
         var bar = new Grid { Height = height, Margin = new Thickness(0, 4, 0, 4), ClipToBounds = false };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(share, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - share, GridUnitType.Star) });
-        var track = new Border { Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(height / 2) };
+        var track = new Border { Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(2) };
         Grid.SetColumnSpan(track, 2);
         bar.Children.Add(track);
-        bar.Children.Add(new Border { Background = fill, CornerRadius = new CornerRadius(height / 2) });
+        bar.Children.Add(new Border { Background = fill, CornerRadius = new CornerRadius(2) });
         if (planned is { } p)
         {
             // A thin dark line across the bar: where progress was planned to be by today.
@@ -58,27 +62,34 @@ public static class Glance
     }
 
     /// <summary>
-    /// A tile: what it counts on top, the figure large under it in the serif, and a line of detail. Tiles sit side by
-    /// side in one card (<see cref="Strip"/>), with a hairline between them. Clicking a tile does <paramref name="click"/>,
-    /// if given. The children are, in order: label, number, detail.
+    /// A tile, read like a gauge: what it counts on top, the figure large under it, and a line of detail. A figure that
+    /// is bad news (<paramref name="ink"/>) also lights a band along the top of its tile, like an alarm lamp. Tiles sit
+    /// side by side in one card (<see cref="Strip"/>), with a hairline between them. Clicking a tile does
+    /// <paramref name="click"/>, if given. The words are, in order: label, number, detail.
     /// </summary>
     public static Border Tile(string value, string label, string? detail = null, Brush? ink = null, Action? click = null)
     {
-        var words = new StackPanel();
+        var words = new StackPanel { Margin = new Thickness(18, 12, 16, 15) };
         words.Children.Add(new TextBlock
         {
-            Text = label, FontSize = 12, FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Muted"), TextTrimming = TextTrimming.CharacterEllipsis
+            Text = label, FontFamily = Ui.Font("DisplayFont"), FontSize = 14, FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Muted"),
+            TextTrimming = TextTrimming.CharacterEllipsis
         });
         var number = new TextBlock
         {
-            Text = value, FontFamily = Ui.Font("DisplayFont"), FontSize = 30, Foreground = ink ?? Ui.Colour("Ink"), Margin = new Thickness(0, 2, 0, 2),
-            TextTrimming = TextTrimming.CharacterEllipsis
+            Text = value, FontFamily = Ui.Font("FigureFont"), FontSize = 38, FontWeight = FontWeights.SemiBold, Foreground = ink ?? Ui.Colour("Ink"),
+            Margin = new Thickness(0, -1, 0, 1), TextTrimming = TextTrimming.CharacterEllipsis
         };
         System.Windows.Documents.Typography.SetNumeralAlignment(number, FontNumeralAlignment.Tabular);
         words.Children.Add(number);
         if (!string.IsNullOrEmpty(detail))
             words.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = Ui.Colour("Muted"), TextWrapping = TextWrapping.Wrap });
-        var tile = new Border { Child = words, Padding = new Thickness(18, 14, 16, 16), Background = Brushes.Transparent, BorderBrush = Ui.Colour("Line") };
+        var band = new Border { Height = 3, Background = ink ?? Brushes.Transparent };
+        var body = new DockPanel();
+        DockPanel.SetDock(band, Dock.Top);
+        body.Children.Add(band);
+        body.Children.Add(words);
+        var tile = new Border { Child = body, Background = Brushes.Transparent, BorderBrush = Ui.Colour("Line"), Tag = band };
         if (click is not null)
         {
             // A tile that opens something lights up under the mouse, like a button.
@@ -89,6 +100,9 @@ public static class Glance
         }
         return tile;
     }
+
+    /// <summary>The figure of a tile.</summary>
+    public static TextBlock Figure(Border tile) => (TextBlock)((StackPanel)((DockPanel)tile.Child).Children[1]).Children[1];
 
     /// <summary>Tiles side by side in one card, with a hairline between them.</summary>
     public static Border Strip(Grid holder, IReadOnlyList<Border> tiles)
@@ -102,8 +116,10 @@ public static class Glance
             Grid.SetColumn(tile, i);
             tile.Margin = new Thickness(0);
             tile.BorderThickness = new Thickness(i == 0 ? 0 : 1, 0, 0, 0);
-            // The corners of the card, so that a lit tile does not poke out of them.
-            tile.CornerRadius = new CornerRadius(i == 0 ? 11 : 0, i == tiles.Count - 1 ? 11 : 0, i == tiles.Count - 1 ? 11 : 0, i == 0 ? 11 : 0);
+            // The corners of the card, so that a lit tile or its band does not poke out of them.
+            double first = i == 0 ? 7 : 0, last = i == tiles.Count - 1 ? 7 : 0;
+            tile.CornerRadius = new CornerRadius(first, last, last, first);
+            if (tile.Tag is Border band) band.CornerRadius = new CornerRadius(first, last, 0, 0);
             holder.Children.Add(tile);
         }
         return (Border)holder.Parent;
@@ -112,7 +128,8 @@ public static class Glance
     /// <summary>A heading inside a card.</summary>
     public static TextBlock Heading(string text) => new()
     {
-        Text = text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Ink"), Margin = new Thickness(0, 0, 0, 10)
+        Text = text, FontFamily = Ui.Font("DisplayFont"), FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Ink"),
+        Margin = new Thickness(0, 0, 0, 10)
     };
 
     /// <summary>"1 task" or "3 tasks".</summary>
