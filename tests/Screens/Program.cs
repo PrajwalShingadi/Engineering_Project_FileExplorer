@@ -137,7 +137,7 @@ public static class Program
         Call(map, "Zoom", 1.0, new Point());
 
         var tabs = Field<TabControl>(window, "_tabs");
-        var names = new[] { "05 overview", "06 emails", "07 tasks", "08 progress", "09 timeline" };
+        var names = new[] { "05 overview", "06 emails", "07 tasks", "08 progress", "09 timesheet", "09b timeline" };
         for (var i = 0; i < names.Length; i++)
         {
             tabs.SelectedIndex = i + 1;
@@ -192,18 +192,18 @@ public static class Program
         for (var i = 0; i < names.Length; i++)
         {
             tabs.SelectedIndex = i + 1;
-            Save(window, $"{17 + i} smallest {names[i][3..]}");
+            Save(window, $"{17 + i} smallest {names[i].Split(' ', 2)[1]}");
         }
         Field<TextBox>(window, "_query").Text = "cable";
         Call(window, "RunSearch");
-        Save(window, "22 smallest search");
+        Save(window, "23 smallest search");
         window.Width = 1360;
         window.Height = 820;
         Field<TextBox>(window, "_query").Text = "";
         Call(window, "RunSearch");
         TryPreviewAndMenu(window, tracker, project, map);
         TryPlaces(window, tracker, project, map, work);
-        TryWorkTabs(window, tracker, project, map);
+        TryWorkTabs(app, window, tracker, project, map);
         TryMailFolder(window, tracker, map, work);
         TryRemove(window, tracker, map, work);
         window.Close();
@@ -386,7 +386,7 @@ public static class Program
     /// Overview, Tasks and Progress: the overview lists what needs attention, a task is added from the quick box, timed,
     /// ticked off and deleted, a milestone is marked reached from its card, and All projects shows general tasks too.
     /// </summary>
-    private static void TryWorkTabs(MainWindow window, Tracker t, Project project, MapView map)
+    private static void TryWorkTabs(Application app, MainWindow window, Tracker t, Project project, MapView map)
     {
         var tabs = Field<TabControl>(window, "_tabs");
         map.Select(new MapKey(project.Id, TargetType.Project, project.Id), true);
@@ -442,6 +442,42 @@ public static class Program
             Problems.Add("The time logged on a deleted task was not kept.");
         Save(window, "26a tasks after a delete");
 
+        // The timer started too late, and a timer started by mistake.
+        var again = t.Tasks.Create(project.Id, "Write test report", "", null, WorkStatus.NotStarted, null);
+        Call(tasks, "StartTimer", again.Id);
+        Pump();
+        Dialog(app, window, "26b change start window", () => TimeActions.ChangeStart(Field<Session>(window, "_session")));
+        Ui.AskHook = _ => true;
+        TimeActions.Discard(Field<Session>(window, "_session"));
+        Ui.AskHook = null;
+        Pump();
+        if (t.Time.Running() is not null || t.Time.OfTask(again.Id).Count != 0) Problems.Add("Discarding the timer logged time.");
+        if (Field<Border>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a discarded timer.");
+        t.Time.Log(again.Id, null, "", DateOnly.FromDateTime(DateTime.Today), 90, "", new TimeOnly(8, 0));
+
+        // The timesheet: the week by task and day, the month as a calendar, the year with its utilization.
+        tabs.SelectedIndex = 5;
+        Pump();
+        var sheet = (TimesheetView)((TabItem)tabs.SelectedItem).Tag;
+        var week = TimeService.Periods(DateOnly.FromDateTime(DateTime.Today)).Single(x => x.Name == "This week");
+        var expected = t.Time.Entries(project.Id, week.From, week.To).Count;
+        if (Field<List<TimeEntry>>(sheet, "_list").Count != expected) Problems.Add($"The timesheet week does not show the {expected} entries of the week.");
+        if (Field<StackPanel>(sheet, "_entries").Children.Count != Math.Max(1, expected)) Problems.Add("The timesheet does not list every entry of the week.");
+        Save(window, "27d timesheet week");
+        var ranges = Field<System.Collections.IDictionary>(sheet, "_ranges").Values.Cast<RadioButton>().ToList();
+        ranges[1].IsChecked = true;
+        Pump();
+        Call(sheet, "Choose", DateOnly.FromDateTime(DateTime.Today));
+        Pump();
+        if (Field<DateOnly?>(sheet, "_day") != DateOnly.FromDateTime(DateTime.Today)) Problems.Add("Clicking a day in the month did not choose it.");
+        Save(window, "27e timesheet month");
+        ranges[2].IsChecked = true;
+        Pump();
+        Save(window, "27f timesheet year");
+        Console.WriteLine($"SHEET    {TimeService.Hours(Field<List<TimeEntry>>(sheet, "_list").Sum(e => e.MinutesAt(DateTime.UtcNow)))} this year in {project.Name}");
+        ranges[0].IsChecked = true;
+        Pump();
+
         tabs.SelectedIndex = 4;
         Pump();
         var progress = (ProgressView)((TabItem)tabs.SelectedItem).Tag;
@@ -472,6 +508,10 @@ public static class Program
         if (Field<UIElement>(overview, "_allPart").Visibility != Visibility.Visible) Problems.Add("With All projects the overview does not show every project.");
         Save(window, "27b all projects overview");
         tabs.SelectedIndex = 5;
+        Pump();
+        if (!Field<bool>(sheet, "_everything")) Problems.Add("With All projects the timesheet does not show every project.");
+        Save(window, "27g all projects timesheet");
+        tabs.SelectedIndex = 6;
         Pump();
         Save(window, "27c all projects timeline");
         box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == project.Id);

@@ -212,7 +212,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
             Glance.Tile(all.OpenTasks.ToString(), all.OpenTasks == 1 ? "Open task" : "Open tasks", TaskLine(all.OverdueTasks, all.DueThisWeek, all.DoneTasks),
                 all.OverdueTasks > 0 ? Glance.LateInk : null, () => _session.Go(null, TargetType.Task, 0)),
             Glance.Tile(minutes == 0 ? "0 h" : TimeService.Hours(minutes), "Time this week",
-                $"{(capacity > 0 ? 100 * minutes / 60.0 / capacity : 0):0}% of {capacity:0.#} h working time, all projects"),
+                $"{(capacity > 0 ? 100 * minutes / 60.0 / capacity : 0):0}% of {capacity:0.#} h working time, all projects", null, () => _session.OpenTimesheet()),
             Glance.Tile(all.Projects.Count.ToString(), all.Projects.Count == 1 ? "Project" : "Projects",
                 behind > 0 ? $"{behind} behind plan" : "None behind plan", behind > 0 ? Glance.LateInk : null),
             Glance.Tile(all.OpenGeneralTasks.ToString(), "General tasks", "Open tasks in no project", null, () => _session.Go(null, TargetType.Task, 0)),
@@ -309,7 +309,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         var totals = t.Time.Totals(project.Id, week.From, week.To);
         var minutes = totals.Sum(x => x.Minutes);
         var time = Glance.Tile(minutes == 0 ? "0 h" : TimeService.Hours(minutes), "Time this week",
-            minutes == 0 ? "Nothing logged yet" : $"On {Glance.Count(totals.Count, "item", "items")}  ·  see Time spent below");
+            minutes == 0 ? "Nothing logged yet" : $"On {Glance.Count(totals.Count, "item", "items")}  ·  click for the timesheet", null, () => _session.OpenTimesheet());
 
         PlaceTiles(new[] { progress, tasks, next, mails, time });
     }
