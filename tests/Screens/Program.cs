@@ -594,6 +594,11 @@ public static class Program
             var left = Find<Border>(window).Where(b => b.IsVisible && b.Opacity >= 0.5 && b.Background is SolidColorBrush s && s.Color == light)
                 .Select(Describe).Distinct().Take(6).ToList();
             foreach (var where in left) Problems.Add($"{names[i]}: a panel stayed light ({where}).");
+            // Text in the light ink, or in black, cannot be read on the dark panels.
+            var inks = new[] { (Color)app.Resources["Ink.Light"], Colors.Black };
+            var dim = Find<TextBlock>(window).Where(b => b.IsVisible && b.Text.Length > 0 && b.Foreground is SolidColorBrush f && inks.Contains(f.Color))
+                .Select(b => b.Text).Distinct().Take(6).ToList();
+            foreach (var text in dim) Problems.Add($"{names[i]}: text stayed dark (\"{text}\").");
             Save(window, names[i]);
             if (i == 3) SaveCalendar(app, window, "43b dark calendar");
         }

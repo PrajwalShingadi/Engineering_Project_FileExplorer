@@ -1012,6 +1012,11 @@
         </Setter>
     </Style>
 
+    <!-- A screen takes its text colour from its tab, so the tab must have the theme's ink: the stock style has black. -->
+    <Style TargetType="TabItem">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    </Style>
+
     <!-- A screen in the sidebar: icon, name and a count. The open one is grey, with a red mark at the sidebar's edge. -->
     <Style x:Key="NavItem" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource Muted}"/>

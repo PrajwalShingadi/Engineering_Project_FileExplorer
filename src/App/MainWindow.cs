@@ -60,6 +60,7 @@ public sealed class MainWindow : Window
     private readonly List<(TabItem Tab, RadioButton Item, Border Pill, TextBlock Count)> _nav = new();
 
     private const long AllProjects = 0; // record ids start at 1
+    private const double WideEnough = 1240; // narrower than this, Places gives its room to the map
     private readonly Dictionary<long, bool> _rootMissing = new();
     private readonly Dictionary<long, string> _watched = new(); // project id -> folder being watched
     private Action _bannerAction = () => { };
@@ -222,6 +223,7 @@ public sealed class MainWindow : Window
         };
         _scope.SelectionChanged += (_, _) => { if (!_loading) Ui.Try(RunSearch); };
         PreviewKeyDown += (_, e) => Ui.Try(() => Shortcut(e));
+        SizeChanged += (_, e) => { if (e.WidthChanged && (e.PreviousSize.Width >= WideEnough) != (e.NewSize.Width >= WideEnough)) Ui.Try(ApplyPanels); };
         _watch.Scanned += (id, result) => Dispatcher.BeginInvoke(new Action(() => Ui.Try(() => OnScanned(id, result))));
         _watch.Failed += (_, error) => Dispatcher.BeginInvoke(new Action(() => _status.Text = "Could not check files: " + error.Message + " Trying again."));
 
@@ -324,7 +326,7 @@ public sealed class MainWindow : Window
         var onMap = OnMap();
         _tools.Details.IsChecked = _detailsWanted;
         _tools.Places.IsChecked = _placesWanted;
-        _tools.Details.IsEnabled = _tools.Places.IsEnabled = onMap;
+        _tools.Details.IsEnabled = onMap;
 
         var details = onMap && _detailsWanted;
         if (details != (_side.Visibility == Visibility.Visible))
@@ -335,7 +337,10 @@ public sealed class MainWindow : Window
             _side.Visibility = _splitter.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        var places = onMap && _placesWanted;
+        // Places is a help for dragging files in; in a narrow window the map needs the room more.
+        var wide = ActualWidth == 0 || ActualWidth >= WideEnough;
+        _tools.Places.IsEnabled = onMap && wide;
+        var places = onMap && _placesWanted && wide;
         if (places != (_placesHost.Visibility == Visibility.Visible))
         {
             if (!places) _placesWidth = _placesColumn.Width;

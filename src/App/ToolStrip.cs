@@ -40,8 +40,9 @@ public sealed class ToolStrip : Border
         Places = new ToggleButton
         {
             Content = Words("\uE8B7", "Places"), IsChecked = false, Style = Ui.Look("ToolToggle"), Margin = new Thickness(0, 0, 6, 0),
-            ToolTip = "Show or hide Desktop, Downloads, Documents and the drives (Alt+Shift+L)"
+            ToolTip = "Show or hide Desktop, Downloads, Documents and the drives (Alt+Shift+L). Shown when the window is wide enough."
         };
+        ToolTipService.SetShowOnDisabled(Places, true);
         Places.Click += (_, _) => Ui.Try(() => places(Places.IsChecked == true));
 
         var left = new StackPanel { Orientation = Orientation.Horizontal };
