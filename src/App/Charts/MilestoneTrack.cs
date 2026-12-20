@@ -66,7 +66,7 @@ public sealed class MilestoneTrack : ChartElement
         _ahead = Dots(ahead, DotRadius);
 
         // Coming first, so that a reached, missed or due marker on the same dot stays on top.
-        foreach (var m in _milestones.OrderBy(m => m.State switch { MilestoneMark.Coming => 0, MilestoneMark.Reached => 1, MilestoneMark.Missed => 2, _ => 3 }))
+        foreach (var m in _milestones.OrderBy(m => m.State switch { MilestoneMark.Coming => 0, MilestoneMark.Reached => 1, MilestoneMark.Late => 2, _ => 3 }))
             _marks.Add((m, new Point(X(Index(m.Date)), LineY)));
         var atToday = todayIndex >= 0 && todayIndex < n
             ? _marks.Where(k => Math.Abs(k.At.X - X(todayIndex)) < 0.5).Select(k => (ChartMilestone?)k.M).LastOrDefault()
@@ -124,11 +124,11 @@ public sealed class MilestoneTrack : ChartElement
     protected override string Summary()
     {
         if (_milestones.Count == 0) return "No milestones";
-        var counts = new[] { MilestoneMark.Reached, MilestoneMark.Due, MilestoneMark.Missed, MilestoneMark.Coming }
+        var counts = new[] { MilestoneMark.Reached, MilestoneMark.DueSoon, MilestoneMark.Late, MilestoneMark.Coming }
             .Select(s => (s, n: _milestones.Count(m => m.State == s)))
             .Where(p => p.n > 0)
             .Select(p => $"{p.n} {p.s.ToString().ToLowerInvariant()}");
-        var next = _milestones.Where(m => m.State is MilestoneMark.Due or MilestoneMark.Coming).OrderBy(m => m.Date).FirstOrDefault();
+        var next = _milestones.Where(m => m.State is MilestoneMark.DueSoon or MilestoneMark.Coming).OrderBy(m => m.Date).FirstOrDefault();
         return string.Join(", ", counts) + (next is null ? "" : $". Next: {next.Name}, {ChartText.Day(next.Date)}");
     }
 }

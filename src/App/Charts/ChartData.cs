@@ -1,10 +1,10 @@
 namespace ProjectFileTracker.Desktop;
 
 /// <summary>
-/// Where a milestone stands, as every chart colours it: reached in ink, due in amber, missed in orange, coming in
+/// Where a milestone stands, as every chart colours it: reached in ink, due soon in amber, late in orange, coming in
 /// grey (or as an outline on the schedule).
 /// </summary>
-public enum MilestoneMark { Reached, Due, Missed, Coming }
+public enum MilestoneMark { Reached, DueSoon, Late, Coming }
 
 /// <summary>A milestone on a chart (milestone track, progress against plan, schedule).</summary>
 /// <param name="Date">Where the milestone is drawn: its target date, or the day it was reached.</param>

@@ -21,13 +21,13 @@ public sealed class ChartGallery : Window
     private static readonly Sample[] Projects =
     {
         new("Sample Substation Upgrade", "SS", "Engineering", "Project1", 62, 143, 38, 46, 7, 1, "14 h 30", "Design approval", "Today",
-            new[] { (88, "Inputs received", MilestoneMark.Reached), (110, "Design approval", MilestoneMark.Due), (129, "Drawings issued", MilestoneMark.Coming), (143, "Handover", MilestoneMark.Coming) }),
+            new[] { (88, "Inputs received", MilestoneMark.Reached), (110, "Design approval", MilestoneMark.DueSoon), (129, "Drawings issued", MilestoneMark.Coming), (143, "Handover", MilestoneMark.Coming) }),
         new("Pump Station Retrofit", "PS", "Engineering", "Project2", 13, 164, 72, 70, 4, 0, "9 h 15", "Factory test", "8 Jan",
             new[] { (29, "Kick-off", MilestoneMark.Reached), (73, "Design freeze", MilestoneMark.Reached), (129, "Factory test", MilestoneMark.Coming), (164, "Commissioning", MilestoneMark.Coming) }),
         new("Cable Route Survey", "CR", "Survey", "Project3", 34, 121, 91, 85, 2, 0, "5 h", "Report issued", "23 Dec",
-            new[] { (52, "Route walk", MilestoneMark.Reached), (87, "Draft report", MilestoneMark.Reached), (113, "Report issued", MilestoneMark.Due) }),
+            new[] { (52, "Route walk", MilestoneMark.Reached), (87, "Draft report", MilestoneMark.Reached), (113, "Report issued", MilestoneMark.DueSoon) }),
         new("Control Panel Wiring", "CP", "Engineering", "Project4", 90, 199, 15, 28, 12, 3, "3 h 30", "Panel layout", "4 Jan",
-            new[] { (101, "Inputs", MilestoneMark.Missed), (125, "Panel layout", MilestoneMark.Coming), (157, "Wiring diagrams", MilestoneMark.Coming), (199, "Handover", MilestoneMark.Coming) }),
+            new[] { (101, "Inputs", MilestoneMark.Late), (125, "Panel layout", MilestoneMark.Coming), (157, "Wiring diagrams", MilestoneMark.Coming), (199, "Handover", MilestoneMark.Coming) }),
         new("Office Lighting Study", "OL", "Study", "Project5", 132, 178, 0, 0, 6, 0, "0 h", "Kick-off", "11 Jan",
             new[] { (132, "Kick-off", MilestoneMark.Coming), (178, "Study issued", MilestoneMark.Coming) }),
     };
@@ -147,7 +147,7 @@ public sealed class ChartGallery : Window
     private static ChartMilestone[] SingleMilestones() => new[]
     {
         new ChartMilestone(1, "Inputs received", new DateTime(2026, 11, 28), MilestoneMark.Reached, "Inputs"),
-        new ChartMilestone(2, "Design approval", new DateTime(2026, 12, 20), MilestoneMark.Due),
+        new ChartMilestone(2, "Design approval", new DateTime(2026, 12, 20), MilestoneMark.DueSoon),
         new ChartMilestone(3, "Drawings issued", new DateTime(2027, 1, 6), MilestoneMark.Coming, "Drawings"),
         new ChartMilestone(4, "Handover", new DateTime(2027, 1, 22), MilestoneMark.Coming),
     };
@@ -288,8 +288,8 @@ public sealed class ChartGallery : Window
             Today = Today, From = Today, To = Today.AddDays(28), Labels = TrackLabels.Dates, Caption = "Milestones in the next 4 weeks",
             Milestones = new[]
             {
-                new ChartMilestone(11, "SS · Design approval", new DateTime(2026, 12, 20), MilestoneMark.Due),
-                new ChartMilestone(12, "CR · Report issued", new DateTime(2026, 12, 23), MilestoneMark.Due),
+                new ChartMilestone(11, "SS · Design approval", new DateTime(2026, 12, 20), MilestoneMark.DueSoon),
+                new ChartMilestone(12, "CR · Report issued", new DateTime(2026, 12, 23), MilestoneMark.DueSoon),
                 new ChartMilestone(13, "CP · Panel layout", new DateTime(2027, 1, 4), MilestoneMark.Coming),
                 new ChartMilestone(14, "PS · Factory test", new DateTime(2027, 1, 8), MilestoneMark.Coming),
                 new ChartMilestone(15, "OL · Kick-off", new DateTime(2027, 1, 11), MilestoneMark.Coming),
@@ -393,7 +393,7 @@ public sealed class ChartGallery : Window
         chart.ProjectClicked += id => Clicked($"project {id}");
         chart.MilestoneClicked += id => Clicked($"milestone {id}");
         var legend = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        foreach (var (key, word) in new[] { ("Ink", "Reached"), ("Soon", "Due"), ("Accent", "Missed"), ("", "Coming") })
+        foreach (var (key, word) in new[] { ("Ink", "Reached"), ("Soon", "Due soon"), ("Accent", "Late"), ("", "Coming") })
         {
             legend.Children.Add(new SquircleBorder
             {

@@ -129,7 +129,7 @@ public sealed class ScheduleChart : ChartElement
             var planRight = x0 + span * Math.Clamp(r.Planned, 0, 100) / 100;
             var (state, tone) = ChartText.PlanState(r.Done, r.Planned);
             var marks = r.Milestones
-                .OrderBy(m => m.State switch { MilestoneMark.Coming => 0, MilestoneMark.Reached => 1, MilestoneMark.Missed => 2, _ => 3 })
+                .OrderBy(m => m.State switch { MilestoneMark.Coming => 0, MilestoneMark.Reached => 1, MilestoneMark.Late => 2, _ => 3 })
                 .Select(m => (m, new Point(X(m.Date), cy))).ToList();
             _laid.Add(new Row(r, top, cy, x0, x1, doneRight, planRight, tone, state, marks,
                 Typeset(r.Name, 13, "Ink", weight: 600, maxWidth: Math.Max(20, _left - 22 - 12)),

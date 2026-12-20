@@ -51,12 +51,12 @@ public static class ChartText
         _ => "Muted"
     };
 
-    /// <summary>"Reached 28 Nov 2026", "Due 20 Dec 2026", "Missed 11 Dec 2026", "Target 4 Jan 2027".</summary>
+    /// <summary>"Reached 28 Nov 2026", "Due 20 Dec 2026", "Late, target 11 Dec 2026", "Target 4 Jan 2027".</summary>
     public static string Milestone(MilestoneMark state, DateTime date) => state switch
     {
         MilestoneMark.Reached => "Reached " + Date(date),
-        MilestoneMark.Due => "Due " + Date(date),
-        MilestoneMark.Missed => "Missed " + Date(date),
+        MilestoneMark.DueSoon => "Due " + Date(date),
+        MilestoneMark.Late => "Late, target " + Date(date),
         _ => "Target " + Date(date)
     };
 
@@ -64,16 +64,16 @@ public static class ChartText
     public static string MarkKey(MilestoneMark state) => state switch
     {
         MilestoneMark.Reached => "Ink",
-        MilestoneMark.Due => "Soon",
-        MilestoneMark.Missed => "Accent",
+        MilestoneMark.DueSoon => "Soon",
+        MilestoneMark.Late => "Accent",
         _ => "DotMid"
     };
 
     /// <summary>The colour key of text about a milestone: amber when due, orange when missed.</summary>
     public static string MarkInk(MilestoneMark state, string otherwise) => state switch
     {
-        MilestoneMark.Due => "WarnInk",
-        MilestoneMark.Missed => "AccentDark",
+        MilestoneMark.DueSoon => "WarnInk",
+        MilestoneMark.Late => "AccentDark",
         _ => otherwise
     };
 }
