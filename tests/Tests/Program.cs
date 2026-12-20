@@ -837,6 +837,79 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Near(37.5, w.T.HoursPerWeek);
         Check.Throws(() => w.T.HoursPerWeek = 0);
     }),
+    ("K5 The timer can be discarded or started earlier; time of day is kept for a span", w =>
+    {
+        var a = w.T.Tasks.Create(w.Id, "Draw panel", "", null, WorkStatus.NotStarted, null);
+        var now = DateTime.UtcNow;
+        w.T.Time.Start(a.Id, now.AddMinutes(-20));
+        w.T.Time.Discard();
+        Check.True(w.T.Time.Running() is null && w.T.Time.OfTask(a.Id).Count == 0, "no time is logged");
+        var discarded = w.Events(EventKind.TimeDeleted).Single();
+        Check.True(discarded.Summary == "Timer discarded, no time logged" && discarded.Details.Contains("20 min"), discarded.Details);
+        w.T.Time.Discard();
+        Check.Equal(1, w.Events(EventKind.TimeDeleted).Count);
+
+        var b = w.T.Tasks.Create(w.Id, "Check cables", "", null, WorkStatus.NotStarted, null);
+        w.T.Time.Log(b.Id, null, "", DateOnly.FromDateTime(now.AddHours(-3).ToLocalTime()), 60, "", TimeOnly.FromDateTime(now.AddHours(-3).ToLocalTime()));
+        w.T.Time.Start(a.Id);
+        Check.Throws(() => w.T.Time.SetStart(now.AddMinutes(5)));
+        Check.Throws(() => w.T.Time.SetStart(now.AddHours(-25)));
+        Check.Throws(() => w.T.Time.SetStart(now.AddMinutes(-150)));
+        var moved = w.T.Time.SetStart(now.AddMinutes(-90));
+        Check.True(Math.Abs((moved.StartUtc!.Value - now.AddMinutes(-90)).TotalSeconds) < 1, "the start is moved");
+        var logged = w.T.Time.Stop()!;
+        Check.True(logged.Minutes is >= 89 and <= 91, $"about 90 minutes, got {logged.Minutes}");
+        Check.True(w.Events(EventKind.TimeLogged).Any(e => e.Details.Contains("the start set by hand")), "the timeline says the start was moved");
+        Check.Throws(() => w.T.Time.SetStart(now.AddMinutes(-10)));
+
+        Check.Equal((90, (TimeOnly?)new TimeOnly(9, 0)), TimeService.ParseSpan("9:00-10:30"));
+        Check.Equal((180, (TimeOnly?)new TimeOnly(9, 0)), TimeService.ParseSpan("9-12"));
+        Check.Equal((180, (TimeOnly?)new TimeOnly(22, 0)), TimeService.ParseSpan("22:00 to 1:00"));
+        Check.Equal((45, (TimeOnly?)new TimeOnly(13, 15)), TimeService.ParseSpan("13.15 – 14.00"));
+        Check.Equal((90, (TimeOnly?)null), TimeService.ParseSpan("1:30"));
+        Check.Throws(() => TimeService.ParseSpan("9:00-9:00"));
+        Check.Throws(() => TimeService.ParseSpan("25:00-26:00"));
+        var day = new DateOnly(2026, 12, 15);
+        var span = w.T.Time.Log(null, w.Id, "Site meeting", day, 90, "", new TimeOnly(9, 0));
+        Check.True(span.StartUtc!.Value.ToLocalTime() == day.ToDateTime(new TimeOnly(9, 0)) && span.EndUtc!.Value.ToLocalTime() == day.ToDateTime(new TimeOnly(10, 30)),
+            "the span is kept");
+        Check.True(!span.Running && span.Minutes == 90, "a span is not a running timer");
+        Check.True(w.Events(EventKind.TimeLogged).Any(e => e.Details.Contains("09:00 to 10:30")), "the timeline shows the span");
+    }),
+    ("K6 The timesheet adds up by day, by row and by month", w =>
+    {
+        var monday = new DateOnly(2026, 12, 14);
+        Check.Equal(monday, TimeService.Monday(new DateOnly(2026, 12, 20)));
+        Check.Equal(monday, TimeService.Monday(monday));
+        var a = w.T.Tasks.Create(w.Id, "Draw panel", "", null, WorkStatus.NotStarted, null);
+        w.T.Time.Log(a.Id, null, "", monday, 120);
+        w.T.Time.Log(a.Id, null, "", monday, 30);
+        w.T.Time.Log(a.Id, null, "", monday.AddDays(4), 60);
+        w.T.Time.Log(null, w.Id, "Site meeting", monday.AddDays(1), 45);
+        w.T.Time.Log(null, w.Id, "Site meeting", monday.AddDays(7), 45);
+        w.T.Time.Log(null, null, "Admin", new DateOnly(2026, 11, 3), 600);
+        var now = DateTime.UtcNow;
+        var all = w.T.Time.Entries(null, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), everything: true);
+        var sheet = TimeService.Sheet(all, monday, 7, now);
+        Check.Equal("Draw panel 150,0,0,0,60,0,0|Site meeting 0,45,0,0,0,0,0",
+            string.Join("|", sheet.Select(r => $"{r.Title} {string.Join(",", r.Minutes)}")));
+        Check.Equal(210, sheet[0].Total);
+        var daily = TimeService.Daily(all, now);
+        Check.Equal(150, daily[monday]);
+        Check.Equal(600, daily[new DateOnly(2026, 11, 3)]);
+        Check.Equal(23, TimeService.WorkingDays(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)));
+        var year = TimeService.Year(2026, all, 40, now);
+        Check.Equal(12, year.Count);
+        var nov = year[10];
+        var dec = year[11];
+        Check.Equal((21, 168.0, 600), (nov.WorkingDays, nov.TargetHours, nov.Minutes));
+        Check.Equal(300, dec.Minutes);
+        Check.Near(100 * 5 / 184.0, dec.Percent);
+        var target = year.Sum(m => m.TargetHours);
+        Check.Near(100 * 15 / target, dec.YearPercent);
+        Check.Equal(0, year[0].Minutes);
+        Check.Equal("Today", TimeService.Periods(monday)[0].Name);
+    }),
     ("V1 A database from 2.9 opens in 3.0 with every task and timeline entry, and a copy of it is kept", w =>
     {
         var file = Path.Combine(w.Base, "old", "tracker.db");
