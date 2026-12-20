@@ -55,6 +55,10 @@ public sealed class MainWindow : Window
     private readonly TabItem _timesheetTab;
     private readonly TabItem _timelineTab;
 
+    // Sidebar: the screens, each with a count
+    private readonly StackPanel _navList = new();
+    private readonly List<(TabItem Tab, RadioButton Item, Border Pill, TextBlock Count)> _nav = new();
+
     private const long AllProjects = 0; // record ids start at 1
     private readonly Dictionary<long, bool> _rootMissing = new();
     private readonly Dictionary<long, string> _watched = new(); // project id -> folder being watched
@@ -103,16 +107,16 @@ public sealed class MainWindow : Window
         _banner = new Border
         {
             Child = bannerRow, Background = Ui.Colour("WarnSoft"), CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14, 9, 10, 9), Margin = new Thickness(14, 0, 14, 8), Visibility = Visibility.Collapsed
+            Padding = new Thickness(14, 9, 10, 9), Margin = new Thickness(14, 12, 14, 0), Visibility = Visibility.Collapsed
         };
 
-        Ui.Dock(_main, TopBar(), Dock.Top);
         Ui.Dock(_main, _banner, Dock.Top);
         _body.Children.Add(_tabs);
         _body.Children.Add(_results);
         _main.Children.Add(_body);
 
-        var hello = Ui.Text("Welcome", true, 22);
+        var hello = Ui.Text("Welcome", false, 34);
+        hello.FontFamily = Ui.Font("DisplayFont");
         hello.HorizontalAlignment = HorizontalAlignment.Center;
         _welcome.Children.Add(hello);
         _welcome.Children.Add(Ui.Muted("Create your first project, or open a project folder you already have, to see it as a map with notes on every folder and file.", 13));
@@ -154,10 +158,14 @@ public sealed class MainWindow : Window
         layout.Children.Add(_splitter);
         layout.Children.Add(content);
         _tools = new ToolStrip(OpenNewMenu, () => _map.CutSelected(), () => _map.CopySelected(), () => _map.PasteHere(),
-            () => _map.RenameSelected(), () => _map.DeleteSelected(), ShowDetails, ShowPlaces, ThemeButton());
+            () => _map.RenameSelected(), () => _map.DeleteSelected(), ShowDetails, ShowPlaces, TimerPill());
+        var work = new DockPanel();
+        Ui.Dock(work, _tools, Dock.Top);
+        work.Children.Add(layout);
+        // The sidebar runs the whole height on the left, as in File Explorer: where you are, and where you can go.
         var all = new DockPanel();
-        Ui.Dock(all, _tools, Dock.Top);
-        all.Children.Add(layout);
+        Ui.Dock(all, Sidebar(), Dock.Left);
+        all.Children.Add(work);
         Content = all;
 
         _map.SelectionChanged += () => Ui.Try(ShowSelection);
@@ -185,11 +193,14 @@ public sealed class MainWindow : Window
                 else _map.Select(new MapKey(c.Value, TargetType.Project, c.Value), true);
                 if (_results.Visibility == Visibility.Visible) RunSearch();
                 else ReloadTab();
+                CountNav();
             });
         };
         _tabs.SelectionChanged += (_, e) =>
         {
-            if (_loading || e.Source != _tabs) return;
+            if (e.Source != _tabs) return;
+            MarkNav();
+            if (_loading) return;
             Ui.Try(() =>
             {
                 if (_tabs.SelectedItem == _mapTab) { _map.Load(); ShowSelection(); }
@@ -334,46 +345,114 @@ public sealed class MainWindow : Window
         }
     }
 
-    private UIElement TopBar()
+    /// <summary>
+    /// The sidebar: the app, search, the project, then the screens with a count each, such as open tasks. Light or dark
+    /// sits at the foot.
+    /// </summary>
+    private UIElement Sidebar()
     {
-        var search = Ui.Hinted(_query, "Search names and notes (Ctrl+F)");
-        search.Width = 236;
-        search.Margin = new Thickness(10, 0, 0, 0);
-        _scope.Items.Add(new Choice<bool>(true, "All projects"));
-        _scope.Items.Add(new Choice<bool>(false, "This project"));
-        _scope.SelectedIndex = 0;
-        _projects.ToolTip = "The project shown on the map and in the other tabs. All projects shows every project on the map.";
+        var mark = new Grid { Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        mark.Children.Add(new Border { Background = Ui.Colour("AccentFill"), CornerRadius = new CornerRadius(8) });
+        mark.Children.Add(new TextBlock
+        {
+            Text = "\uE8B7", FontFamily = Ui.Font("IconFont"), FontSize = 13, Foreground = Ui.Colour("OnAccent"),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        });
+        mark.Children.Add(new System.Windows.Shapes.Ellipse
+        {
+            Width = 8, Height = 8, Fill = Ui.Colour("Accent"), Stroke = Ui.Colour("Surface"), StrokeThickness = 1.5,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -3, -3, 0)
+        });
+        var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        names.Children.Add(new TextBlock { Text = Ui.AppName, FontWeight = FontWeights.SemiBold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
+        names.Children.Add(new TextBlock { Text = "Version " + Ui.Version, FontFamily = Ui.Font("MonoFont"), FontSize = 10.5, Foreground = Ui.Colour("Faint") });
+        var brand = new DockPanel { Margin = new Thickness(2, 0, 0, 18) };
+        Ui.Dock(brand, mark, Dock.Left);
+        brand.Children.Add(names);
 
-        var bar = new DockPanel { Margin = new Thickness(14, 12, 14, 4) };
-        Ui.Dock(bar, _scope, Dock.Right);
-        Ui.Dock(bar, search, Dock.Right);
-        Ui.Dock(bar, TimerPill(), Dock.Right);
-        // Up to 260 wide, narrower when the window is small.
-        var box = new Grid();
-        box.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1000, GridUnitType.Star), MaxWidth = 260 });
-        box.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        box.Children.Add(_projects);
-        bar.Children.Add(box);
-        return bar;
+        _query.Height = 34;
+        _query.Padding = new Thickness(_query.Padding.Left, _query.Padding.Top, 52, _query.Padding.Bottom);
+        var search = Ui.Hinted(_query, "Search");
+        search.Children.Add(new Border
+        {
+            Child = new TextBlock { Text = "Ctrl F", FontFamily = Ui.Font("MonoFont"), FontSize = 10, Foreground = Ui.Colour("Faint") },
+            BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(5, 1, 5, 1),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
+            IsHitTestVisible = false
+        });
+        search.ToolTip = "Search the names and notes of folders, files, mails and tasks (Ctrl+F)";
+        _scope.Items.Add(new Choice<bool>(true, "In all projects"));
+        _scope.Items.Add(new Choice<bool>(false, "In this project"));
+        _scope.SelectedIndex = 0;
+        _scope.Width = double.NaN;
+        _scope.Height = 32;
+        _scope.Margin = new Thickness(0, 6, 0, 0);
+        _scope.Visibility = Visibility.Collapsed; // only while searching
+
+        _projects.Height = 36;
+        _projects.ToolTip = "The project shown on the map and on the other screens. All projects shows every project.";
+
+        var top = new StackPanel();
+        top.Children.Add(brand);
+        top.Children.Add(search);
+        top.Children.Add(_scope);
+        top.Children.Add(Caption("Project"));
+        top.Children.Add(_projects);
+        top.Children.Add(Caption("Screens"));
+        top.Children.Add(_navList);
+
+        var foot = new Border
+        {
+            Child = ThemeButton(), BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(0, 8, 0, 0)
+        };
+        var panel = new DockPanel { Margin = new Thickness(14, 16, 14, 10) };
+        Ui.Dock(panel, foot, Dock.Bottom);
+        panel.Children.Add(new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+        return new Border
+        {
+            Child = panel, Width = 236, Background = Ui.Colour("Surface"), BorderBrush = Ui.Colour("Line"), BorderThickness = new Thickness(0, 0, 1, 0)
+        };
     }
 
-    /// <summary>Light, dark, or as Windows is set: a sun or a moon, with a menu.</summary>
+    /// <summary>A small grey label over a group in the sidebar.</summary>
+    private static TextBlock Caption(string text) => new()
+    {
+        Text = text, FontSize = 11, FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Faint"), Margin = new Thickness(2, 18, 0, 6)
+    };
+
+    /// <summary>Light, dark, or as Windows is set: a sun or a moon and what is in use, with a menu.</summary>
     private Button ThemeButton()
     {
-        var button = Ui.IconButton(Themes.Dark ? Moon : Sun, "Light or dark", () => { });
-        button.FontSize = 16;
-        button.Width = 38;
+        var sign = new TextBlock { FontFamily = Ui.Font("IconFont"), FontSize = 15, Width = 26, VerticalAlignment = VerticalAlignment.Center };
+        var words = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(sign);
+        row.Children.Add(words);
+        var button = Ui.Button("", () => { }, "Quiet");
+        button.Content = row;
+        button.Margin = new Thickness(0);
+        button.Padding = new Thickness(9, 5, 9, 5);
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalContentAlignment = HorizontalAlignment.Left;
+        button.ToolTip = "Light or dark";
+        void Show()
+        {
+            sign.Text = Themes.Dark ? Moon : Sun;
+            words.Text = (Themes.Dark ? "Dark" : "Light") + (Themes.Choice == ThemeChoice.Windows ? ", as Windows is set" : "");
+        }
+        Show();
         button.Click += (_, _) => Ui.Try(() =>
         {
             var menu = Ui.Menu();
-            foreach (var (choice, words) in new[] { (ThemeChoice.Windows, "As Windows is set"), (ThemeChoice.Light, "Light"), (ThemeChoice.Dark, "Dark") })
-                Ui.Entry(menu, words, () => ChooseTheme(choice), Themes.Choice == choice ? "\u2713" : "");
+            foreach (var (choice, text) in new[] { (ThemeChoice.Windows, "As Windows is set"), (ThemeChoice.Light, "Light"), (ThemeChoice.Dark, "Dark") })
+                Ui.Entry(menu, text, () => ChooseTheme(choice), Themes.Choice == choice ? "\u2713" : "");
             menu.PlacementTarget = button;
-            menu.Placement = PlacementMode.Bottom;
+            menu.Placement = PlacementMode.Top;
             button.ContextMenu = menu;
             menu.IsOpen = true;
         });
-        Themes.Changed += () => button.Content = Themes.Dark ? Moon : Sun;
+        Themes.Changed += Show;
         return button;
     }
 
@@ -440,7 +519,76 @@ public sealed class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(header, title);
         var tab = new TabItem { Header = header, Content = width > 0 ? Ui.Roomy(view, width, height) : view, Tag = view };
         _tabs.Items.Add(tab);
+
+        var icon = new TextBlock
+        {
+            Text = glyph, FontFamily = Ui.Font("IconFont"), FontSize = 14, FontWeight = FontWeights.Normal, Width = 26, VerticalAlignment = VerticalAlignment.Center
+        };
+        var count = new TextBlock { FontFamily = Ui.Font("MonoFont"), FontSize = 11, FontWeight = FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center };
+        var pill = new Border { Child = count, CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center };
+        var row = new DockPanel();
+        Ui.Dock(row, icon, Dock.Left);
+        Ui.Dock(row, pill, Dock.Right);
+        row.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+        var item = new RadioButton { Content = row, Style = Ui.Look("NavItem"), GroupName = "Screens", ToolTip = $"{title} (Ctrl+{_nav.Count + 1})" };
+        System.Windows.Automation.AutomationProperties.SetName(item, title);
+        item.Click += (_, _) => Ui.Try(() => OpenScreen(tab));
+        _navList.Children.Add(item);
+        _nav.Add((tab, item, pill, count));
         return tab;
+    }
+
+    /// <summary>A screen chosen in the sidebar. Choosing the open one again reads it again.</summary>
+    private void OpenScreen(TabItem tab)
+    {
+        if (_results.Visibility == Visibility.Visible) ClearSearch();
+        if (_tabs.SelectedItem != tab)
+        {
+            _tabs.SelectedItem = tab;
+            return;
+        }
+        if (tab == _mapTab) { _map.Load(); ShowSelection(); }
+        else { ReloadTab(); UpdateTools(); }
+        MarkNav();
+    }
+
+    /// <summary>The open screen is marked in the sidebar.</summary>
+    private void MarkNav()
+    {
+        foreach (var n in _nav) n.Item.IsChecked = n.Tab == _tabs.SelectedItem && _results.Visibility != Visibility.Visible;
+    }
+
+    /// <summary>
+    /// The counts beside the screens: what is waiting on the map, mails, open tasks and progress. A count that needs a
+    /// look (an overdue task, a mail without details, a project behind plan) is red.
+    /// </summary>
+    private void CountNav()
+    {
+        foreach (var n in _nav) Count(n.Tab, "", false);
+        if (_map.ProjectId is null) return;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (_map.ShowAll)
+        {
+            var all = _tracker.Summaries.All(today);
+            Count(_tasksTab, all.OpenTasks > 0 ? all.OpenTasks.ToString() : "", all.OverdueTasks > 0);
+            return;
+        }
+        if (Current is not { } p) return;
+        var s = _tracker.Summaries.Summary(p.Id, today);
+        var pending = _tracker.Matches.Pending(p.Id).Select(m => (m.IsFolder, m.MissingId)).Distinct().Count();
+        Count(_mapTab, pending > 0 ? pending.ToString() : "", true);
+        Count(_emailsTab, s.Mails > 0 ? s.Mails.ToString() : "", s.MailsWithoutDetails > 0);
+        Count(_tasksTab, s.OpenTasks > 0 ? s.OpenTasks.ToString() : "", s.OverdueTasks > 0);
+        Count(_progressTab, $"{s.Progress.Percent:0}%", s.Progress.Behind > 0);
+    }
+
+    private void Count(TabItem tab, string text, bool needsLook)
+    {
+        var (_, _, pill, count) = _nav.First(n => n.Tab == tab);
+        count.Text = text;
+        pill.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        pill.Background = needsLook ? Ui.Colour("AccentSoft") : Brushes.Transparent;
+        count.Foreground = Ui.Colour(needsLook ? "Accent" : "Faint");
     }
 
     private void Switch(TabItem tab)
@@ -490,7 +638,8 @@ public sealed class MainWindow : Window
             return;
         }
         if (_map.ProjectId is not { } current) return;
-        if (keys == ModifierKeys.Control && e.Key == Key.F) FocusSearch();
+        if (keys == ModifierKeys.Control && e.Key is >= Key.D1 and <= Key.D9 && e.Key - Key.D1 < _nav.Count) OpenScreen(_nav[e.Key - Key.D1].Tab);
+        else if (keys == ModifierKeys.Control && e.Key == Key.F) FocusSearch();
         else if (keys == ModifierKeys.None && e.Key == Key.F5) CheckNow(current);
         else return;
         e.Handled = true;
@@ -522,6 +671,8 @@ public sealed class MainWindow : Window
     {
         _results.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         _tabs.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        _scope.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        MarkNav();
         UpdateTools();
     }
 
@@ -627,8 +778,11 @@ public sealed class MainWindow : Window
         var any = _map.ProjectId is not null;
         _main.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         _welcome.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        _navList.IsEnabled = _projects.IsEnabled = any;
         ApplyPanels();
         ShowSelection();
+        MarkNav();
+        CountNav();
         if (!any) return;
         if (_results.Visibility == Visibility.Visible) RunSearch();
         else ReloadTab();

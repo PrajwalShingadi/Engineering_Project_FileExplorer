@@ -177,7 +177,7 @@ public sealed class PlacesPanel : DockPanel
     private Button PlaceButton(Place place)
     {
         var content = new DockPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
-        var sign = new TextBlock { Text = place.Sign, Width = 20, Foreground = Ui.Colour("Accent"), FontSize = 13, VerticalAlignment = VerticalAlignment.Top };
+        var sign = new TextBlock { Text = place.Sign, Width = 20, Foreground = Ui.Colour("Muted"), FontSize = 13, VerticalAlignment = VerticalAlignment.Top };
         Dock(content, sign, System.Windows.Controls.Dock.Left);
         var words = new StackPanel();
         words.Children.Add(new TextBlock { Text = place.Name, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -189,7 +189,7 @@ public sealed class PlacesPanel : DockPanel
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - Math.Clamp(used, 0, 1), GridUnitType.Star) });
             bar.Children.Add(new Border { Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(2) });
             Grid.SetColumnSpan(bar.Children[0], 2);
-            var fill = new Border { Background = used > 0.9 ? Ui.Colour("LateInk") : Ui.Colour("Accent"), CornerRadius = new CornerRadius(2) };
+            var fill = new Border { Background = used > 0.9 ? Ui.Colour("LateInk") : Ui.Colour("Meter"), CornerRadius = new CornerRadius(2) };
             bar.Children.Add(fill);
             words.Children.Add(bar);
         }
@@ -214,7 +214,7 @@ public sealed class PlacesPanel : DockPanel
             .OrderByDescending(b => ((string)b.Tag).Length).FirstOrDefault();
         foreach (var b in _places.Children.OfType<Button>())
         {
-            b.Background = b == best ? Ui.Colour("AccentSoft") : Brushes.Transparent;
+            b.Background = b == best ? Ui.Colour("Chosen") : Brushes.Transparent;
             b.FontWeight = b == best ? FontWeights.SemiBold : FontWeights.Normal;
             b.Foreground = b == best ? Ui.Colour("Ink") : Ui.Colour("Muted");
         }

@@ -10,7 +10,7 @@ public sealed class TimeCard : Border
 {
     private readonly Session _session;
     private readonly ComboBox _period = new() { Width = 120, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly TextBlock _total = new() { FontSize = 21, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly TextBlock _total = new() { FontSize = 24, FontFamily = Ui.Font("DisplayFont"), VerticalAlignment = VerticalAlignment.Bottom };
     private readonly TextBlock _share = Ui.Muted("", 12);
     private readonly ContentControl _bar = new();
     private readonly StackPanel _rows = new();
@@ -91,7 +91,7 @@ public sealed class TimeCard : Border
         var share = capacity > 0 ? 100 * minutes / 60.0 / capacity : 0;
         _total.Text = minutes == 0 ? "0 h" : TimeService.Hours(minutes);
         _share.Text = $"{share:0}% of {capacity:0.#} h working time  ·  {Glance.Count(totals.Count, "item", "items")}";
-        _bar.Content = Glance.Bar(share, Ui.Colour("Accent"), 6);
+        _bar.Content = Glance.Bar(share, Ui.Colour("Meter"), 6);
         _hours.Content = $"{t.HoursPerWeek:0.##} h a week…";
 
         var names = t.Projects.List().ToDictionary(p => p.Id, p => p.Name);

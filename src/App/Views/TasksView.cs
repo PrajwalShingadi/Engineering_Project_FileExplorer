@@ -449,7 +449,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
 
     private void Mark()
     {
-        foreach (var (id, row) in _rows) row.Background = id == _selected ? Ui.Colour("AccentSoft") : Brushes.Transparent;
+        foreach (var (id, row) in _rows) row.Background = id == _selected ? Ui.Colour("Chosen") : Brushes.Transparent;
     }
 
     /// <summary>Up and Down move through the list, Space ticks a task off, Enter edits its title, Delete deletes it.</summary>
@@ -609,7 +609,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         {
             _detailClock = new TextBlock
             {
-                Text = TimeActions.Elapsed(_running), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Accent"),
+                Text = TimeActions.Elapsed(_running), FontSize = 24, FontFamily = Ui.Font("MonoFont"), Foreground = Ui.Colour("Accent"),
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 8)
             };
             top.Children.Add(_detailClock);
@@ -762,7 +762,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
             var line = new TextBlock
             {
                 Text = f.FileName + (f.Status == ItemStatus.Missing ? " (Missing)" : ""), FontSize = 12.5, Cursor = Cursors.Hand,
-                Foreground = f.Status == ItemStatus.Missing ? Ui.Colour("Muted") : Ui.Colour("Accent"), TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = f.Status == ItemStatus.Missing ? Ui.Colour("Muted") : Ui.Colour("Ink"), TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = "Open " + f.CurrentPath, Margin = new Thickness(0, 1, 0, 1)
             };
             line.MouseLeftButtonUp += (_, _) => Ui.Try(() => Ui.Open(f.CurrentPath));

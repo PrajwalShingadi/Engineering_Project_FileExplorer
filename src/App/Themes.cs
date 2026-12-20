@@ -73,7 +73,7 @@ public static class Themes
     public static void Choose(ThemeChoice choice)
     {
         Choice = choice;
-        Apply(Wanted(choice));
+        Apply(Wanted(choice), true); // also when the colours stay: what shows the choice must follow
     }
 
     /// <summary>Whether Windows is set to show apps dark.</summary>

@@ -9,7 +9,7 @@ namespace ProjectFileTracker.Desktop;
 public sealed class ProgressView : DockPanel, IProjectView, ISelects
 {
     private readonly Session _session;
-    private readonly TextBlock _percent = new() { FontSize = 34, FontWeight = FontWeights.SemiBold };
+    private readonly TextBlock _percent = new() { FontSize = 40, FontFamily = Ui.Font("DisplayFont") };
     private readonly ContentControl _bar = new();
     private readonly WrapPanel _state = new() { Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBlock _summary = Ui.Muted("", 12);
@@ -81,7 +81,7 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         var behind = p.Behind > 0;
         _percent.Text = $"{p.Percent:0.#}%";
         _percent.Foreground = behind ? Glance.LateInk : Ui.Colour("Ink");
-        _bar.Content = Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Accent"), 10, p.Planned);
+        _bar.Content = Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Meter"), 10, p.Planned);
 
         _state.Children.Clear();
         if (p.Planned is { } planned)
@@ -206,8 +206,8 @@ public sealed class ProgressView : DockPanel, IProjectView, ISelects
         foreach (var (id, row) in _rows)
         {
             var on = id == _selected;
-            row.Background = on ? Ui.Colour("AccentSoft") : Brushes.Transparent;
-            row.BorderBrush = on ? Ui.Colour("Accent") : Ui.Colour("Line");
+            row.Background = on ? Ui.Colour("Chosen") : Brushes.Transparent;
+            row.BorderBrush = on ? Ui.Colour("Ink") : Ui.Colour("Line");
         }
     }
 

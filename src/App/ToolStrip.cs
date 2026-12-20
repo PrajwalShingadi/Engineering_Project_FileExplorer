@@ -17,7 +17,7 @@ public sealed class ToolStrip : Border
     public ToggleButton Details { get; }
     public ToggleButton Places { get; }
 
-    /// <param name="end">Shown at the right end, after a divider: the light and dark switch.</param>
+    /// <param name="end">Shown at the right end: the running timer.</param>
     public ToolStrip(Action newMenu, Action cut, Action copy, Action paste, Action rename, Action delete, Action<bool> details, Action<bool> places,
         UIElement end)
     {
@@ -54,7 +54,6 @@ public sealed class ToolStrip : Border
         }
         var bar = new DockPanel();
         Ui.Dock(bar, end, System.Windows.Controls.Dock.Right);
-        Ui.Dock(bar, Divider(), System.Windows.Controls.Dock.Right);
         Ui.Dock(bar, Details, System.Windows.Controls.Dock.Right);
         Ui.Dock(bar, Places, System.Windows.Controls.Dock.Right);
         bar.Children.Add(left);

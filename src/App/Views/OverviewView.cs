@@ -10,7 +10,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
     private sealed record DateRow(long Id, string Date, string What, string File, string State, string Recorded);
 
     private readonly Session _session;
-    private readonly TextBlock _name = new() { FontSize = 20, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _name = new() { FontSize = 30, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _description = Ui.Muted("", 13);
     private readonly TextBlock _facts = Ui.Muted("", 12);
     private readonly TextBlock _warning = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -45,6 +45,8 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         _description.Margin = new Thickness(0, 2, 0, 0);
         _facts.TextWrapping = TextWrapping.Wrap;
         _facts.Margin = new Thickness(0, 6, 0, 0);
+        _facts.FontFamily = Ui.Font("MonoFont");
+        _facts.FontSize = 11.5;
         var words = new StackPanel();
         words.Children.Add(_name);
         words.Children.Add(_description);
@@ -57,11 +59,14 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         var head = new DockPanel();
         Ui.Dock(head, _buttons, System.Windows.Controls.Dock.Right);
         head.Children.Add(words);
-        var summary = Ui.Card(head);
-        summary.Margin = new Thickness(0, 0, 0, 12);
+        // The name stands on the page in the serif, like the title of a drawing; the tiles follow in one card.
+        _name.FontFamily = Ui.Font("DisplayFont");
+        head.Margin = new Thickness(2, 0, 0, 16);
+        var strip = Ui.Card(_tiles, 0);
+        strip.Margin = new Thickness(0, 0, 0, 12);
         var top = new StackPanel();
-        top.Children.Add(summary);
-        top.Children.Add(_tiles);
+        top.Children.Add(head);
+        top.Children.Add(strip);
         Ui.Dock(this, top, System.Windows.Controls.Dock.Top);
 
         _projectPart = ProjectPart();
@@ -233,7 +238,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.Children.Add(new TextBlock { Text = row.Project.Name, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = row.Project.RootPath });
-            var bar = Glance.Bar(p.Percent, late ? Glance.LateInk : Ui.Colour("Accent"), 6, p.Planned);
+            var bar = Glance.Bar(p.Percent, late ? Glance.LateInk : Ui.Colour("Meter"), 6, p.Planned);
             bar.VerticalAlignment = VerticalAlignment.Center;
             bar.Margin = new Thickness(8, 0, 6, 0);
             Grid.SetColumn(bar, 1);
@@ -275,7 +280,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
             : p.Milestones.Count > 0 ? "From milestones and their tasks" : p.Basis;
         var progress = Glance.Tile($"{p.Percent:0.#}%", "Progress", progressDetail, behind ? Glance.LateInk : null,
             () => _session.Go(project.Id, TargetType.Milestone, 0));
-        ((StackPanel)progress.Child).Children.Insert(2, Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Accent"), 6, p.Planned));
+        ((StackPanel)progress.Child).Children.Insert(2, Glance.Bar(p.Percent, behind ? Glance.LateInk : Ui.Colour("Meter"), 6, p.Planned));
 
         var taskDetail = s.OpenTasks == 0 && s.DoneTasks == 0 ? "No tasks yet" : TaskLine(s.OverdueTasks, s.DueThisWeek, s.DoneTasks);
         var tasks = Glance.Tile(s.OpenTasks.ToString(), s.OpenTasks == 1 ? "Open task" : "Open tasks", taskDetail,
@@ -314,18 +319,7 @@ public sealed class OverviewView : DockPanel, IProjectView, IAllProjects, ISelec
         PlaceTiles(new[] { progress, tasks, next, mails, time });
     }
 
-    private void PlaceTiles(Border[] tiles)
-    {
-        _tiles.Children.Clear();
-        _tiles.ColumnDefinitions.Clear();
-        for (var i = 0; i < tiles.Length; i++)
-        {
-            _tiles.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            Grid.SetColumn(tiles[i], i);
-            if (i == tiles.Length - 1) tiles[i].Margin = new Thickness(0, 0, 0, 12);
-            _tiles.Children.Add(tiles[i]);
-        }
-    }
+    private void PlaceTiles(Border[] tiles) => Glance.Strip(_tiles, tiles);
 
     /// <summary>Late and near tasks, late milestones, milestones ready to be marked reached, and mails without details.</summary>
     private void ShowAttention(StackPanel list, List<AttentionItem> items, bool withProject)

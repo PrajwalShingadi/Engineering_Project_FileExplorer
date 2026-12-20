@@ -22,7 +22,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
     private readonly Session _session;
     private readonly Dictionary<Range, RadioButton> _ranges = new();
     private readonly TextBlock _label = new() { FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly TextBlock _total = new() { FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly TextBlock _total = new() { FontSize = 30, FontFamily = Ui.Font("DisplayFont"), VerticalAlignment = VerticalAlignment.Bottom };
     private readonly TextBlock _share = Ui.Muted("", 12);
     private readonly Button _hours;
     private readonly ContentControl _bar = new();
@@ -215,7 +215,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
         _total.Text = minutes == 0 ? "0 h" : TimeService.Hours(minutes);
         _share.Text = $"{share:0}% of {capacity:0.#} h working time  ·  {Glance.Count(TimeService.WorkingDays(from, to), "working day", "working days")}" +
                       $"  ·  {Glance.Count(_list.Count, "entry", "entries")}";
-        _bar.Content = Glance.Bar(share, Ui.Colour("Accent"), 6);
+        _bar.Content = Glance.Bar(share, Ui.Colour("Meter"), 6);
         _hours.Content = $"{t.HoursPerWeek:0.##} h a week…";
 
         _main.Content = _range switch
@@ -328,7 +328,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
             if (day != _day && day != Today) continue;
             var band = new Border
             {
-                Background = Ui.Colour(day == _day ? "AccentSoft" : "LineSoft"), CornerRadius = new CornerRadius(6), Margin = new Thickness(2, 0, 2, 0)
+                Background = Ui.Colour(day == _day ? "Chosen" : "LineSoft"), CornerRadius = new CornerRadius(6), Margin = new Thickness(2, 0, 2, 0)
             };
             Grid.SetRowSpan(band, grid.RowDefinitions.Count);
             Panel.SetZIndex(band, -1);
@@ -373,7 +373,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
             {
                 Child = inside, Height = 46, Margin = new Thickness(2), Padding = new Thickness(7, 4, 7, 4), CornerRadius = new CornerRadius(8),
                 Background = minutes > 0 ? Heat(minutes, false) : Ui.Colour(weekend ? "Canvas" : "LineSoft"),
-                BorderBrush = chosen ? Ui.Colour("Accent") : Brushes.Transparent, BorderThickness = new Thickness(1.5),
+                BorderBrush = chosen ? Ui.Colour("Ink") : Brushes.Transparent, BorderThickness = new Thickness(1.5),
                 Cursor = Cursors.Hand, ToolTip = $"{day.ToString("dddd d MMMM", Words)}: {(minutes > 0 ? TimeService.Hours(minutes) : "nothing logged")}"
             };
             var d = day;
@@ -466,7 +466,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
             Put(table, Small(future && month.Minutes == 0 ? "" : $"{month.Percent:0}%", "Ink", TextAlignment.Right, true), 4, c);
             Put(table, Small(future ? "" : $"{month.YearPercent:0}%", "Muted", TextAlignment.Right), 5, c);
             if (first != thisMonth) continue;
-            var band = new Border { Background = Ui.Colour("AccentSoft"), CornerRadius = new CornerRadius(6) };
+            var band = new Border { Background = Ui.Colour("Chosen"), CornerRadius = new CornerRadius(6) };
             Grid.SetRowSpan(band, labels.Length);
             Panel.SetZIndex(band, -1);
             Put(table, band, 0, c);

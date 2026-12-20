@@ -80,10 +80,12 @@ public sealed class MapCanvas : FrameworkElement
 
     private FormattedText Text(string text, int style, Brush brush)
     {
-        var weight = style switch { ProjectText => FontWeights.Bold, FolderText or BadgeText => FontWeights.SemiBold, _ => FontWeights.Normal };
-        var size = style switch { ProjectText => 14.0, BadgeText => 11.0, _ => 13.0 };
+        // The project in the serif, like the title of a drawing; folders and files in the UI font; labels in monospace.
+        var weight = style switch { FolderText => FontWeights.SemiBold, _ => FontWeights.Normal };
+        var size = style switch { ProjectText => 16.5, BadgeText => 10.5, _ => 13.0 };
+        var font = style switch { ProjectText => "DisplayFont", BadgeText => "MonoFont", _ => "UiFont" };
         return new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(Ui.Font("UiFont"), FontStyles.Normal, weight, FontStretches.Normal), size, brush,
+            new Typeface(Ui.Font(font), FontStyles.Normal, weight, FontStretches.Normal), size, brush,
             VisualTreeHelper.GetDpi(this).PixelsPerDip)
         {
             MaxTextWidth = TextLimit, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis
@@ -99,14 +101,15 @@ public sealed class MapCanvas : FrameworkElement
 
     private static IEnumerable<(string Text, string Back, string Ink)> Badges(MapBranch b)
     {
-        if (b.IsProject) yield return ($"{b.Percent:0}%", "LineSoft", "Muted");
+        // Plain figures in monospace, as labels on a drawing; only what needs a look gets a coloured chip.
+        if (b.IsProject) yield return ($"{b.Percent:0}%", "", "Muted");
         // Every folder says how many items are inside it, open or closed.
         if (b.Entry is { IsFolder: true, Missing: false } && (b.IsProject || b.Entry.Id is not null))
-            yield return (b.Inside == 1 ? "1 item" : $"{b.Inside} items", "LineSoft", "Muted");
+            yield return (b.Inside == 1 ? "1 item" : $"{b.Inside} items", "", "Faint");
         if (b.IsProject)
         {
             if (b.Questions > 0) yield return ($"{b.Questions} to confirm", "WarnSoft", "WarnInk");
-            if (b.HiddenMissing > 0) yield return ($"{b.HiddenMissing} missing hidden", "LineSoft", "Faint");
+            if (b.HiddenMissing > 0) yield return ($"{b.HiddenMissing} missing hidden", "", "Faint");
         }
         if (b.Entry.Notes > 0) yield return (b.Entry.Notes == 1 ? "1 note" : $"{b.Entry.Notes} notes", "AccentSoft", "AccentDark");
         if (b.Entry.Missing) yield return ("Missing", "WarnSoft", "WarnInk");
@@ -115,13 +118,14 @@ public sealed class MapCanvas : FrameworkElement
 
     private double NodeWidth(MapBranch b) =>
         8 + (b.Entry.IsFolder ? 18 : 0) + 18 + 8 + TextWidth(b.Entry.Name, StyleOf(b)) + 8
-        + Badges(b).Sum(badge => TextWidth(badge.Text, BadgeText) + 14 + 6);
+        + Badges(b).Sum(badge => TextWidth(badge.Text, BadgeText) + (badge.Back.Length > 0 ? 14 : 2) + 6);
 
     // ---- drawing ----
 
     protected override void OnRender(DrawingContext dc)
     {
-        dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize)); // so that empty space can be dragged
+        // A drafting dot grid under the map. Filling the whole area also lets empty space be dragged.
+        dc.DrawRectangle(Dots(), null, new Rect(RenderSize));
         if (_layout.Nodes.Count == 0) return;
         var from = (int)Math.Floor((_inSight.Top - TopSpace) / RowHeight) - 1;
         var to = (int)Math.Ceiling((_inSight.Bottom - TopSpace) / RowHeight) + 1;
@@ -136,6 +140,23 @@ public sealed class MapCanvas : FrameworkElement
     }
 
     private static double Middle(Rect r) => r.Y + r.Height / 2;
+
+    private (Color Colour, DrawingBrush Brush)? _dots;
+
+    /// <summary>A dot every 22 points, in the colour of a soft line. Made again when the theme changes that colour.</summary>
+    private DrawingBrush Dots()
+    {
+        var colour = ((SolidColorBrush)Ui.Colour("Wire")).Color;
+        if (_dots is { } made && made.Colour == colour) return made.Brush;
+        var dot = new SolidColorBrush(Color.FromArgb(0x90, colour.R, colour.G, colour.B));
+        var tile = new DrawingGroup();
+        tile.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 22, 22))));
+        tile.Children.Add(new GeometryDrawing(dot, null, new EllipseGeometry(new Point(11, 11), 1, 1)));
+        var brush = new DrawingBrush(tile) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 22, 22), ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.None };
+        brush.Freeze();
+        _dots = (colour, brush);
+        return brush;
+    }
 
     /// <summary>
     /// The lines from a node to its branches: straight across to the first one, and a trunk down to the last.
@@ -174,10 +195,13 @@ public sealed class MapCanvas : FrameworkElement
         var branch = _layout.Nodes[i].Branch;
         var r = Place(i);
         var y = Middle(r);
-        if (i == _dropTarget) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 2.5), r, 8, 8);
-        else if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 1.5), r, 8, 8);
-        else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
-        else if (branch.IsProject) dc.DrawRoundedRectangle(Ui.Colour("Canvas"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
+        // Projects and folders are nodes with an edge, as in a diagram; files are plain leaves until pointed at.
+        // What is chosen is grey with an ink edge; only a drop target is red.
+        if (i == _dropTarget) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 2), r, 8, 8);
+        else if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("Chosen"), new Pen(Ui.Colour("Ink"), 1.5), r, 8, 8);
+        else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Wire"), 1), r, 8, 8);
+        else if (branch.IsProject) dc.DrawRoundedRectangle(Ui.Colour("Raised"), new Pen(Ui.Colour("Wire"), 1.2), r, 8, 8);
+        else if (branch.Entry.IsFolder) dc.DrawRoundedRectangle(Ui.Colour("Raised"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
 
         var x = r.X + 8;
         if (branch.Entry.IsFolder)
@@ -202,10 +226,11 @@ public sealed class MapCanvas : FrameworkElement
         x += TextWidth(branch.Entry.Name, StyleOf(branch)) + 8;
         foreach (var (text, back, ink) in Badges(branch))
         {
-            var width = TextWidth(text, BadgeText) + 14;
-            dc.DrawRoundedRectangle(Ui.Colour(back), null, new Rect(x, y - 8.5, width, 17), 8.5, 8.5);
+            var chip = back.Length > 0;
+            var width = TextWidth(text, BadgeText) + (chip ? 14 : 2);
+            if (chip) dc.DrawRoundedRectangle(Ui.Colour(back), null, new Rect(x, y - 8.5, width, 17), 5, 5);
             var label = Text(text, BadgeText, Ui.Colour(ink));
-            dc.DrawText(label, new Point(x + 7, y - label.Height / 2));
+            dc.DrawText(label, new Point(x + (chip ? 7 : 1), y - label.Height / 2));
             x += width + 6;
         }
     }
