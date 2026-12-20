@@ -1067,6 +1067,19 @@ public static class Program
     private static void Watchdog()
     {
         System.Threading.Interlocked.Exchange(ref _pumped, Environment.TickCount64);
+        // The work the window's thread is doing, innermost last, so that a hang can say where it is.
+        var running = new List<DispatcherOperation>();
+        var hooks = Dispatcher.CurrentDispatcher.Hooks;
+        hooks.OperationStarted += (_, e) => { lock (running) running.Add(e.Operation); };
+        hooks.OperationCompleted += (_, e) => { lock (running) running.Remove(e.Operation); };
+        hooks.OperationAborted += (_, e) => { lock (running) running.Remove(e.Operation); };
+        var method = typeof(DispatcherOperation).GetField("_method", BindingFlags.NonPublic | BindingFlags.Instance);
+        string Describe(DispatcherOperation op)
+        {
+            if (method?.GetValue(op) is not Delegate d) return op.Priority + " (unknown)";
+            var target = d.Target is null ? "" : $" on {d.Target.GetType().FullName}";
+            return $"{op.Priority}: {d.Method.DeclaringType?.FullName}.{d.Method.Name}{target}";
+        }
         new System.Threading.Thread(() =>
         {
             while (true)
@@ -1074,6 +1087,7 @@ public static class Program
                 System.Threading.Thread.Sleep(5000);
                 if (Environment.TickCount64 - System.Threading.Interlocked.Read(ref _pumped) < 90_000) continue;
                 Console.WriteLine("HANG     the window's thread has not come back for 90 s.");
+                lock (running) foreach (var op in running) Console.WriteLine("HANG     in " + Describe(op));
                 string[] seen;
                 try { seen = Problems.ToArray(); } catch (Exception e) { seen = new[] { "(could not read the problems: " + e.Message + ")" }; }
                 foreach (var problem in seen.Distinct().Take(10)) Console.WriteLine("PROBLEM  " + problem);
@@ -1190,6 +1204,7 @@ public static class Program
         File.SetLastWriteTimeUtc(kept, DateTime.UtcNow.AddMinutes(-5)); // test data only: saved a while ago
         using (new FileStream(kept, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
+            Console.WriteLine("MAILS    a mail is kept open; waiting for it to appear");
             for (waited = 0; waited < 150 && Field<Dictionary<long, Border>>(view, "_bubbles").Count == before + 1; waited++) Pump(100);
             if (Field<Dictionary<long, Border>>(view, "_bubbles").Count != before + 2)
                 Problems.Add("A mail kept open by another program did not appear on the timeline.");
