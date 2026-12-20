@@ -184,6 +184,22 @@
     <Color x:Key="Heat3.Light">#A8300A</Color>
     <Color x:Key="Heat3.Dark">#5C1A07</Color>
 
+    <!-- Drawn folders: the back plate with the tab -->
+    <Color x:Key="FolderBack.Light">#C9CCD3</Color>
+    <Color x:Key="FolderBack.Dark">#2E2E34</Color>
+    <!-- Drawn folders: the front plate at the top -->
+    <Color x:Key="FolderTop.Light">#E4E6EB</Color>
+    <Color x:Key="FolderTop.Dark">#46464D</Color>
+    <!-- Drawn folders: the front plate at the foot -->
+    <Color x:Key="FolderBottom.Light">#D3D6DC</Color>
+    <Color x:Key="FolderBottom.Dark">#323238</Color>
+    <!-- Drawn folders: the sheet that shows when a folder holds files -->
+    <Color x:Key="Paper.Light">#FFFFFF</Color>
+    <Color x:Key="Paper.Dark">#D9D9DE</Color>
+    <!-- Drawn folders: the lines on the sheet -->
+    <Color x:Key="PaperLine.Light">#D5D7DC</Color>
+    <Color x:Key="PaperLine.Dark">#A9A9B0</Color>
+
     <SolidColorBrush x:Key="Canvas" Color="{StaticResource Canvas.Light}"/>
     <SolidColorBrush x:Key="Surface" Color="{StaticResource Surface.Light}"/>
     <SolidColorBrush x:Key="Raised" Color="{StaticResource Raised.Light}"/>
@@ -242,6 +258,11 @@
     <SolidColorBrush x:Key="Heat1" Color="{StaticResource Heat1.Light}"/>
     <SolidColorBrush x:Key="Heat2" Color="{StaticResource Heat2.Light}"/>
     <SolidColorBrush x:Key="Heat3" Color="{StaticResource Heat3.Light}"/>
+    <SolidColorBrush x:Key="FolderBack" Color="{StaticResource FolderBack.Light}"/>
+    <SolidColorBrush x:Key="FolderTop" Color="{StaticResource FolderTop.Light}"/>
+    <SolidColorBrush x:Key="FolderBottom" Color="{StaticResource FolderBottom.Light}"/>
+    <SolidColorBrush x:Key="Paper" Color="{StaticResource Paper.Light}"/>
+    <SolidColorBrush x:Key="PaperLine" Color="{StaticResource PaperLine.Light}"/>
 
     <FontFamily x:Key="UiFont">./Fonts/Geist/#Geist, Segoe UI</FontFamily>
     <!-- The fonts come with the app (src/App/Fonts, SIL Open Font License), so they look the same on every PC.
