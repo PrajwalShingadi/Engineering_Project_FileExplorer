@@ -646,6 +646,25 @@ public static class Program
         tabs.SelectedIndex = 0;
         Pump();
         Console.WriteLine("THEME    light and dark switched while open");
+        ShootGallery();
+    }
+
+    /// <summary>Every chart with sample numbers, light and dark: the whole page, not only what fits in the window.</summary>
+    private static void ShootGallery()
+    {
+        foreach (var (choice, name) in new[] { (ThemeChoice.Light, "50 chart gallery"), (ThemeChoice.Dark, "51 dark chart gallery") })
+        {
+            Themes.Choose(choice);
+            var gallery = ChartGallery.Open();
+            Pump();
+            var page = Find<ScrollViewer>(gallery).FirstOrDefault()?.Content as FrameworkElement ?? (FrameworkElement)gallery.Content;
+            Pump();
+            SaveElement(page, name, gallery.Background ?? Brushes.White);
+            gallery.Close();
+            Pump();
+        }
+        Themes.Choose(ThemeChoice.Light);
+        Pump();
     }
 
     /// <summary>A project whose Emails folder was deleted and whose mails are in "Email": the mails are still found.</summary>
