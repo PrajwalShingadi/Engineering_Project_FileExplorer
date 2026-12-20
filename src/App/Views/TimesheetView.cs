@@ -203,7 +203,8 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
         _list = t.Time.Entries(_project?.Id, from, to, _everything);
         _label.Text = _range switch
         {
-            Range.Week => $"Week {ISOWeek.GetWeekOfYear(from.ToDateTime(TimeOnly.MinValue))}  ·  {from.ToString("d MMM", Words)} – {to.ToString("d MMM yyyy", Words)}",
+            Range.Week => $"Week {ISOWeek.GetWeekOfYear(from.ToDateTime(TimeOnly.MinValue))}  ·  " +
+                          (from.Month == to.Month ? $"{from.Day}–{to.ToString("d MMM yyyy", Words)}" : $"{from.ToString("d MMM", Words)} – {to.ToString("d MMM yyyy", Words)}"),
             Range.Month => from.ToString("MMMM yyyy", Words),
             _ => from.Year.ToString(Words),
         };
