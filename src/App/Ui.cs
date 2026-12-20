@@ -119,7 +119,7 @@ public static class Ui
         CornerRadius = new CornerRadius(10), Padding = new Thickness(3)
     };
 
-    /// <summary>A white rounded panel.</summary>
+    /// <summary>A rounded panel in the surface colour.</summary>
     public static Border Card(UIElement content, double padding = 16) => new()
     {
         Background = Colour("Surface"), BorderBrush = Colour("Line"), BorderThickness = new Thickness(1),

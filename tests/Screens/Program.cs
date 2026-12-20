@@ -589,8 +589,9 @@ public static class Program
             Pump();
             if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasks) tasks.Select(t.Tasks.List(project.Id).First().Id);
             Pump();
-            var left = Find<Border>(window).Where(b => b.IsVisible && b.Background is SolidColorBrush s && s.Color == light).Take(3).ToList();
-            foreach (var b in left) Problems.Add($"{names[i]}: a panel stayed light ({b.Child?.GetType().Name ?? "empty"}).");
+            var left = Find<Border>(window).Where(b => b.IsVisible && b.Background is SolidColorBrush s && s.Color == light)
+                .Select(Describe).Distinct().Take(6).ToList();
+            foreach (var where in left) Problems.Add($"{names[i]}: a panel stayed light ({where}).");
             Save(window, names[i]);
         }
         Dialog(app, window, "47 dark log time window", () => TimeActions.Log(Field<Session>(window, "_session"), t.Tasks.List(project.Id).First().Id, project.Id));
@@ -1170,6 +1171,18 @@ public static class Program
 
     internal static void Call(object owner, string name, params object?[] arguments) =>
         owner.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(owner, arguments);
+
+    /// <summary>Where a border sits, for a problem report: its own content, the parents above it, and whether its brush can change.</summary>
+    private static string Describe(Border b)
+    {
+        var path = new List<string> { b.Child?.GetType().Name ?? "empty" };
+        DependencyObject? at = b;
+        for (var up = 0; up < 6 && (at = VisualTreeHelper.GetParent(at!)) is not null; up++)
+            path.Add(at is FrameworkElement { Name.Length: > 0 } named ? $"{at.GetType().Name} {named.Name}" : at.GetType().Name);
+        var templated = b.TemplatedParent is null ? "" : $", in the template of {b.TemplatedParent.GetType().Name}";
+        var brush = b.Background is { IsFrozen: true } ? "fixed brush" : "brush that can change";
+        return $"{string.Join(" < ", path)}{templated}, {b.ActualWidth:0}x{b.ActualHeight:0}, {brush}";
+    }
 
     internal static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
     {

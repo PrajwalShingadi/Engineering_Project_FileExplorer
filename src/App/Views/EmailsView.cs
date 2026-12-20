@@ -450,7 +450,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
                     var on = name == _chosen;
                     swatch.BorderBrush = on ? Ui.Colour("Ink") : Brushes.Transparent;
                     swatch.BorderThickness = new Thickness(on ? 3 : 0);
-                    swatch.Child = on ? new TextBlock { Text = "✓", Foreground = Brushes.White, FontWeight = FontWeights.Bold,
+                    swatch.Child = on ? new TextBlock { Text = "✓", Foreground = Ui.Colour("OnAccent"), FontWeight = FontWeights.Bold,
                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null;
                 }
             }

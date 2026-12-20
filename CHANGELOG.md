@@ -3,6 +3,20 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.2 (20 December 2026)
+- **Excel export.** On the Timesheet, **Export** saves the week, month or year shown, the day chosen, all time logged,
+  or dates you choose, as an Excel workbook (.xlsx). It has a summary, every entry, the tasks by day (for up to a
+  month), and the time per task, per day and per month. Hours are numbers and totals are formulas, so the workbook
+  can be sorted, filtered and summed. The app asks where to save it, starting in Documents, and never overwrites a
+  file. **Copy** moved into the same menu.
+- **Light and dark.** The app follows the Windows setting for apps, and switches at once when Windows does. The sun
+  or moon at the right end of the toolbar chooses: as Windows is set, light or dark. The title bar follows too.
+- **New look** ("Drafting table", see `docs/ui_style.md`): indigo for what can be done, tabs with icons in a groove,
+  menus, lists and tips that float with a soft shadow, a check box and a date box of the app's own, and tiles with
+  what they count on top and the figure under it. Text colours meet 4.5 to 1 in both themes.
+- **Timesheet.** The days of the week share the width and are tinted by how full they were. The year fills the card.
+- **Fixed:** the Time this week tiles on the Overview had shown today's time since 3.1.
+
 ## 3.1 (20 December 2026)
 - **Timesheet tab.** The time log of the selected project, or of everything with All projects. **Week**: one row per
   task, one column per day, with the totals of each day and the working time to compare. **Month**: a calendar with

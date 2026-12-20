@@ -509,3 +509,23 @@ What the reference has, and what was taken [PROPOSED]:
 - Not taken: project codes and activity codes, billable or internal, JSON backup and import (the app keeps its own
   database and backups), and the AI assistant (the app makes no network calls).
 - Holidays and leave are not taken off the working time. Open whether they are needed.
+
+## 30. Excel export and the look (1.1)
+
+Requested by the user after using 3.1 [CONFIRMED]: export the timesheet to Excel, as the reference tool exported its
+time; follow the Windows light or dark setting; a full upgrade of the look, with a style document.
+
+- Export [PROPOSED]: the reference wrote CSV of this week, of everything, or of a range. The app writes an .xlsx
+  workbook instead, so that dates, hours and sums arrive as real values in any language of Excel. Periods: the week,
+  month or year shown, the chosen day, all time logged, or two dates chosen. Sheets: Summary, Entries, Grid (tasks by
+  day, up to 31 days), By task, By day, By month (when more than one month). Written by the app itself (no package).
+  Saved where the user says, starting in Documents; a name already taken is refused, because the app never overwrites
+  a file. Copy as tab-separated rows stays, in the Export menu.
+- Light and dark [CONFIRMED]: follows the Windows app mode, live. A choice of as Windows is set, light or dark, kept
+  in `theme.txt` next to the database. The title bar follows. The calendar of a date box, message boxes and the Save
+  as window keep the Windows look.
+- The look [PROPOSED]: "Drafting table", described in `docs/ui_style.md` with every colour in both themes, the type
+  scale, spacing, corners, parts and rules. Text meets 4.5 to 1 in both themes. The same guide is kept as a design
+  system page. Pinterest boards named by the user could not be opened from the build machine, so the direction is
+  the app's own; the user can share pictures of pins to steer it.
+- Still open: whether holidays and leave come off the working time; whether exports need project or activity codes.

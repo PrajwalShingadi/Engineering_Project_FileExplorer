@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 3.1. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 3.2. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -85,10 +85,16 @@ If the build fails, send `build-log.txt`.
 7. **Timesheet**: the time logged, as a week (tasks by day, with the totals of each day), a month (a calendar with
    the hours of each day) or a year (every day as a small square, and the utilization of each month: time logged
    against the working time, also for the year so far). The arrows and **Today** move between periods. Click a day to
-   see its entries below, and delete a wrong one there. **Log time…** logs on the chosen day. **Copy** puts the
-   entries on the clipboard as rows (date, start, end, project, task, hours, note) for Excel or a timesheet. Working
-   time is your working week spread over Monday to Friday; holidays and leave are not taken off.
+   see its entries below, and delete a wrong one there. **Log time…** logs on the chosen day. **Export** saves the
+   period, the chosen day, all time or dates you choose as an Excel workbook (summary, entries, tasks by day, and
+   time per task, day and month); it never overwrites a file. Export also copies the entries as rows for pasting.
+   Working time is your working week spread over Monday to Friday; holidays and leave are not taken off.
 8. **Review matches** appears at the top when the app is not sure two files are the same.
+
+## Light and dark
+The app follows Windows (Settings, Personalization, Colors, "Choose your app mode") and switches when Windows does.
+To choose yourself, click the sun or moon at the right end of the toolbar: as Windows is set, light or dark.
+The look is described in `docs/ui_style.md`.
 
 ## The toolbar
 - **New**: a folder, Word document, Excel workbook or text document in the selected folder, a new project, or an existing project folder.

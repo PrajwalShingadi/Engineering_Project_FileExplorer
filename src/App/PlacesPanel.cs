@@ -189,7 +189,7 @@ public sealed class PlacesPanel : DockPanel
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - Math.Clamp(used, 0, 1), GridUnitType.Star) });
             bar.Children.Add(new Border { Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(2) });
             Grid.SetColumnSpan(bar.Children[0], 2);
-            var fill = new Border { Background = used > 0.9 ? new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26)) : Ui.Colour("Accent"), CornerRadius = new CornerRadius(2) };
+            var fill = new Border { Background = used > 0.9 ? Ui.Colour("LateInk") : Ui.Colour("Accent"), CornerRadius = new CornerRadius(2) };
             bar.Children.Add(fill);
             words.Children.Add(bar);
         }
