@@ -57,7 +57,7 @@
     <Color x:Key="AccentFill.Dark">#5558E8</Color>
     <!-- The main button under the mouse -->
     <Color x:Key="AccentFillHover.Light">#4338CA</Color>
-    <Color x:Key="AccentFillHover.Dark">#6467F0</Color>
+    <Color x:Key="AccentFillHover.Dark">#4649D8</Color>
     <!-- Text on the main button -->
     <Color x:Key="OnAccent.Light">#FFFFFF</Color>
     <Color x:Key="OnAccent.Dark">#FFFFFF</Color>
@@ -72,12 +72,12 @@
     <Color x:Key="LateInk.Light">#C62828</Color>
     <Color x:Key="LateInk.Dark">#FF8A80</Color>
     <!-- Mails sent, and work done -->
-    <Color x:Key="SentInk.Light">#1E8A4C</Color>
+    <Color x:Key="SentInk.Light">#17753F</Color>
     <Color x:Key="SentInk.Dark">#4ADE80</Color>
     <Color x:Key="SentSoft.Light">#E2F5E9</Color>
     <Color x:Key="SentSoft.Dark">#12301F</Color>
     <!-- Mails received -->
-    <Color x:Key="ReceivedInk.Light">#2563EB</Color>
+    <Color x:Key="ReceivedInk.Light">#1D4ED8</Color>
     <Color x:Key="ReceivedInk.Dark">#7AA7FF</Color>
     <Color x:Key="ReceivedSoft.Light">#E4EDFF</Color>
     <Color x:Key="ReceivedSoft.Dark">#172544</Color>

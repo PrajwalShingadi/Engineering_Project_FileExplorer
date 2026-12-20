@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using Microsoft.Win32;
@@ -9,9 +10,35 @@ namespace ProjectFileTracker.Desktop;
 /// (Canvas) that the screens use. Switching changes the colour inside each brush, so whatever is on screen follows
 /// at once. The app follows the Windows setting for apps (Settings, Personalization, Colors) unless the user chose.
 /// </summary>
+/// <remarks>
+/// WPF freezes every brush put in the application's resources, and a frozen brush cannot change colour. A brush whose
+/// colour is bound to something cannot be frozen, so each brush takes its colour from a <see cref="Paint"/> by binding.
+/// </remarks>
 public static class Themes
 {
     private static readonly List<string> Keys = new();
+    private static readonly Dictionary<string, Paint> Paints = new();
+
+    private sealed class Paint : INotifyPropertyChanged
+    {
+        private Color _color;
+        public Color Color
+        {
+            get => _color;
+            set { _color = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Color))); }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    /// <summary>A brush that follows its paint, and that WPF cannot freeze.</summary>
+    private static SolidColorBrush Live(string name, Color colour)
+    {
+        var paint = new Paint { Color = colour };
+        Paints[name] = paint;
+        var brush = new SolidColorBrush(colour);
+        BindingOperations.SetBinding(brush, SolidColorBrush.ColorProperty, new Binding(nameof(Paint.Color)) { Source = paint, Mode = BindingMode.OneWay });
+        return brush;
+    }
     private static readonly List<WeakReference<Window>> Windows = new();
 
     public static ThemeChoice Choice { get; private set; } = ThemeChoice.Windows;
@@ -31,7 +58,7 @@ public static class Themes
             if (resources.Contains(name + ".Dark") && resources.Contains(name)) Keys.Add(name);
         }
         // Brushes of the app's own, never frozen, so that their colour can change while they are on screen.
-        foreach (var name in Keys) resources[name] = new SolidColorBrush(Value(name, false));
+        foreach (var name in Keys) resources[name] = Live(name, Value(name, false));
         // Parts that WPF draws itself, such as the corner between two scroll bars, take these.
         resources[SystemColors.ControlBrushKey] = resources["Canvas"];
         resources[SystemColors.WindowBrushKey] = resources["Surface"];
@@ -80,9 +107,8 @@ public static class Themes
         foreach (var name in Keys)
         {
             var colour = Value(name, dark);
-            // Something may have frozen a brush (a frozen pen freezes its brush): then it is replaced instead.
-            if (resources[name] is SolidColorBrush { IsFrozen: false } brush) brush.Color = colour;
-            else resources[name] = new SolidColorBrush(colour);
+            if (Paints.TryGetValue(name, out var paint) && resources[name] is SolidColorBrush { IsFrozen: false }) paint.Color = colour;
+            else resources[name] = Live(name, colour); // a brush that was replaced or frozen after all: only what looks it up again follows
         }
         foreach (var window in Open()) TitleBar(window);
         Changed?.Invoke();
