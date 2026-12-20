@@ -81,6 +81,16 @@ public sealed class Tracker : IDisposable
         }
     }
 
+    private string ThemeSetting => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(DatabaseFile))!, "theme.txt");
+
+    /// <summary>Light, dark, or as Windows is set. Follows Windows unless the user chose.</summary>
+    public ThemeChoice Theme
+    {
+        get => File.Exists(ThemeSetting) && Enum.TryParse<ThemeChoice>(File.ReadAllText(ThemeSetting).Trim(), true, out var t)
+               && Enum.IsDefined(t) ? t : ThemeChoice.Windows;
+        set => File.WriteAllText(ThemeSetting, value.ToString());
+    }
+
     public string ProjectsFolder
     {
         get => File.Exists(ProjectsFolderFile(DatabaseFile)) ? File.ReadAllText(ProjectsFolderFile(DatabaseFile)).Trim() : "";

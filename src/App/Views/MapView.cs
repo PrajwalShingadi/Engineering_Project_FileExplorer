@@ -127,7 +127,8 @@ public sealed class MapCanvas : FrameworkElement
         var to = (int)Math.Ceiling((_inSight.Bottom - TopSpace) / RowHeight) + 1;
         var (first, end) = _layout.InRows(from, to);
 
-        var pen = new Pen(new SolidColorBrush(Color.FromRgb(0xBC, 0xC4, 0xD6)), 1.3);
+        // A copy of the theme's colour: freezing a pen freezes its brush, and the theme's brushes must stay free to change.
+        var pen = new Pen(new SolidColorBrush(((SolidColorBrush)Ui.Colour("Wire")).Color), 1.3);
         pen.Freeze();
         foreach (var i in _layout.Above(first)) Lines(dc, pen, i);
         for (var i = first; i < end; i++) Lines(dc, pen, i);

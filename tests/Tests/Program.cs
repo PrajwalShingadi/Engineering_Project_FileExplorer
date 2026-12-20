@@ -836,6 +836,12 @@ var tests = new List<(string Name, Action<World> Body)>
         w.T.HoursPerWeek = 37.5;
         Check.Near(37.5, w.T.HoursPerWeek);
         Check.Throws(() => w.T.HoursPerWeek = 0);
+        // The look: follows Windows until the user chooses, and a damaged setting means "follow Windows" again.
+        Check.Equal(ThemeChoice.Windows, w.T.Theme);
+        w.T.Theme = ThemeChoice.Dark;
+        Check.Equal(ThemeChoice.Dark, w.T.Theme);
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(w.T.DatabaseFile))!, "theme.txt"), "purple");
+        Check.Equal(ThemeChoice.Windows, w.T.Theme);
     }),
     ("K5 The timer can be discarded or started earlier; time of day is kept for a span", w =>
     {

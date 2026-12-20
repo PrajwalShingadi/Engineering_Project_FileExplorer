@@ -5,14 +5,7 @@ namespace ProjectFileTracker.Desktop;
 /// <summary>Small pieces shared by the Overview, Tasks and Progress tabs: number tiles, status chips and slim bars.</summary>
 public static class Glance
 {
-    public static readonly Brush LateInk = Frozen(0xC6, 0x28, 0x28);
-
-    private static SolidColorBrush Frozen(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
+    public static Brush LateInk => Ui.Colour("LateInk");
 
     /// <summary>The colours of a status or state: (text and bar, background).</summary>
     public static (Brush Ink, Brush Soft) Colours(string state) => state switch
@@ -64,19 +57,34 @@ public static class Glance
         return bar;
     }
 
-    /// <summary>A tile with a big number and a line under it. Clicking it does <paramref name="click"/>, if given.</summary>
+    /// <summary>
+    /// A tile: what it counts on top, the number large under it, and a line of detail. Clicking it does
+    /// <paramref name="click"/>, if given. The children are, in order: label, number, detail.
+    /// </summary>
     public static Border Tile(string value, string label, string? detail = null, Brush? ink = null, Action? click = null)
     {
         var words = new StackPanel();
-        words.Children.Add(new TextBlock { Text = value, FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = ink ?? Ui.Colour("Ink") });
-        words.Children.Add(new TextBlock { Text = label, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Ink"), TextWrapping = TextWrapping.Wrap });
+        words.Children.Add(new TextBlock
+        {
+            Text = label, FontSize = 12, FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Muted"), TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        var number = new TextBlock
+        {
+            Text = value, FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = ink ?? Ui.Colour("Ink"), Margin = new Thickness(0, 1, 0, 1),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        System.Windows.Documents.Typography.SetNumeralAlignment(number, FontNumeralAlignment.Tabular);
+        words.Children.Add(number);
         if (!string.IsNullOrEmpty(detail))
-            words.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = Ui.Colour("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
-        var tile = Ui.Card(words, 12);
+            words.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = Ui.Colour("Muted"), TextWrapping = TextWrapping.Wrap });
+        var tile = Ui.Card(words, 14);
         tile.Margin = new Thickness(0, 0, 12, 12);
         if (click is not null)
         {
+            // A tile that opens something shows its edge under the mouse, like a button.
             tile.Cursor = System.Windows.Input.Cursors.Hand;
+            tile.MouseEnter += (_, _) => tile.BorderBrush = Ui.Colour("Faint");
+            tile.MouseLeave += (_, _) => tile.BorderBrush = Ui.Colour("Line");
             tile.MouseLeftButtonUp += (_, _) => Ui.Try(click);
         }
         return tile;

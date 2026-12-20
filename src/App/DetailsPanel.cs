@@ -68,11 +68,8 @@ public sealed class DetailsPanel : DockPanel
         switcher.Children.Add(_notesChoice);
         switcher.Children.Add(_historyChoice);
         switcher.Children.Add(_previewChoice);
-        var segment = new Border
-        {
-            Child = switcher, Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(3), Margin = new Thickness(0, 0, 0, 12)
-        };
+        var segment = Ui.Track(switcher);
+        segment.Margin = new Thickness(0, 0, 0, 12);
 
         var about = new StackPanel();
         about.Children.Add(header);

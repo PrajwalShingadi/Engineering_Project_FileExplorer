@@ -168,6 +168,44 @@ public static class TimeActions
         Ui.Info($"Copied {Glance.Count(entries.Count, "entry", "entries")} of {what}. Paste them into Excel or a timesheet.");
     }
 
+    /// <summary>
+    /// The time of a period as an Excel workbook: a summary, every entry, the tasks by day, and the time per task,
+    /// day and month. Asks where to save it, and never overwrites a file.
+    /// </summary>
+    public static void Export(Session session, long? projectId, string? projectName, bool everything, DateOnly from, DateOnly to)
+    {
+        var t = session.Tracker;
+        var entries = t.Time.Entries(projectId, from, to, everything);
+        if (entries.Count == 0 && !Ui.Ask("No time is logged in this period. Make the workbook anyway?")) return;
+        var scope = everything ? "All projects" : projectName ?? "General";
+        var path = Ui.SaveAs(TimesheetExport.FileName(scope, from, to), "Excel workbook", ".xlsx");
+        if (path is null) return;
+        var names = t.Projects.List().ToDictionary(p => p.Id, p => p.Name);
+        TimesheetExport.Build(entries, names, scope, from, to, t.HoursPerWeek, DateTime.UtcNow).Save(path);
+        if (Ui.Ask($"Saved {Glance.Count(entries.Count, "entry", "entries")} to {Path.GetFileName(path)}, in\n{Path.GetDirectoryName(path)}\n\nOpen it now?"))
+            Ui.Open(path);
+    }
+
+    /// <summary>The Excel export of dates the user chooses.</summary>
+    public static void ExportDates(Session session, long? projectId, string? projectName, bool everything, DateOnly from, DateOnly to)
+    {
+        var dialog = new FormDialog("Export to Excel", 440);
+        dialog.AddHint(everything ? "The time logged on every project, and general time." : $"The time logged on {projectName}.");
+        var start = dialog.AddDate("From", from);
+        var end = dialog.AddDate("To", to);
+        var all = everything || projectId is null ? null : dialog.AddCheck("Every project, and general time", false);
+        DateOnly first = from, last = to;
+        if (!dialog.Run(() =>
+            {
+                first = Ui.Date(start) ?? throw new ArgumentException("Choose the first day.");
+                last = Ui.Date(end) ?? throw new ArgumentException("Choose the last day.");
+                if (last < first) throw new ArgumentException("The last day is before the first.");
+            }, "Next"))
+            return;
+        var every = everything || all?.IsChecked == true;
+        Export(session, every ? null : projectId, projectName, every, first, last);
+    }
+
     public static void DeleteEntry(Session session, TimeEntry entry)
     {
         var minutes = entry.MinutesAt(DateTime.UtcNow);

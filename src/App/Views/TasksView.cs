@@ -593,11 +593,10 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
             button.Checked += (_, _) => { if (!_building) Ui.Try(() => SetStatus(task.Id, status)); };
             segments.Children.Add(button);
         }
-        return new Border
-        {
-            Child = segments, Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(9), Padding = new Thickness(3),
-            Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Left
-        };
+        var groove = Ui.Track(segments);
+        groove.Margin = new Thickness(0, 0, 0, 10);
+        groove.HorizontalAlignment = HorizontalAlignment.Left;
+        return groove;
     }
 
     /// <summary>The timer, time entered by hand, and what has been logged so far.</summary>

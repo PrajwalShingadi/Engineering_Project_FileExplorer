@@ -88,6 +88,8 @@ public static class Ui
     public static (Brush Strong, Brush Soft) SectionColour(string name)
     {
         var c = Sections.TryGetValue(name, out var found) ? found : Sections["Grey"];
+        // On a dark background the colour is lifted towards white, so that its text stays easy to read.
+        if (Themes.Dark) c = Color.FromRgb((byte)(c.R + (255 - c.R) * 0.4), (byte)(c.G + (255 - c.G) * 0.4), (byte)(c.B + (255 - c.B) * 0.4));
         var strong = new SolidColorBrush(c);
         var soft = new SolidColorBrush(Color.FromArgb(0x30, c.R, c.G, c.B));
         strong.Freeze();
@@ -107,7 +109,15 @@ public static class Ui
         window.FontSize = 13;
         window.UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
+        Themes.Attach(window);
     }
+
+    /// <summary>The groove that a row of switches sits in, such as Week, Month and Year.</summary>
+    public static Border Track(UIElement content) => new()
+    {
+        Child = content, Background = Colour("Track"), BorderBrush = Colour("LineSoft"), BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(10), Padding = new Thickness(3)
+    };
 
     /// <summary>A white rounded panel.</summary>
     public static Border Card(UIElement content, double padding = 16) => new()
@@ -266,6 +276,35 @@ public static class Ui
     public static DateOnly? Date(DatePicker picker) => picker.SelectedDate is { } d ? DateOnly.FromDateTime(d) : null;
 
     public static void Copy(string text) => Clipboard.SetText(text);
+
+    /// <summary>Used by the screen check in place of the Save as window: given the suggested name, it returns a path or null.</summary>
+    public static Func<string, string?>? SaveAsHook;
+
+    /// <summary>
+    /// Asks where to save a new file, starting in Documents. A name that is already taken is refused, because the app
+    /// never overwrites a file. Returns null when the user cancels.
+    /// </summary>
+    public static string? SaveAs(string suggested, string kind, string extension)
+    {
+        while (true)
+        {
+            string? path;
+            if (SaveAsHook is { } hook) path = hook(suggested);
+            else
+            {
+                var dialog = new Microsoft.Win32.SaveFileDialog
+                {
+                    FileName = suggested, DefaultExt = extension, AddExtension = true, OverwritePrompt = false,
+                    Filter = $"{kind} (*{extension})|*{extension}",
+                    InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+                };
+                path = dialog.ShowDialog() == true ? dialog.FileName : null;
+            }
+            if (path is null) return null;
+            if (!File.Exists(path) && !Directory.Exists(path)) return path;
+            Info($"There is already a file called {Path.GetFileName(path)} there.\n\nThe app never overwrites a file. Choose another name.");
+        }
+    }
 
     public static void Open(string path)
     {

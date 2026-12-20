@@ -34,6 +34,8 @@ public static class Program
         System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         app.Resources = (ResourceDictionary)Application.LoadComponent(
             new Uri("/ProjectFileTracker;component/Theme.xaml", UriKind.Relative));
+        // Light to start with, whatever this PC is set to, so that the pictures can be compared from run to run.
+        Themes.Start(ThemeChoice.Light);
         app.DispatcherUnhandledException += (_, e) => { Problems.Add(e.Exception.ToString()); e.Handled = true; };
         Ui.ErrorHook = e => Problems.Add(e.ToString());
         PresentationTraceSources.Refresh();
@@ -204,6 +206,7 @@ public static class Program
         TryPreviewAndMenu(window, tracker, project, map);
         TryPlaces(window, tracker, project, map, work);
         TryWorkTabs(app, window, tracker, project, map);
+        TryDark(app, window, tracker, project, map);
         TryMailFolder(window, tracker, map, work);
         TryRemove(window, tracker, map, work);
         window.Close();
@@ -396,6 +399,7 @@ public static class Program
         var attention = Field<StackPanel>(overview, "_attention");
         var tiles = Field<Grid>(overview, "_tiles");
         if (tiles.Children.Count != 5) Problems.Add($"The overview shows {tiles.Children.Count} tiles instead of 5.");
+        WholeWeek(overview, "a project");
         var summary = t.Summaries.Summary(project.Id, DateOnly.FromDateTime(DateTime.Today));
         if (summary.Attention.Count > 0 && attention.Children.Count != Math.Min(40, summary.Attention.Count))
             Problems.Add("The overview's Needs attention list does not match the summary.");
@@ -477,6 +481,7 @@ public static class Program
         Console.WriteLine($"SHEET    {TimeService.Hours(Field<List<TimeEntry>>(sheet, "_list").Sum(e => e.MinutesAt(DateTime.UtcNow)))} this year in {project.Name}");
         ranges[0].IsChecked = true;
         Pump();
+        TryExport(t, project, sheet, week.From, week.To);
 
         tabs.SelectedIndex = 4;
         Pump();
@@ -506,6 +511,7 @@ public static class Program
         tabs.SelectedIndex = 1;
         Pump();
         if (Field<UIElement>(overview, "_allPart").Visibility != Visibility.Visible) Problems.Add("With All projects the overview does not show every project.");
+        WholeWeek(overview, "all projects");
         Save(window, "27b all projects overview");
         tabs.SelectedIndex = 5;
         Pump();
@@ -517,6 +523,83 @@ public static class Program
         box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == project.Id);
         tabs.SelectedIndex = 0;
         Pump();
+    }
+
+    /// <summary>"Time this week" compares with the working time of the whole week, which is never 0, even on a Sunday.</summary>
+    private static void WholeWeek(OverviewView overview, string what)
+    {
+        var texts = Find<TextBlock>(overview).Select(b => b.Text ?? "").ToList();
+        if (texts.Any(x => x.Contains("of 0 h working time"))) Problems.Add($"The overview of {what} compares this week with 0 h of working time.");
+    }
+
+    /// <summary>The timesheet as an Excel workbook: saved where the user says, and never over a file that is there.</summary>
+    private static void TryExport(Tracker t, Project project, TimesheetView sheet, DateOnly from, DateOnly to)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "pft-export-" + Guid.NewGuid().ToString("N") + ".xlsx");
+        var infos = new List<string>();
+        string? suggested = null;
+        Ui.SaveAsHook = name => { suggested = name; return path; };
+        Ui.AskHook = _ => false; // do not open Excel
+        Ui.InfoHook = infos.Add;
+        try
+        {
+            Call(sheet, "Export", from, to);
+            if (suggested is null || !suggested.EndsWith(".xlsx") || !suggested.Contains(project.Name)) Problems.Add($"The workbook was offered a poor name: {suggested}");
+            if (!File.Exists(path)) { Problems.Add("The timesheet was not saved as a workbook."); return; }
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+            {
+                var parts = zip.Entries.Select(e => e.FullName).ToList();
+                if (!parts.Contains("xl/workbook.xml") || !parts.Contains("xl/worksheets/sheet2.xml")) Problems.Add("The workbook is missing its sheets.");
+            }
+            var size = new FileInfo(path).Length;
+            // Saving again to the same name: the app says no, and the user cancels.
+            var offered = 0;
+            Ui.SaveAsHook = _ => offered++ == 0 ? path : null;
+            Call(sheet, "Export", from, to);
+            if (new FileInfo(path).Length != size || !infos.Any(i => i.Contains("never overwrites"))) Problems.Add("Export went over a file that was there.");
+            Console.WriteLine($"EXPORT   {Path.GetFileName(suggested)}: {size / 1024.0:0.#} KB, {t.Time.Entries(project.Id, from, to).Count} entries");
+        }
+        finally
+        {
+            Ui.SaveAsHook = null;
+            Ui.AskHook = null;
+            Ui.InfoHook = null;
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// The dark theme, switched while the window is open: every colour must follow at once, with nothing left light.
+    /// </summary>
+    private static void TryDark(Application app, MainWindow window, Tracker t, Project project, MapView map)
+    {
+        var tabs = Field<TabControl>(window, "_tabs");
+        var canvasBefore = ((SolidColorBrush)window.Background).Color;
+        Themes.Choose(ThemeChoice.Dark);
+        Pump();
+        var dark = (Color)app.Resources["Canvas.Dark"];
+        if (!Themes.Dark || ((SolidColorBrush)window.Background).Color != dark || canvasBefore == dark)
+            Problems.Add("The window did not turn dark.");
+        // Anything still drawn in the light surface colour was missed by the theme.
+        var light = (Color)app.Resources["Surface.Light"];
+        var names = new[] { "40 dark map", "41 dark overview", "42 dark emails", "43 dark tasks", "44 dark progress", "45 dark timesheet", "46 dark timeline" };
+        for (var i = 0; i < names.Length; i++)
+        {
+            tabs.SelectedIndex = i;
+            Pump();
+            if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasks) tasks.Select(t.Tasks.List(project.Id).First().Id);
+            Pump();
+            var left = Find<Border>(window).Where(b => b.IsVisible && b.Background is SolidColorBrush s && s.Color == light).Take(3).ToList();
+            foreach (var b in left) Problems.Add($"{names[i]}: a panel stayed light ({b.Child?.GetType().Name ?? "empty"}).");
+            Save(window, names[i]);
+        }
+        Dialog(app, window, "47 dark log time window", () => TimeActions.Log(Field<Session>(window, "_session"), t.Tasks.List(project.Id).First().Id, project.Id));
+        Themes.Choose(ThemeChoice.Light);
+        Pump();
+        if (Themes.Dark || ((SolidColorBrush)window.Background).Color != canvasBefore) Problems.Add("The window did not turn light again.");
+        tabs.SelectedIndex = 0;
+        Pump();
+        Console.WriteLine("THEME    light and dark switched while open");
     }
 
     /// <summary>A project whose Emails folder was deleted and whose mails are in "Email": the mails are still found.</summary>

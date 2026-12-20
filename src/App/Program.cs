@@ -14,6 +14,7 @@ public static class Program
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources = (ResourceDictionary)Application.LoadComponent(
             new Uri("/ProjectFileTracker;component/Theme.xaml", UriKind.Relative));
+        Themes.Start(ThemeChoice.Windows);
         app.DispatcherUnhandledException += (_, e) => { Ui.Error(e.Exception); e.Handled = true; };
 
         var installer = new Installer();
@@ -39,6 +40,7 @@ public static class Program
         try
         {
             using var tracker = new Tracker(Tracker.DefaultDatabaseFile);
+            Themes.Choose(tracker.Theme);
             string? backupProblem = null;
             try { BackupService.Backup(tracker); }
             catch (Exception e) { backupProblem = "Backup failed: " + e.Message; }

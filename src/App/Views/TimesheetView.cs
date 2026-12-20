@@ -15,7 +15,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
 {
     private enum Range { Week, Month, Year }
 
-    private const string Back = "\uE76B", Forward = "\uE76C", Bin = "\uE74D";
+    private const string Back = "\uE76B", Forward = "\uE76C", Bin = "\uE74D", ExportSign = "\uEDE1", Down = "\uE70D";
     private const int MostEntries = 300;
     private static readonly CultureInfo Words = CultureInfo.InvariantCulture;
 
@@ -30,6 +30,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
     private readonly TextBlock _entriesHeading = Glance.Heading("");
     private readonly Button _wholePeriod;
     private readonly StackPanel _entries = new();
+    private readonly Button _export;
     private Range _range = Range.Week;
     private DateOnly _anchor = Today;
     private DateOnly? _day;
@@ -54,11 +55,9 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
             _ranges[r] = button;
             segments.Children.Add(button);
         }
-        var switcher = new Border
-        {
-            Child = segments, Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(9), Padding = new Thickness(3),
-            Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center
-        };
+        var switcher = Ui.Track(segments);
+        switcher.Margin = new Thickness(0, 0, 10, 0);
+        switcher.VerticalAlignment = VerticalAlignment.Center;
         var back = Ui.IconButton(Back, "Back", () => Move(-1));
         var forward = Ui.IconButton(Forward, "Forward", () => Move(1));
         var today = Ui.Button("Today", () => { _anchor = Today; _day = null; Show(); }, "Quiet");
@@ -67,12 +66,14 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
         var log = Ui.Button("Log time…", Log, "Primary");
         log.ToolTip = "Time spent on a task, or on something else such as a meeting";
         log.Margin = new Thickness(8, 0, 0, 0);
-        var copy = Ui.Button("Copy", Copy, "Quiet");
-        copy.ToolTip = "Copy the entries below as rows for a timesheet or Excel: date, start, end, project, task, hours, note";
-        copy.Margin = new Thickness(8, 0, 0, 0);
+        _export = Ui.Button("", ExportMenu, "Quiet");
+        _export.Content = Glyphs(ExportSign, "Export", Down);
+        _export.Foreground = Ui.Colour("Ink");
+        _export.ToolTip = "Save the timesheet as an Excel workbook, or copy its rows";
+        _export.Margin = new Thickness(8, 0, 0, 0);
         var top = new DockPanel();
         Ui.Dock(top, log, System.Windows.Controls.Dock.Right);
-        Ui.Dock(top, copy, System.Windows.Controls.Dock.Right);
+        Ui.Dock(top, _export, System.Windows.Controls.Dock.Right);
         var left = new StackPanel { Orientation = Orientation.Horizontal };
         left.Children.Add(switcher);
         left.Children.Add(back);
@@ -232,10 +233,11 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
     private UIElement WeekSheet(DateOnly monday, DateTime now)
     {
         var rows = TimeService.Sheet(_list, monday, 7, now);
+        // The days share the width equally, up to a point; the task names take the rest.
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 150 });
-        for (var i = 0; i < 7; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star), MinWidth = 150 });
+        for (var i = 0; i < 7; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 52, MaxWidth = 92 });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
 
         int NewRow()
         {
@@ -276,7 +278,14 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
                 dayTotals[i] += row.Minutes[i];
                 var day = monday.AddDays(i);
                 var cell = Small(row.Minutes[i] > 0 ? TimeService.Decimal(row.Minutes[i]) : "·", row.Minutes[i] > 0 ? "Ink" : "Faint", TextAlignment.Center);
-                Put(grid, Clickable(cell, () => Choose(day), null), r, i + 1);
+                // A day with time on it is tinted by how full it was, as in the month.
+                FrameworkElement shown = cell;
+                if (row.Minutes[i] > 0)
+                {
+                    cell.Margin = new Thickness(0, 3, 0, 3);
+                    shown = new Border { Child = cell, Background = Heat(row.Minutes[i], false), CornerRadius = new CornerRadius(6), Margin = new Thickness(5, 2, 5, 2) };
+                }
+                Put(grid, Clickable(shown, () => Choose(day), null), r, i + 1);
             }
             var total = Small(TimeService.Decimal(row.Total), "Ink", TextAlignment.Right);
             total.FontWeight = FontWeights.SemiBold;
@@ -389,12 +398,22 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
         var dec = new DateOnly(year, 12, 31);
         var start = TimeService.Monday(jan);
         var weeks = (TimeService.Monday(dec).DayNumber - start.DayNumber) / 7 + 1;
+        // The squares grow with the room there is, so that the year fills the card, from 12 to 18 points.
         const double box = 12;
         var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
         for (var w = 0; w < weeks; w++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(box) });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(16) });
         for (var r = 0; r < 7; r++) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(box) });
+        var squares = new List<Rectangle>();
+        panel.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            var size = Math.Clamp(Math.Floor((e.NewSize.Width - 30) / weeks), box, 18);
+            for (var w = 1; w <= weeks; w++) grid.ColumnDefinitions[w].Width = new GridLength(size);
+            for (var r = 1; r <= 7; r++) grid.RowDefinitions[r].Height = new GridLength(size);
+            foreach (var s in squares) s.Width = s.Height = size - 2;
+        };
         foreach (var (row, name) in new[] { (0, "Mon"), (2, "Wed"), (4, "Fri") })
             Put(grid, new TextBlock { Text = name, FontSize = 9.5, Foreground = Ui.Colour("Faint"), VerticalAlignment = VerticalAlignment.Center }, row + 1, 0);
         for (var m = 1; m <= 12; m++)
@@ -415,6 +434,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
                 ToolTip = $"{day.ToString("ddd d MMM yyyy", Words)}: {(minutes > 0 ? TimeService.Hours(minutes) : "nothing logged")}"
             };
             var d = day;
+            squares.Add(square);
             square.MouseLeftButtonUp += (_, _) => Ui.Try(() => OpenMonth(d, true));
             Put(grid, square, ((int)day.DayOfWeek + 6) % 7 + 1, (day.DayNumber - start.DayNumber) / 7 + 1);
         }
@@ -424,8 +444,8 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
         // Month by month: the working time, the time logged, and the share of it, also for the year so far.
         var months = TimeService.Year(year, _list, _session.Tracker.HoursPerWeek, now);
         var table = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 92 });
-        for (var m = 0; m < 12; m++) table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+        for (var m = 0; m < 12; m++) table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 46 });
         var labels = new[] { "", "Working days", "Working time", "Logged", "Utilization", "Year so far" };
         for (var r = 0; r < labels.Length; r++)
         {
@@ -534,6 +554,53 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
 
     private void Copy() =>
         TimeActions.Copy(_session, Shown(), _day is { } day ? day.ToString("dddd d MMMM", Words) : _label.Text.Replace("  ·  ", ", "));
+
+    /// <summary>The name of the period shown, short: "Week 51", "December 2026" or "2026".</summary>
+    private string PeriodName()
+    {
+        var (from, _) = Period();
+        return _range switch
+        {
+            Range.Week => $"Week {ISOWeek.GetWeekOfYear(from.ToDateTime(TimeOnly.MinValue))}",
+            Range.Month => from.ToString("MMMM yyyy", Words),
+            _ => from.Year.ToString(Words),
+        };
+    }
+
+    private void ExportMenu()
+    {
+        var (from, to) = Period();
+        var menu = Ui.Menu();
+        Ui.Entry(menu, $"{PeriodName()} to Excel…", () => Export(from, to));
+        if (_day is { } day) Ui.Entry(menu, $"{day.ToString("ddd d MMM", Words)} to Excel…", () => Export(day, day));
+        Ui.Entry(menu, "All time logged to Excel…", ExportAll);
+        Ui.Entry(menu, "Choose dates…", () => TimeActions.ExportDates(_session, _project?.Id, _project?.Name, _everything, from, to));
+        Ui.Line(menu);
+        Ui.Entry(menu, "Copy rows of the entries below", Copy);
+        menu.PlacementTarget = _export;
+        menu.Placement = PlacementMode.Bottom;
+        _export.ContextMenu = menu;
+        menu.IsOpen = true;
+    }
+
+    private void Export(DateOnly from, DateOnly to) => TimeActions.Export(_session, _project?.Id, _project?.Name, _everything, from, to);
+
+    private void ExportAll()
+    {
+        var all = _session.Tracker.Time.Entries(_project?.Id, DateOnly.MinValue, DateOnly.MaxValue, _everything);
+        if (all.Count == 0) { Ui.Info("No time is logged yet."); return; }
+        var last = all.Max(e => e.WorkDate);
+        Export(all.Min(e => e.WorkDate), last > Today ? last : Today);
+    }
+
+    private static StackPanel Glyphs(string sign, string text, string after)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(new TextBlock { Text = sign, FontFamily = Ui.Font("IconFont"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) });
+        panel.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = after, FontFamily = Ui.Font("IconFont"), FontSize = 9, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 1, 0, 0) });
+        return panel;
+    }
 
     // ---- small parts ----
 

@@ -84,13 +84,13 @@ public sealed class MainWindow : Window
         _map = new MapView(_session);
         _results = new SearchView(_session, Reveal) { Visibility = Visibility.Collapsed };
         _timeline = new TimelineView(_session);
-        _mapTab = Tab("Map", _map);
-        _overviewTab = Tab("Overview", new OverviewView(_session), 700, 750);
-        _emailsTab = Tab("Emails", new EmailsView(_session), 640, 580);
-        _tasksTab = Tab("Tasks", new TasksView(_session), 760, 560);
-        _progressTab = Tab("Progress", new ProgressView(_session), 640, 500);
-        _timesheetTab = Tab("Timesheet", new TimesheetView(_session), 760, 640);
-        _timelineTab = Tab("Timeline", _timeline, 640, 440);
+        _mapTab = Tab("\uE8B7", "Map", _map);
+        _overviewTab = Tab("\uE80F", "Overview", new OverviewView(_session), 700, 750);
+        _emailsTab = Tab("\uE715", "Emails", new EmailsView(_session), 640, 580);
+        _tasksTab = Tab("\uE73A", "Tasks", new TasksView(_session), 760, 560);
+        _progressTab = Tab("\uE9D2", "Progress", new ProgressView(_session), 640, 500);
+        _timesheetTab = Tab("\uE823", "Timesheet", new TimesheetView(_session), 760, 640);
+        _timelineTab = Tab("\uE81C", "Timeline", _timeline, 640, 440);
         // Chosen here: left to itself the tab strip picks it while the window is being laid out.
         _tabs.SelectedItem = _mapTab;
 
@@ -154,7 +154,7 @@ public sealed class MainWindow : Window
         layout.Children.Add(_splitter);
         layout.Children.Add(content);
         _tools = new ToolStrip(OpenNewMenu, () => _map.CutSelected(), () => _map.CopySelected(), () => _map.PasteHere(),
-            () => _map.RenameSelected(), () => _map.DeleteSelected(), ShowDetails, ShowPlaces);
+            () => _map.RenameSelected(), () => _map.DeleteSelected(), ShowDetails, ShowPlaces, ThemeButton());
         var all = new DockPanel();
         Ui.Dock(all, _tools, Dock.Top);
         all.Children.Add(layout);
@@ -214,6 +214,8 @@ public sealed class MainWindow : Window
         _watch.Scanned += (id, result) => Dispatcher.BeginInvoke(new Action(() => Ui.Try(() => OnScanned(id, result))));
         _watch.Failed += (_, error) => Dispatcher.BeginInvoke(new Action(() => _status.Text = "Could not check files: " + error.Message + " Trying again."));
 
+        // Most colours follow by themselves; what is drawn by hand, or mixed from two colours, is drawn again.
+        Themes.Changed += () => Ui.Try(() => { _map.InvalidateVisual(); RefreshView(); });
         Loaded += (_, _) => Ui.Try(() =>
         {
             RefreshView();
@@ -355,6 +357,34 @@ public sealed class MainWindow : Window
         return bar;
     }
 
+    /// <summary>Light, dark, or as Windows is set: a sun or a moon, with a menu.</summary>
+    private Button ThemeButton()
+    {
+        var button = Ui.IconButton(Themes.Dark ? Moon : Sun, "Light or dark", () => { });
+        button.FontSize = 16;
+        button.Width = 38;
+        button.Click += (_, _) => Ui.Try(() =>
+        {
+            var menu = Ui.Menu();
+            foreach (var (choice, words) in new[] { (ThemeChoice.Windows, "As Windows is set"), (ThemeChoice.Light, "Light"), (ThemeChoice.Dark, "Dark") })
+                Ui.Entry(menu, words, () => ChooseTheme(choice), Themes.Choice == choice ? "\u2713" : "");
+            menu.PlacementTarget = button;
+            menu.Placement = PlacementMode.Bottom;
+            button.ContextMenu = menu;
+            menu.IsOpen = true;
+        });
+        Themes.Changed += () => button.Content = Themes.Dark ? Moon : Sun;
+        return button;
+    }
+
+    private const string Sun = "\uE706", Moon = "\uE708";
+
+    private void ChooseTheme(ThemeChoice choice)
+    {
+        _tracker.Theme = choice;
+        Themes.Choose(choice);
+    }
+
     /// <summary>The running timer, wherever the user is: what it times, for how long, and a button to stop it.</summary>
     private UIElement TimerPill()
     {
@@ -398,9 +428,17 @@ public sealed class MainWindow : Window
     }
 
     /// <param name="width">The room the screen needs; with less it scrolls. 0 means it adapts by itself.</param>
-    private TabItem Tab(string title, UIElement view, double width = 0, double height = 0)
+    private TabItem Tab(string glyph, string title, UIElement view, double width = 0, double height = 0)
     {
-        var tab = new TabItem { Header = title, Content = width > 0 ? Ui.Roomy(view, width, height) : view, Tag = view };
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(new TextBlock
+        {
+            Text = glyph, FontFamily = Ui.Font("IconFont"), FontSize = 14, FontWeight = FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0)
+        });
+        header.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center });
+        System.Windows.Automation.AutomationProperties.SetName(header, title);
+        var tab = new TabItem { Header = header, Content = width > 0 ? Ui.Roomy(view, width, height) : view, Tag = view };
         _tabs.Items.Add(tab);
         return tab;
     }
