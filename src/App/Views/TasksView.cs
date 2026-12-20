@@ -587,7 +587,9 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         {
             var button = new RadioButton
             {
-                Content = TaskService.Words(s), Style = Ui.Look("Segment"), GroupName = "TaskStatus", IsChecked = task.Status == s, FontSize = 12
+                // "Waiting" alone keeps the five on one line in the details panel; the tooltip has the full words.
+                Content = s == WorkStatus.Waiting ? "Waiting" : TaskService.Words(s), ToolTip = TaskService.Words(s),
+                Style = Ui.Look("Segment"), GroupName = "TaskStatus", IsChecked = task.Status == s, FontSize = 12
             };
             var status = s;
             button.Checked += (_, _) => { if (!_building) Ui.Try(() => SetStatus(task.Id, status)); };

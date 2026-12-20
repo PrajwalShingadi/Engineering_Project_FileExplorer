@@ -1,7 +1,9 @@
 # Project File Tracker: the look
 
-**Drafting table.** The app is the desk an engineer works at: calm paper, dark ink, and one indigo pencil for
-what can be done. The work itself (folders, mails, tasks, hours) is what stands out. The app stays quiet around it.
+**Drawing office.** The app is the office where engineering drawings are made: warm paper by day, graphite at
+night, black ink for the work, and one red pen. Serif titles, like the title block of a drawing. Monospace labels,
+like the figures on one. A dot grid under the map, like drafting paper. Everything else stays quiet, so the work
+(folders, mails, tasks, hours) is what you see.
 
 This document is the source of truth for the look. The colours live in `src/App/Theme.xaml`, and every colour
 named here is a key there. Version 3.2.
@@ -10,202 +12,215 @@ named here is a key there. Version 3.2.
 
 ## 1. Principles
 
-1. **Calm by default.** Grey paper, white cards, thin lines. Colour is kept for meaning.
-2. **One colour means act.** Indigo is for the main button, what is chosen, links and the progress of work.
-   Nothing decorative is indigo.
-3. **Numbers first.** A screen leads with the figure that answers the question (12 open tasks, 31 h this week, 78%).
-   Numbers use tabular figures, so columns line up.
-4. **Plain words.** Sentence case, short sentences, no jargon. "Log time…", not "Create time entry".
-5. **Both themes, always.** Every screen is checked light and dark. A colour is never written in a screen's code:
-   it is a key in Theme.xaml with a light and a dark value.
-6. **Windows first.** Windows fonts, Windows icons, the Windows title bar, Windows dialogs to open and save. The
-   app should feel like it belongs next to File Explorer.
+1. **Monochrome first.** Paper, ink and hairlines do the work. A screen should read well in grey alone.
+2. **Colour is meaning, never decoration.** Red (`Accent`, the redline) marks what needs a look now: today, a
+   running timer, notes, an overdue count, a bar behind plan. Amber is "soon", green is "done" or "sent", blue is
+   "received" or "in progress". Nothing else is coloured.
+3. **Ink is the main action.** The main button is black on paper and white on graphite. It is the strongest thing
+   on a screen without needing a colour.
+4. **The figure first.** A screen leads with the number that answers the question (12 open tasks, 31 h this week,
+   78%), large, in the serif, with a small label above it.
+5. **Three voices.** Segoe UI for everything you read and click. Sitka (a serif) for the few big things: the
+   project's name and the figures. Cascadia Mono for small figures that must line up: counts, times, sizes, keys.
+6. **Plain words.** Sentence case, short sentences. "Log time…", not "Create time entry".
+7. **Both themes, always.** Every screen is checked light and dark. A colour is never written in a screen's code.
+8. **Windows first.** Windows fonts and icons, the Windows title bar, Windows dialogs to open and save. The app
+   belongs next to File Explorer.
 
 ## 2. Light and dark
 
 - The app follows the Windows setting for apps (Settings, Personalization, Colors, "Choose your app mode").
   When Windows switches, the open window follows at once.
-- The sun or moon at the right end of the toolbar chooses: **As Windows is set**, **Light** or **Dark**.
-  The choice is kept in `theme.txt` next to the database.
-- The title bar takes the theme as well. On Windows 11 it takes the toolbar's colour, so the two run together.
-- Not themed, on purpose: message boxes and the Save as window. Windows draws these, and they stay readable in
-  both themes.
+- The sun or moon at the foot of the sidebar chooses: **As Windows is set**, **Light** or **Dark**. The choice is
+  kept in `theme.txt` next to the database.
+- The title bar takes the theme as well.
+- Not themed, on purpose: message boxes and the Save as window. Windows draws these.
 - How it works: `Themes.cs` owns one brush per colour key and changes the colour inside each brush. Everything on
-  screen follows without being built again. The mind map and the heat colours are drawn again on `Themes.Changed`.
+  screen follows without being built again. The map and the heat colours are drawn again on `Themes.Changed`.
+- A screen takes its text colour from its tab (`TabItem`), so the `TabItem` style must set `Ink`: the stock one
+  is black.
 
 ## 3. Colour
 
-### Surfaces, from back to front
+### Paper and graphite, from back to front
 
-In light the surfaces get whiter towards the front. In dark they get lighter towards the front, because a shadow
-cannot be seen on black: **Canvas, Surface, Raised, Knob**.
+Light is warm paper with white cards. Dark is graphite, getting lighter towards the front, because a shadow cannot
+be seen on black: **Canvas, Surface, Raised, Knob**.
 
 | Key | Light | Dark | For |
 |---|---|---|---|
-| `Canvas` | `#F4F5F8` | `#0E1117` | The window behind everything |
-| `Surface` | `#FFFFFF` | `#161B24` | Cards, panels, the toolbar |
-| `Raised` | `#FFFFFF` | `#1D2330` | Menus, drop-down lists and tips |
-| `Track` | `#ECEEF3` | `#0F131B` | The groove behind tabs and switches |
-| `Knob` | `#FFFFFF` | `#283041` | The chosen tab or switch, standing out of its groove |
-| `Line` | `#E2E5ED` | `#2A3141` | Borders |
-| `LineSoft` | `#EEF0F5` | `#212735` | Rules inside a card, empty bars, empty days |
-| `Hover` | `#F1F3F8` | `#1F2533` | Under the mouse |
-| `Pressed` | `#E6E9F1` | `#283042` | Pressed, and the highlighted entry of a list |
+| `Canvas` | `#F1F0EC` | `#0C0C0B` | The paper behind everything; the map's dot grid sits on cards over it |
+| `Surface` | `#FFFFFF` | `#151514` | Cards, the sidebar, panels, the toolbar |
+| `Raised` | `#FFFFFF` | `#1C1C1A` | Menus, drop-down lists, tips, the calendar, and the nodes of the map |
+| `Track` | `#E9E7E1` | `#0F0F0E` | The groove behind switches such as Week, Month and Year |
+| `Knob` | `#FFFFFF` | `#292826` | The chosen switch, standing out of its groove |
+| `Line` | `#E2DFD8` | `#2A2926` | Borders and hairlines between tiles |
+| `LineSoft` | `#ECEAE4` | `#201F1D` | Rules inside a card, empty bars, empty days |
+| `Hover` | `#F4F2ED` | `#1F1E1C` | Under the mouse |
+| `Pressed` | `#EAE7E0` | `#292826` | Pressed |
+| `Chosen` | `#EBE8E1` | `#272624` | The chosen row, screen, day or node: grey, so that colour keeps its meaning |
 | `Shade` | `#000000` | `#FFFFFF` | Laid thinly (5 to 10%) over a button under the mouse |
 
-### Text
+### Text and meters
 
 | Key | Light | Dark | For |
 |---|---|---|---|
-| `Ink` | `#141824` | `#E8EBF2` | Text |
-| `Muted` | `#5D6577` | `#A3ABBC` | Second text: labels, dates, details |
-| `Faint` | `#848C9F` | `#737C90` | Hints and "·" for empty cells. Never the only copy of something that matters |
+| `Ink` | `#1A1917` | `#EDEBE6` | Text, the main button, the edge of what is chosen, focus |
+| `Muted` | `#5B5953` | `#A6A39C` | Second text: labels, dates, details |
+| `Faint` | `#74716A` | `#85827A` | Hints, captions, counts, "·" for empty cells. Never the only copy of something that matters |
+| `Meter` | `#3A3833` | `#D9D6CF` | Bars of progress and the timesheet's bar: graphite, so a bar only turns red when it is behind |
 
-### The accent: indigo
+### The redline and the ink button
 
 | Key | Light | Dark | For |
 |---|---|---|---|
-| `Accent` | `#4F46E5` | `#8285F8` | Chosen things, links, rings of focus, bars of progress, today |
-| `AccentDark` | `#4338CA` | `#A5A8FF` | Accent text that must stand out more |
-| `AccentSoft` | `#EEF0FF` | `#1F2245` | Behind something chosen |
-| `AccentFill` | `#4F46E5` | `#5558E8` | The main button |
-| `AccentFillHover` | `#4338CA` | `#4649D8` | The main button under the mouse |
-| `OnAccent` | `#FFFFFF` | `#FFFFFF` | Text on the main button |
+| `Accent` | `#C8361B` | `#FF6B4A` | Redline: today, the running timer, note counts, counts that need a look, the mark beside the open screen, the heat of a day |
+| `AccentDark` | `#A12A13` | `#FF8F75` | Redline text that must stand out more |
+| `AccentSoft` | `#FBEAE5` | `#2C1712` | Behind redline marks: the timer pill, note chips, counts that need a look |
+| `AccentFill` | `#1A1917` | `#EDEBE6` | The main button and ticked boxes: ink, so black in light and white in dark |
+| `AccentFillHover` | `#3A3833` | `#FFFFFF` | The main button under the mouse |
+| `OnAccent` | `#FFFFFF` | `#151514` | Text and ticks on the main button |
 
-In dark, `Accent` is lighter than `AccentFill`. Indigo text on a dark card has to be light to be read; a button
-with white text on it has to be deep. One value cannot do both.
+The red is the red pen of a drawing office: it marks, it does not fill. It is never the colour of a button, a chosen
+row or a progress bar on track. The main button keeps the key `AccentFill` from earlier versions; it is ink.
 
 ### Meaning
 
 | Pair | Light | Dark | Means |
 |---|---|---|---|
-| `WarnInk` on `WarnSoft` | `#8A5300` on `#FFF4DD` | `#F2C46D` on `#33270F` | Needs a look: due soon, waiting, a match to confirm |
-| `LateInk` on `LateSoft` | `#C62828` on `#FFECEC` | `#FF8A80` on `#3A1A1E` | Late, overdue, behind plan |
-| `SentInk` on `SentSoft` | `#17753F` on `#E2F5E9` | `#4ADE80` on `#12301F` | Mails sent; work done |
-| `ReceivedInk` on `ReceivedSoft` | `#1D4ED8` on `#E4EDFF` | `#7AA7FF` on `#172544` | Mails received |
+| `WarnInk` on `WarnSoft` | `#7F5200` on `#FBF0D5` | `#E8BB55` on `#2A2111` | Soon, waiting, a match to confirm |
+| `LateInk` on `LateSoft` | `#B3261E` on `#FCE7E4` | `#FF8A7E` on `#331715` | Late, overdue, behind plan |
+| `SentInk` on `SentSoft` | `#1B6E3F` on `#E3F2E8` | `#63D492` on `#132A1C` | Mails sent; work done |
+| `ReceivedInk` on `ReceivedSoft` | `#1F54C4` on `#E6EDFB` | `#86ADFF` on `#16213A` | Mails received; a task in progress |
 
 Other colours, kept where they are used:
 
-- **Mail sections** (`Ui.SectionColour`): twelve named colours, chosen per section by the user. In dark each is
-  lifted 40% towards white. The soft colour is the same hue at 19% over the card.
-- **File types** (`Icons.cs`): one colour per kind of file, like the icons in File Explorer. Same in both themes.
-- **Map lines**: `Wire`, `#BCC4D6` / `#3B4457`. **Scroll bars**: `Thumb`, `ThumbHover`, `ThumbDrag`.
+- **Mail sections** (`Ui.SectionColour`): twelve named colours, chosen per section by the user, like the line
+  colours of a metro map. In dark each is lifted 40% towards white.
+- **File types** (`Icons.cs`): one colour per kind of file, like the icons in File Explorer.
+- **Map lines and dots**: `Wire`, `#CBC7BE` / `#3D3B37`. **Scroll bars**: `Thumb`, `ThumbHover`, `ThumbDrag`.
 
 ### Contrast
 
-Measured as WCAG contrast ratios. Text needs 4.5 to 1; large figures and marks need 3 to 1.
+Measured as WCAG contrast ratios. Text needs 4.5 to 1.
 
 | Text | On | Light | Dark |
 |---|---|---|---|
-| Ink | Surface | 17.7 | 14.5 |
-| Muted | Surface | 5.8 | 7.5 |
-| Muted | Canvas | 5.4 | 8.2 |
-| Accent | Surface | 6.3 | 5.5 |
-| Accent | AccentSoft | 5.6 | 4.9 |
-| OnAccent | AccentFill | 6.3 | 5.3 |
-| OnAccent | AccentFillHover | 7.9 | 6.6 |
-| WarnInk | WarnSoft | 5.8 | 9.0 |
-| LateInk | LateSoft | 4.9 | 6.8 |
-| SentInk | SentSoft | 5.1 | 8.2 |
-| ReceivedInk | ReceivedSoft | 5.7 | 6.4 |
-| Faint | Surface | 3.4 | 4.1 (hints only) |
+| Ink | Surface | 17.6 | 15.3 |
+| Muted | Surface | 7.0 | 7.3 |
+| Muted | Canvas | 6.1 | 7.8 |
+| Faint | Surface | 4.9 | 4.8 |
+| Accent | Surface | 5.3 | 6.5 |
+| Accent | AccentSoft | 4.5 | 6.0 |
+| OnAccent | AccentFill | 17.6 | 15.3 |
+| OnAccent | AccentFillHover | 11.7 | 18.3 |
+| WarnInk | WarnSoft | 6.0 | 8.8 |
+| LateInk | LateSoft | 5.5 | 7.2 |
+| SentInk | SentSoft | 5.4 | 8.3 |
+| ReceivedInk | ReceivedSoft | 5.7 | 7.2 |
 
 ### Heat: how full a day was
 
 The timesheet tints a day by the share of a working day logged on it: under a quarter, under a half, under 90%,
-and a full day or more. The tint is `Accent` at four strengths.
+and a full day or more. The tint is the redline at four strengths, like a red pencil pressed harder.
 
 | | Under ¼ | Under ½ | Under 90% | Full |
 |---|---|---|---|---|
 | Soft (week cells, month days) | 10% | 18% | 28% | 40% |
 | Strong (the year's squares, the legend) | 25% | 45% | 70% | 100% |
 
-An empty day is `LineSoft`. A weekend day in the month is `Canvas`, so the working week reads as a band.
+An empty day is `LineSoft`. A weekend day in the month is `Canvas`.
 
 ## 4. Type
 
-One family: **Segoe UI**, the Windows font. Icons: **Segoe Fluent Icons**, falling back to Segoe MDL2 Assets on
-Windows 10.
-
-| Role | Size | Weight | Used for |
+| Voice | Font | Falls back to | For |
 |---|---|---|---|
-| Figure | 24 | Semibold | The number on a tile, the total of a timesheet |
-| Welcome | 22 | Semibold | The first start |
-| Title | 16 | Semibold | The period on the timesheet ("Week 51 · 14–20 Dec 2026") |
-| Heading | 14 | Semibold | The heading of a card |
-| Body | 13 | Regular | Everything else; the window's own size |
-| Small | 12 | Regular or Medium | Labels on tiles, table cells, chips |
-| Caption | 11 to 11.5 | Regular | Details under a figure, column headings, legends |
+| UI | Segoe UI | | Everything you read and click |
+| Display | Sitka Heading (with Windows 10 and 11) | Georgia | The project's name, the figures of tiles, totals, the percentage of progress, Welcome |
+| Mono | Cascadia Mono | Consolas | Counts in the sidebar, labels on the map, the project's facts and path, the running clock, keys such as "Ctrl F" |
+| Icons | Segoe Fluent Icons | Segoe MDL2 Assets | Every icon |
 
-- Numbers that sit in columns or change while you look (tiles, the timer, hours) use **tabular figures**.
+| Role | Font | Size | Weight |
+|---|---|---|---|
+| Page title | Display | 30 | Regular |
+| Figure | Display | 30 (tiles), 40 (progress), 24 to 30 (totals) | Regular |
+| Map project | Display | 16.5 | Regular |
+| Heading | UI | 13.5 | Semibold |
+| Body | UI | 13 | Regular |
+| Small | UI | 12 | Regular or Medium |
+| Caption | UI | 11 to 11.5 | Regular |
+| Label | Mono | 10 to 11.5 | Regular |
+
+- The serif is only ever large. Under 16 it looks weak on a screen; use the UI font.
+- Figures that sit in columns or change while you look use **tabular figures**.
 - Text is drawn in Display mode with layout rounding, for sharp text at 100% and 125% scale.
-- Segoe UI Variable is not used: WPF draws only part of it, it is not on Windows 10, and text widths would differ
-  from the screen check.
 
 ## 5. Space and shape
 
-- **A 4-point grid.** Gaps are 4, 8, 12 or 16. A screen has 14 around it; a card has 14 or 16 inside it; tiles and
-  cards are 12 apart.
-- **Rounded corners**, rounder as things get bigger:
-
-| Radius | For |
-|---|---|
-| 5 | Check boxes, small hover areas |
-| 6 | Table cells, list rows, menu entries, chips |
-| 7 to 8 | Buttons, text boxes, drop-down boxes, tabs, tips |
-| 10 to 11 | Grooves, menus and drop-down lists |
-| 12 | Cards and tiles |
-| 18 | The timer pill |
-
-- **Depth.** Cards are flat: a white surface and a 1-point `Line` border. Only what floats has a shadow: menus,
-  drop-down lists and tips (`FloatShadow`: 18 blur, 5 down, 16%). The shadow is a layer of its own behind the
-  content, because a shadow on text in WPF turns off its sharp ClearType edges.
+- **A 4-point grid.** Gaps are 4, 8, 12 or 16. A screen has 14 around it; a card has 14 or 16 inside it.
+- **Hairlines, not boxes in boxes.** Tiles share one card with a hairline between them. Tables have no vertical lines.
+- **Rounded corners**, rounder as things get bigger: 5 (check boxes, chips on the map), 6 (cells, rows, menu
+  entries, counts), 7 to 8 (buttons, boxes, sidebar rows, map nodes), 10 to 11 (grooves, menus, the calendar),
+  12 (cards), 18 (the timer pill).
+- **Depth.** Cards are flat: a surface and a 1-point `Line` border. Only what floats has a shadow: menus, drop-down
+  lists, tips and the calendar (`FloatShadow`: 18 blur, 5 down, 14%), on a layer of its own so text stays sharp.
 
 ## 6. Parts
 
-**Buttons.** One **main button** (`Primary`, indigo) per area, for the thing most often done there: Log time…,
-Save, + New project. **Default buttons** are white with a border. **Quiet buttons** are text only, for second
-actions (Today, Export, 40 h a week…). **Icon buttons** are 34 square, one Fluent glyph, always with a tip.
-A button that opens a window ends in "…"; one that opens a menu ends in a small chevron.
+**Sidebar** (`MainWindow.Sidebar`). 236 wide, `Surface`, a hairline on its right, the full height of the window.
+From the top: the app's mark (an ink square with a red dot) with its name and version in mono; search, with a
+"Ctrl F" key drawn in mono; "In all projects" or "In this project", only while searching; the project; the screens.
+Each screen is a row (`NavItem`): icon, name, and a count in mono at the right. The open screen is `Chosen`, in
+semibold, with a red mark at the sidebar's edge. A count that needs a look (an overdue task, a mail without
+details, a match to confirm, a project behind plan) is red on `AccentSoft`; others are `Faint`. Ctrl+1 to Ctrl+7
+open the screens. Light or dark sits at the foot.
 
-**Grooves and switches** (`Ui.Track` and the `Segment` style). A row of choices sits in a `Track` groove; the
-chosen one stands out as a `Knob` with a border and semibold text. Used for Week / Month / Year, Notes / History /
-Preview, and the status of a task.
+**Toolbar** (`ToolStrip`). Across the top of the work area: New, then the file tools (cut, copy, paste, rename,
+delete), then Places and Details, then the running timer. The file tools rest when the map is not on screen.
+Places gives its room to the map when the window is narrower than 1240.
 
-**Tabs.** The same groove, with a Fluent icon before each name: Map, Overview, Emails, Tasks, Progress, Timesheet,
-Timeline.
+**Page title.** The Overview opens with the project's name in the serif at 30, standing on the paper, with its
+description, and its facts and path in mono under it.
 
-**Cards** (`Ui.Card`). `Surface`, `Line` border, radius 12, 14 to 16 inside. A heading in Heading type.
+**Buttons.** One **main button** (`Primary`, ink) per area, for the thing most often done there. **Default buttons**
+are `Surface` with a `Line` border. **Quiet buttons** are text only. **Icon buttons** are 34 square, one Fluent
+glyph, always with a tip. "…" when a window opens; a chevron when a menu opens.
 
-**Tiles** (`Glance.Tile`). What is counted on top in Small Medium `Muted`; the figure in Figure type; one line of
-detail in Caption `Muted`. A tile that opens something shows its edge under the mouse and has the hand cursor.
-A figure that is bad news is `LateInk`.
+**Grooves and switches** (`Ui.Track`, `Segment`). Choices sit in a `Track` groove; the chosen one is a `Knob`.
+
+**Cards** (`Ui.Card`). `Surface`, `Line` border, radius 12, 14 to 16 inside, a heading in Heading type.
+
+**Tiles** (`Glance.Tile`, `Glance.Strip`). Side by side in one card, a hairline between them. The label on top in
+Small Medium `Muted`, the figure in the serif at 30, one line of detail. A tile that opens something lights up
+under the mouse. A figure that is bad news is `LateInk`.
 
 **Chips** (`Glance.Chip`). Status words on their soft colour, radius 8, Small semibold.
 
-**Bars** (`Glance.Bar`). 6 high, rounded ends, `LineSoft` track. A thin `Ink` mark shows where the work was
-planned to be by today.
+**Bars** (`Glance.Bar`). 6 high, rounded, `LineSoft` track, `Meter` fill; `LateInk` when behind plan. A thin `Ink`
+mark shows where the work was planned to be by today.
 
-**Tables and sheets.** No vertical lines. Column headings in Caption semibold `Faint`. Rows 38 high, `LineSoft`
-between them. In the week sheet the days share the width equally (52 to 92 wide each); the task names take the
-rest. Empty cells show a faint "·", not a 0.
+**Map** (`MapView`). A dot every 22 points in `Wire` under everything, like drafting paper. Projects and folders are
+nodes: `Raised` with a hairline edge, radius 8. Files are leaves: plain until pointed at. The project's name is in
+the serif. Counts ("7 items", "20%") are mono labels without a chip; only what needs a look gets a chip: notes
+(redline), to confirm, missing and waiting (amber). The chosen node is `Chosen` with an `Ink` edge; a drop target
+is red.
 
-**Text boxes and drop-down boxes.** `Surface`, `Line` border, radius 8, 32 high. The border turns `Accent` while
-typing. A hint inside an empty box is `Faint`.
+**Tables and sheets.** No vertical lines. Column headings in Caption semibold `Faint`. `LineSoft` between rows.
+Empty cells show a faint "·", not a 0.
 
-**Date box** (the `DatePicker` style). Like a text box, with a calendar icon button at the right. The calendar it
-drops down is a `Raised` panel with `FloatShadow`, radius 10: day names in Caption `Faint`, days as 7-radius cells.
-Today has an `Accent` ring; the chosen day fills with `AccentFill`; days of the next and last month are `Faint`.
-A date box hands its calendar the `DropCalendar` style itself, because it would otherwise get none.
+**Text boxes and drop-down boxes.** `Surface`, `Line` border, radius 8, 32 high. The border turns `Ink` while typing.
+A hint inside an empty box is `Faint`.
 
-**Check box.** 18 square, radius 5, a `Faint` border that turns `Accent` under the mouse. When ticked it fills with
-`AccentFill` and shows a white tick.
+**Date box and calendar.** Like a text box, with a calendar button. The calendar is `Raised` with `FloatShadow`:
+day names in `Faint`, days as rounded cells, today in a red ring, the chosen day in ink. A date box hands its
+calendar the `DropCalendar` style itself.
 
-**Menus and tips.** `Raised`, `Line` border, `FloatShadow`. Menu entries are 6-radius rows that turn `AccentSoft`
-when highlighted; keys and ticks sit at the right in `Faint`.
+**Check box.** 18 square, radius 5; ticked, it fills with ink and shows the tick in `OnAccent`.
 
-**Timer pill.** `AccentSoft`, radius 18, a dot, the task, the running time in semibold, Stop as a small main
-button, then change-start and discard as icon buttons.
+**Menus and tips.** `Raised`, `Line` border, `FloatShadow`. The highlighted entry is `Chosen`.
+
+**Timer pill.** `AccentSoft`, radius 18, a red dot like a recording light, the task, the running time, Stop as a
+small main button, then change-start and discard.
 
 **Banner.** `WarnSoft` with `WarnInk` text, radius 10, one main button at the right that fixes the problem.
 
@@ -213,40 +228,43 @@ button, then change-start and discard as icon buttons.
 
 ## 7. Motion
 
-None. State changes (hover, chosen, pressed) are instant. The app is a tool used all day, and the screen check
-counts the milliseconds it takes to show a folder. If motion is added later, keep it under 150 ms, never let it
-delay input, and leave it out when Windows has animations turned off.
+None. State changes are instant. The app is a tool used all day, and the screen check counts the milliseconds it
+takes to show a folder. If motion is added later, keep it under 150 ms, never delay input, and leave it out when
+Windows has animations turned off.
 
 ## 8. Words
 
-- Sentence case everywhere: buttons, tabs, headings, menus. No capitals for effect.
-- Short sentences. Say what happens: "Delete the time entry of 1 h 30 min?" not "Are you sure?".
+- Sentence case everywhere: buttons, screens, headings, menus. No capitals for effect.
+- Short sentences. Say what happens: "Delete the time entry of 1 h 30 min?", not "Are you sure?".
 - "…" when a window opens before anything is done.
 - Never "happened at" for a change the app only detected.
-- Numbers with units: "31 h", "1 h 30 min", "78%". Empty is "·" in a cell, or a sentence that says what to do.
+- Numbers with units: "31 h", "1 h 30 min", "78%".
 
 ## 9. Do and don't
 
 | Do | Don't |
 |---|---|
 | Take colours from Theme.xaml by key (`Ui.Colour("Muted")`) | Write `Color.FromRgb(...)` or `Brushes.White` in a screen |
-| Give each area one main button | Put two indigo buttons side by side |
-| Use `Faint` for hints | Put the only copy of a fact in `Faint` |
-| Copy a theme colour before freezing a pen (see MapView) | Freeze a theme brush: it can no longer change |
-| Use a soft background and dark text for status | Use pure red or green text on white |
-| Put new floating parts on a separate shadow layer | Put a shadow effect on text |
+| Use `Chosen` and an `Ink` edge for what is chosen | Colour a chosen row or node red |
+| Keep red for what needs a look now | Use red for a button, a bar on track or decoration |
+| Use the serif large (16 and up) | Set body text or labels in the serif |
+| Use mono for figures that line up | Set sentences in mono |
+| Give each area one main button | Put two ink buttons side by side |
+| Copy a theme colour before freezing a pen or brush (see MapView) | Freeze a theme brush: it can no longer change |
 | Check the dark pictures (40 to 47) after a change | Assume a colour that works in light works in dark |
 
 ## 10. Where it lives
 
 | What | Where |
 |---|---|
-| Colours, light and dark | `src/App/Theme.xaml`, `Name.Light` and `Name.Dark` |
-| Control styles (buttons, boxes, tabs, menus, tips, check box, tables) | `src/App/Theme.xaml` |
+| Colours, light and dark; fonts | `src/App/Theme.xaml` |
+| Control styles (buttons, boxes, sidebar rows, menus, tips, check box, calendar, tables) | `src/App/Theme.xaml` |
 | Switching, following Windows, the title bar | `src/App/Themes.cs` |
 | The theme choice | `Tracker.Theme`, kept in `theme.txt` |
+| Sidebar, counts, toolbar | `src/App/MainWindow.cs`, `src/App/ToolStrip.cs` |
 | Cards, grooves, buttons, text | `src/App/Ui.cs` |
-| Tiles, chips, bars, headings | `src/App/Views/Glance.cs` |
+| Tiles, strips, chips, bars, headings | `src/App/Views/Glance.cs` |
+| The map: dot grid, nodes, labels | `src/App/Views/MapView.cs` |
 | Heat colours | `TimesheetView.Heat` |
 | Pictures of every screen, light and dark | `tests/Screens` (pictures 40 to 47 are dark) |
 
@@ -259,7 +277,15 @@ delay input, and leave it out when Windows has animations turned off.
 
 ## 11. Influences
 
-- **Windows 11 Fluent**: the icon font, rounded controls, the title bar, grooves for switches.
-- **Drawing offices**: paper, ink and one colour for marks, which is where the name comes from.
-- **The year grids of code hosts**: a square per day, tinted by how much was done.
-- **Calm dashboards**: a figure first, its meaning in one line under it, no chart where a number will do.
+The look was tuned against a board of about thirty pictures the owner gathered. What was taken from them, in ideas
+only (nothing is copied):
+
+- **Engineering landing pages and technical drawings**: graphite, a dot grid, monospace text, one red call to
+  action, exploded line drawings.
+- **Heraldic and editorial posters**: one warm red on paper, serif titles next to a plain sans.
+- **Dark dashboards and file managers**: a sidebar with the project and the screens, counts in small pills, folder
+  trees, calm empty states, a grey row for what is chosen.
+- **Node graphs**: small bordered nodes joined by thin lines, labels in monospace.
+- **Widget cards and dials**: a small label on top and the figure large under it.
+- **Metro maps and tickets**: round colour badges for lines, which is how mail sections are coloured.
+- **Windows 11 Fluent**: the icon font, rounded controls, the title bar.

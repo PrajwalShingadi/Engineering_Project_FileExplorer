@@ -522,10 +522,13 @@ time; follow the Windows light or dark setting; a full upgrade of the look, with
   Saved where the user says, starting in Documents; a name already taken is refused, because the app never overwrites
   a file. Copy as tab-separated rows stays, in the Export menu.
 - Light and dark [CONFIRMED]: follows the Windows app mode, live. A choice of as Windows is set, light or dark, kept
-  in `theme.txt` next to the database. The title bar follows. The calendar of a date box, message boxes and the Save
-  as window keep the Windows look.
-- The look [PROPOSED]: "Drafting table", described in `docs/ui_style.md` with every colour in both themes, the type
-  scale, spacing, corners, parts and rules. Text meets 4.5 to 1 in both themes. The same guide is kept as a design
-  system page. Pinterest boards named by the user could not be opened from the build machine, so the direction is
-  the app's own; the user can share pictures of pins to steer it.
+  in `theme.txt` next to the database. The title bar follows. The date box and its calendar are the app's own and
+  follow too; message boxes and the Save as window keep the Windows look.
+- The look [PROPOSED]: first "Drafting table". The user then shared pictures of their saved pins and asked for
+  something neater and cleaner, so it became "Drawing office": paper and graphite, ink buttons, one red for what
+  needs the user, a serif for big figures, a fixed-width face for counts and paths, the map on a dot grid. Described
+  in `docs/ui_style.md` with every colour in both themes, the type scale, spacing, corners, parts and rules. Text
+  meets 4.5 to 1 in both themes. The same guide is kept as a design system page.
+- Sidebar [PROPOSED]: the screens move from tabs to a sidebar with a count on each (Ctrl+1 to Ctrl+7). Places hides
+  itself below 1240 pixels of window width so the map keeps its room.
 - Still open: whether holidays and leave come off the working time; whether exports need project or activity codes.

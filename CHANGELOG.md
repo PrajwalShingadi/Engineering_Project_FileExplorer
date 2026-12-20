@@ -9,11 +9,17 @@ Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
   month), and the time per task, per day and per month. Hours are numbers and totals are formulas, so the workbook
   can be sorted, filtered and summed. The app asks where to save it, starting in Documents, and never overwrites a
   file. **Copy** moved into the same menu.
-- **Light and dark.** The app follows the Windows setting for apps, and switches at once when Windows does. The sun
-  or moon at the right end of the toolbar chooses: as Windows is set, light or dark. The title bar follows too.
-- **New look** ("Drafting table", see `docs/ui_style.md`): indigo for what can be done, tabs with icons in a groove,
-  menus, lists and tips that float with a soft shadow, a check box, a date box and its drop-down calendar of the app's own, and tiles with
-  what they count on top and the figure under it. Text colours meet 4.5 to 1 in both themes.
+- **Light and dark.** The app follows the Windows setting for apps, and switches at once when Windows does. The
+  button at the foot of the sidebar chooses: as Windows is set, light or dark. The title bar follows too.
+- **New look** ("Drawing office", see `docs/ui_style.md`): warm paper in light and graphite in dark. Main buttons
+  are ink. One red, the redline, is kept for what needs you: late tasks, mails without details, behind plan.
+  Big figures and titles are in a serif, counts and paths in a fixed-width face. The map is drawn on a dot grid.
+  Menus, lists and tips float with a soft shadow. The check box, the date box and its calendar are the app's own.
+  Text colours meet 4.5 to 1 in both themes.
+- **Sidebar.** The screens are on the left, each with its count: matches to confirm, mails, open tasks, progress.
+  A count turns red when something needs you. Ctrl+1 to Ctrl+7 open the screens. Search and the project box are
+  at the top of the sidebar; the search scope shows only while searching.
+- **Narrow window.** Places hides itself when the window is narrower than 1240 pixels, so the map keeps its room.
 - **Timesheet.** The days of the week share the width and are tinted by how full they were. The year fills the card.
 - **Fixed:** the Time this week tiles on the Overview had shown today's time since 3.1.
 

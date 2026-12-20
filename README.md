@@ -58,10 +58,10 @@ If the build fails, send `build-log.txt`.
    - If the mail folder was deleted or renamed outside the app, a folder on disk called `Email`, `Emails`, `Mail`,
      `Mails` or `... Correspondence` is used instead. **More → Choose mail folder…** points the app at any other folder.
 4. **Overview**: the project at a glance. Five tiles show progress, open tasks, the next milestone, mails and the
-   time spent this week; click one to open its tab. **Needs attention** lists tasks that are late or due within a
+   time spent this week; click one to open its screen. **Needs attention** lists tasks that are late or due within a
    week, late milestones, milestones whose tasks are all done, and mails without details. Click a line to open it.
    **Time spent** shows the hours logged this week, last week, this month or last month, how much of your working
-   time that is, and on which tasks. **Timesheet** opens the Timesheet tab (see 7). General
+   time that is, and on which tasks. **Timesheet** opens the Timesheet screen (see 7). General
    notes and dates (inputs received, outputs given) are below. With **All projects** in the project box, the
    Overview shows every project, what needs attention anywhere and the time across everything.
 5. **Tasks**: type a title in the box at the top and press Enter (Ctrl+N goes to the box). Tick a task's box (or
@@ -93,7 +93,7 @@ If the build fails, send `build-log.txt`.
 
 ## Light and dark
 The app follows Windows (Settings, Personalization, Colors, "Choose your app mode") and switches when Windows does.
-To choose yourself, click the sun or moon at the right end of the toolbar: as Windows is set, light or dark.
+To choose yourself, click the button at the foot of the sidebar (sun or moon): as Windows is set, light or dark.
 The look is described in `docs/ui_style.md`.
 
 ## The toolbar
@@ -106,8 +106,16 @@ The look is described in `docs/ui_style.md`.
 - **Rename** (one item) and **Delete** (one or several): for files and folders. Notes and history stay with the item.
   Delete uses the Recycle Bin; on network and USB drives, which have none, the app will not delete.
 - Moving between two projects is not allowed, because notes belong to one project. Copying is.
-- **Details**: shows or hides the panel on the right. **Places** (Alt+Shift+L) shows or hides the panel on the left.
-  Both show on the Map tab only.
+- **Details**: shows or hides the panel on the right. **Places** (Alt+Shift+L) shows or hides the Places panel.
+  Both show on the Map screen only. Places hides itself when the window is narrower than 1240 pixels, so the map
+  keeps its room.
+
+## The sidebar
+- The screens are listed on the left: Map, Overview, Emails, Tasks, Progress, Timesheet and Timeline. Ctrl+1 to
+  Ctrl+7 open them.
+- Each screen shows a count: matches to confirm on the Map, mails on Emails, open tasks on Tasks, how far the
+  project is on Progress. A count is red when something needs you (late tasks, mails without details, behind plan).
+- Search (Ctrl+F) and the project box are at the top. "In all projects" or "In this project" shows while you search.
 
 ## Places
 - The panel on the left lists Desktop, Downloads, Documents, Pictures and the drives, with how much each drive has
@@ -133,14 +141,14 @@ The look is described in `docs/ui_style.md`.
 - Items deleted outside the app are hidden from the map; the project shows "N missing hidden". Right-click the project →
   **Show missing items** to see them again, with their notes and history. **Hide missing items** hides them.
 - **Remove a project from the app**: right-click the project → **Remove project from app…** (also in the details panel
-  and on the Overview tab). The project folder and its files stay on disk; the project is only no longer shown in the app.
+  and on the Overview screen). The project folder and its files stay on disk; the project is only no longer shown in the app.
 - **Drag and drop**: drag a file or folder (or several selected ones) onto a folder of the same project to move it
   there. Hold **Ctrl** while dropping to copy instead. The folder under the mouse lights up; where a drop is not
   possible, the cursor shows a no-entry sign and the line at the bottom says why. **Esc** cancels. As with Paste,
   Windows does the move, nothing is written over, and notes and history go with the item. Moving into another project
   is refused (copy with Ctrl instead).
 - Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
-- The box at the top chooses the project: the map shows only that project, and the other tabs show it too.
+- The project box in the sidebar chooses the project: the map shows only that project, and the other screens show it too.
   Choose **All projects** at the top of the box to see every project on the map.
 - Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
 - **Select several**: Ctrl+click adds or removes one file or folder; Shift+click selects everything from the last
