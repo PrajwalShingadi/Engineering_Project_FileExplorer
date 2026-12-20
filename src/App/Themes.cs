@@ -121,8 +121,8 @@ public static class Themes
     }
 
     /// <summary>
-    /// Gives a window a title bar in the theme's colours, and lets the main window notice when Windows switches
-    /// between light and dark.
+    /// Gives a window a frame in the theme's colours (every window: the main one and the dialogs), and lets the app
+    /// notice when Windows switches between light and dark.
     /// </summary>
     public static void Attach(Window window)
     {
@@ -147,12 +147,14 @@ public static class Themes
         return IntPtr.Zero;
     }
 
-    // The title bar is drawn by Windows. Windows 10 (from 20H1) and 11 can draw it dark; Windows 11 can also
-    // take the app's own colours, so that the title bar runs into the toolbar. Older Windows ignore the request.
+    // The frame is drawn by Windows. Windows 10 (from 20H1) and 11 can draw it dark; Windows 11 can also take the
+    // app's own colours and round the corners, so that the title bar and the page are one surface. Older Windows
+    // ignore the requests, and a request that fails changes nothing.
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
-    private const int DarkTitle = 20, DarkTitleOld = 19, BorderColour = 34, CaptionColour = 35, CaptionText = 36;
+    private const int DarkTitle = 20, DarkTitleOld = 19, Corners = 33, BorderColour = 34, CaptionColour = 35, CaptionText = 36;
+    private const int Round = 2; // DWMWCP_ROUND
 
     private static void TitleBar(Window window)
     {
@@ -163,16 +165,18 @@ public static class Themes
             var dark = Dark ? 1 : 0;
             if (DwmSetWindowAttribute(handle, DarkTitle, ref dark, sizeof(int)) != 0)
                 DwmSetWindowAttribute(handle, DarkTitleOld, ref dark, sizeof(int));
-            var caption = Rgb(Value("Surface", Dark));
+            var round = Round;
+            DwmSetWindowAttribute(handle, Corners, ref round, sizeof(int));
+            var caption = Rgb(Value("Canvas", Dark));
             var text = Rgb(Value("Ink", Dark));
-            var border = Rgb(Value("Line", Dark));
+            var border = Rgb(Value("Canvas", Dark));
             DwmSetWindowAttribute(handle, CaptionColour, ref caption, sizeof(int));
             DwmSetWindowAttribute(handle, CaptionText, ref text, sizeof(int));
             DwmSetWindowAttribute(handle, BorderColour, ref border, sizeof(int));
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
         {
-            // Without the Desktop Window Manager the title bar keeps the Windows look.
+            // Without the Desktop Window Manager the frame keeps the Windows look.
         }
     }
 

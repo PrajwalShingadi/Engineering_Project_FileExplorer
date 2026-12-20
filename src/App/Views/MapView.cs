@@ -240,7 +240,7 @@ public sealed class MapCanvas : FrameworkElement
         if (i == _dropTarget) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 2), r, 6, 6);
         else if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("Chosen"), new Pen(Ui.Colour("Accent"), 1.6), r, 6, 6);
         else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Wire"), 1), r, 6, 6);
-        else if (plate) dc.DrawRoundedRectangle(Ui.Colour("Rail"), new Pen(Ui.Colour("RailLine"), 1), r, 6, 6);
+        else if (plate) dc.DrawRoundedRectangle(Ui.Colour("Surface"), new Pen(Ui.Colour("Line"), 1), r, 6, 6);
         else if (branch.Entry.IsFolder) dc.DrawRoundedRectangle(Ui.Colour("Raised"), new Pen(Ui.Colour("Line"), 1), r, 6, 6);
 
         var x = r.X + 8;
@@ -250,7 +250,7 @@ public sealed class MapCanvas : FrameworkElement
             {
                 var arrow = branch.Open ? Geometry.Parse("M0,3 L4.5,7.5 L9,3") : Geometry.Parse("M2,0.5 L6.5,5 L2,9.5");
                 dc.PushTransform(new TranslateTransform(x, y - 5));
-                dc.DrawGeometry(null, new Pen(Ui.Colour(plate ? "RailMuted" : "Muted"), 1.7), arrow);
+                dc.DrawGeometry(null, new Pen(Ui.Colour("Muted"), 1.7), arrow);
                 dc.Pop();
             }
             x += 18; // the space is kept for folders with nothing in them, so that icons line up
@@ -260,7 +260,7 @@ public sealed class MapCanvas : FrameworkElement
         var icon = branch.Entry.IsFolder ? new Rect(x, y - 8.5, 18, 17) : new Rect(x + 1, y - 9.5, 16, 19);
         dc.DrawImage(Icons.For(branch.Entry.Kind), icon);
         x += 26;
-        var name = Text(branch.Entry.Name, StyleOf(branch), Ui.Colour(plate ? "RailInk" : "Ink"));
+        var name = Text(branch.Entry.Name, StyleOf(branch), Ui.Colour("Ink"));
         dc.DrawText(name, new Point(x, y - name.Height / 2));
         if (faded) dc.Pop();
         x += TextWidth(branch.Entry.Name, StyleOf(branch)) + 8;
@@ -269,7 +269,7 @@ public sealed class MapCanvas : FrameworkElement
             var chip = back.Length > 0;
             var width = TextWidth(text, BadgeText) + (chip ? 14 : 2);
             if (chip) dc.DrawRoundedRectangle(Ui.Colour(back), null, new Rect(x, y - 8.5, width, 17), 4, 4);
-            var label = Text(text, BadgeText, Ui.Colour(plate && !chip ? "RailMuted" : ink));
+            var label = Text(text, BadgeText, Ui.Colour(plate && !chip ? "Muted" : ink));
             dc.DrawText(label, new Point(x + (chip ? 7 : 1), y - label.Height / 2));
             x += width + 6;
         }
