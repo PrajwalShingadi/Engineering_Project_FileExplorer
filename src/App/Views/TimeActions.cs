@@ -74,26 +74,98 @@ public static class TimeActions
         session.Refresh();
     }
 
+    /// <summary>Throws the running timer away after a question. No time is logged; the timeline says it was discarded.</summary>
+    public static void Discard(Session session)
+    {
+        if (session.Tracker.Time.Running() is not { } running) return;
+        if (!Ui.Ask($"Discard the timer on \"{running.TaskTitle}\"? It has run for {Elapsed(running)}.\n\nNo time is logged. The timeline keeps a note that it was discarded."))
+            return;
+        session.Tracker.Time.Discard();
+        session.Refresh();
+    }
+
+    /// <summary>For work that began before the timer was started: moves the start of the running timer.</summary>
+    public static void ChangeStart(Session session)
+    {
+        var t = session.Tracker;
+        if (t.Time.Running() is not { } running) return;
+        var start = running.StartUtc!.Value.ToLocalTime();
+        var dialog = new FormDialog("When did you start", 440);
+        dialog.AddHint($"The timer on \"{running.TaskTitle}\" started at {start:HH:mm}. If you began earlier, enter when.");
+        var date = dialog.AddDate("Date", DateOnly.FromDateTime(start));
+        var at = dialog.AddText("Time, for example 08:30", start.ToString("HH:mm", CultureInfo.InvariantCulture));
+        if (!dialog.Run(() =>
+            {
+                var day = Ui.Date(date) ?? throw new ArgumentException("Choose the date.");
+                if (!TimeOnly.TryParse(at.Text.Trim(), CultureInfo.InvariantCulture, out var clock))
+                    throw new ArgumentException("Enter the time as hours and minutes, for example 08:30.");
+                t.Time.SetStart(day.ToDateTime(clock, DateTimeKind.Local).ToUniversalTime());
+            }, "Change start"))
+            return;
+        session.Refresh();
+    }
+
     /// <summary>
-    /// Time entered by hand: for a task, or without one for a project (<paramref name="projectId"/>) or general work.
+    /// Time entered by hand. For a task, or without one: then the user chooses a task of the project (or of every project,
+    /// with <paramref name="everything"/>), or types what else the time was spent on, for the project or general work.
     /// </summary>
-    public static bool Log(Session session, long? taskId, long? projectId, string? projectName = null)
+    public static bool Log(Session session, long? taskId, long? projectId, string? projectName = null, DateOnly? date = null, bool everything = false)
     {
         var t = session.Tracker;
         var task = taskId is { } id ? t.Tasks.Get(id) : null;
-        var dialog = new FormDialog("Log time", 470);
+        if (everything) projectId = null;
+        var dialog = new FormDialog("Log time", 480);
         dialog.AddHint(task is not null ? $"Time spent on \"{task.Title}\"."
-            : projectId is not null ? $"Time spent on {projectName ?? "this project"}, not on one of its tasks."
-            : "Time spent on general work, not on a project.");
-        var what = task is null ? dialog.AddText("What was it spent on", "") : null;
-        var date = dialog.AddDate("Date", DateOnly.FromDateTime(DateTime.Today));
-        var spent = dialog.AddText("Time spent, for example 1:30, 1.5 h or 45 min", "");
+            : everything ? "Choose a task, or type what else the time was spent on. Time without a task is general work."
+            : projectId is not null ? $"Choose a task of {projectName ?? "this project"}, or type what else the time was spent on, such as a meeting."
+            : "Choose a general task, or type what else the time was spent on.");
+
+        // The tasks to choose from, by the text shown for each.
+        var tasks = new Dictionary<string, long>(StringComparer.CurrentCultureIgnoreCase);
+        if (task is null)
+        {
+            var names = t.Projects.List().ToDictionary(p => p.Id, p => p.Name);
+            var open = (everything ? t.Tasks.All() : projectId is { } pid ? t.Tasks.List(pid) : t.Tasks.General())
+                .Where(x => x.IsOpen).OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase);
+            foreach (var x in open)
+            {
+                var shown = everything ? $"{x.Title}  ·  {(x.ProjectId is { } p ? names.GetValueOrDefault(p, "Removed project") : "General")}" : x.Title;
+                tasks.TryAdd(shown, x.Id);
+            }
+        }
+        var what = task is null ? dialog.AddEditableChoice("Task, or what the time was spent on", tasks.Keys, "") : null;
+        var day = dialog.AddDate("Date", date ?? DateOnly.FromDateTime(DateTime.Today));
+        var spent = dialog.AddText("Time spent: 1:30, 1.5 h, 45 min, or from-to such as 9:00-10:30", "");
         var note = dialog.AddText("Note (optional)", "");
-        if (!dialog.Run(() => t.Time.Log(taskId, projectId, what?.Text ?? "", Ui.Date(date) ?? throw new ArgumentException("Choose the date."),
-                TimeService.ParseMinutes(spent.Text), note.Text), "Log time"))
+        if (!dialog.Run(() =>
+            {
+                var on = Ui.Date(day) ?? throw new ArgumentException("Choose the date.");
+                var (minutes, from) = TimeService.ParseSpan(spent.Text);
+                var typed = what?.Text.Trim() ?? "";
+                if (task is null && tasks.TryGetValue(typed, out var chosen)) t.Time.Log(chosen, null, "", on, minutes, note.Text, from);
+                else t.Time.Log(taskId, projectId, typed, on, minutes, note.Text, from);
+            }, "Log time"))
             return false;
         session.Refresh();
         return true;
+    }
+
+    /// <summary>One row per entry, tab-separated, so that it pastes into Excel or a timesheet as columns.</summary>
+    public static void Copy(Session session, IReadOnlyCollection<TimeEntry> entries, string what)
+    {
+        if (entries.Count == 0) { Ui.Info("No time logged in this period."); return; }
+        var names = session.Tracker.Projects.List().ToDictionary(p => p.Id, p => p.Name);
+        var now = DateTime.UtcNow;
+        static string Clean(string text) => text.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+        var lines = new List<string> { "Date\tStart\tEnd\tProject\tTask\tHours\tNote" };
+        foreach (var e in entries.OrderBy(e => e.WorkDate).ThenBy(e => e.StartUtc ?? DateTime.MaxValue).ThenBy(e => e.Id))
+            lines.Add(string.Join("\t", e.WorkDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                e.StartUtc?.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) ?? "",
+                e.EndUtc?.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) ?? "",
+                e.ProjectId is { } p ? names.GetValueOrDefault(p, "Removed project") : "General",
+                Clean(e.TaskTitle), TimeService.Decimal(e.MinutesAt(now)), Clean(e.Note)));
+        Ui.Copy(string.Join("\r\n", lines));
+        Ui.Info($"Copied {Glance.Count(entries.Count, "entry", "entries")} of {what}. Paste them into Excel or a timesheet.");
     }
 
     public static void DeleteEntry(Session session, TimeEntry entry)

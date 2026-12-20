@@ -52,6 +52,7 @@ public sealed class MainWindow : Window
     private readonly TabItem _emailsTab;
     private readonly TabItem _tasksTab;
     private readonly TabItem _progressTab;
+    private readonly TabItem _timesheetTab;
     private readonly TabItem _timelineTab;
 
     private const long AllProjects = 0; // record ids start at 1
@@ -64,7 +65,10 @@ public sealed class MainWindow : Window
     {
         _tracker = tracker;
         _watch = watch;
-        _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches, (p, type, id) => Ui.Try(() => Go(p, type, id)));
+        _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches, (p, type, id) => Ui.Try(() => Go(p, type, id)))
+        {
+            OpenTimesheet = () => Ui.Try(() => { ClearSearch(); _tabs.SelectedItem = _timesheetTab; })
+        };
         TimeActions.Tick += () => { if (_running is not null) _timerClock.Text = TimeActions.Elapsed(_running); };
         Ui.Dress(this);
         Title = $"{Ui.AppName} {Ui.Version}";
@@ -85,6 +89,7 @@ public sealed class MainWindow : Window
         _emailsTab = Tab("Emails", new EmailsView(_session), 640, 580);
         _tasksTab = Tab("Tasks", new TasksView(_session), 760, 560);
         _progressTab = Tab("Progress", new ProgressView(_session), 640, 500);
+        _timesheetTab = Tab("Timesheet", new TimesheetView(_session), 760, 640);
         _timelineTab = Tab("Timeline", _timeline, 640, 440);
         // Chosen here: left to itself the tab strip picks it while the window is being laid out.
         _tabs.SelectedItem = _mapTab;
@@ -358,11 +363,16 @@ public sealed class MainWindow : Window
         stop.Margin = new Thickness(0);
         stop.MinHeight = 26;
         stop.Padding = new Thickness(10, 2, 10, 2);
+        var start = Ui.IconButton("\uE70F", "Started earlier? Change when the timer started", () => TimeActions.ChangeStart(_session));
+        var discard = Ui.IconButton("\uE74D", "Discard the timer: no time is logged", () => TimeActions.Discard(_session));
+        start.Margin = new Thickness(4, 0, 0, 0);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(dot);
         row.Children.Add(_timerTask);
         row.Children.Add(_timerClock);
         row.Children.Add(stop);
+        row.Children.Add(start);
+        row.Children.Add(discard);
         _timer.Child = row;
         _timer.Background = Ui.Colour("AccentSoft");
         _timer.CornerRadius = new CornerRadius(18);

@@ -5,7 +5,11 @@ namespace ProjectFileTracker.Desktop;
 /// <summary>What every screen needs.</summary>
 /// <param name="Go">Opens a record on its tab: (project, or null for a general task; kind of record; record).</param>
 public sealed record Session(Tracker Tracker, Action Refresh, Action<TargetType, long, string> ShowHistory,
-    Action<long> CheckNow, Action<long> ReviewMatches, Action<long?, TargetType, long> Go);
+    Action<long> CheckNow, Action<long> ReviewMatches, Action<long?, TargetType, long> Go)
+{
+    /// <summary>Opens the Timesheet tab.</summary>
+    public Action OpenTimesheet { get; init; } = () => { };
+}
 
 public interface IProjectView
 {

@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 3.0. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 3.1. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -61,7 +61,7 @@ If the build fails, send `build-log.txt`.
    time spent this week; click one to open its tab. **Needs attention** lists tasks that are late or due within a
    week, late milestones, milestones whose tasks are all done, and mails without details. Click a line to open it.
    **Time spent** shows the hours logged this week, last week, this month or last month, how much of your working
-   time that is, and on which tasks. **Copy** puts the entries on the clipboard for Excel or a timesheet. General
+   time that is, and on which tasks. **Timesheet** opens the Timesheet tab (see 7). General
    notes and dates (inputs received, outputs given) are below. With **All projects** in the project box, the
    Overview shows every project, what needs attention anywhere and the time across everything.
 5. **Tasks**: type a title in the box at the top and press Enter (Ctrl+N goes to the box). Tick a task's box (or
@@ -72,7 +72,8 @@ If the build fails, send `build-log.txt`.
    the deletion stays on the timeline and its logged time stays.
    - **Time**: press the play button on a task to start the timer, and stop it when you are done. The time is
      logged on the task with its start and end. Only one timer runs at a time, and the top bar shows it wherever you
-     are. **Log time…** enters time by hand, also for a meeting that is not a task.
+     are, with buttons to stop it, to change when it started, and to discard it. **Log time…** enters time by hand,
+     also for a meeting that is not a task. Enter a length (1:30, 1.5 h, 45 min) or a span of the day (9:00-10:30).
    - **General tasks**: with **All projects** in the project box, the list shows every project's tasks and the
      general tasks, which belong to no project (a timesheet, a course). New tasks there go to General unless you
      choose a project.
@@ -81,7 +82,13 @@ If the build fails, send `build-log.txt`.
    to mark reached or Reached. Tick or add its tasks in the panel on the right.
    When milestones have target dates, the big bar has a dark mark for what was planned by today (the shares of
    the milestones due by then), and the app says whether the project is on track or how far behind.
-7. **Review matches** appears at the top when the app is not sure two files are the same.
+7. **Timesheet**: the time logged, as a week (tasks by day, with the totals of each day), a month (a calendar with
+   the hours of each day) or a year (every day as a small square, and the utilization of each month: time logged
+   against the working time, also for the year so far). The arrows and **Today** move between periods. Click a day to
+   see its entries below, and delete a wrong one there. **Log time…** logs on the chosen day. **Copy** puts the
+   entries on the clipboard as rows (date, start, end, project, task, hours, note) for Excel or a timesheet. Working
+   time is your working week spread over Monday to Friday; holidays and leave are not taken off.
+8. **Review matches** appears at the top when the app is not sure two files are the same.
 
 ## The toolbar
 - **New**: a folder, Word document, Excel workbook or text document in the selected folder, a new project, or an existing project folder.
