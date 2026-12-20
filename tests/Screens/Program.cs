@@ -47,7 +47,11 @@ public static class Program
         try
         {
             if (args.Length > 1 && args[1] == "freeze") Freeze.Run(app, work, Problems);
-            else Run(app, work);
+            else
+            {
+                Watchdog();
+                Run(app, work);
+            }
         }
         catch (Exception e) { Problems.Add(e.ToString()); }
 
@@ -1050,6 +1054,34 @@ public static class Program
         timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
         timer.Start();
         Dispatcher.PushFrame(frame);
+        System.Threading.Interlocked.Exchange(ref _pumped, Environment.TickCount64);
+    }
+
+    private static long _pumped = Environment.TickCount64;
+
+    /// <summary>
+    /// If the window's thread does not come back for 90 seconds, say what went wrong so far and stop, rather than
+    /// let the run time out with nothing to show. An error that comes back on every layout pass can keep the
+    /// thread busy so that Pump's timer never fires.
+    /// </summary>
+    private static void Watchdog()
+    {
+        System.Threading.Interlocked.Exchange(ref _pumped, Environment.TickCount64);
+        new System.Threading.Thread(() =>
+        {
+            while (true)
+            {
+                System.Threading.Thread.Sleep(5000);
+                if (Environment.TickCount64 - System.Threading.Interlocked.Read(ref _pumped) < 90_000) continue;
+                Console.WriteLine("HANG     the window's thread has not come back for 90 s.");
+                string[] seen;
+                try { seen = Problems.ToArray(); } catch (Exception e) { seen = new[] { "(could not read the problems: " + e.Message + ")" }; }
+                foreach (var problem in seen.Distinct().Take(10)) Console.WriteLine("PROBLEM  " + problem);
+                Console.WriteLine($"{seen.Length} problem(s) before the hang.");
+                Console.Out.Flush();
+                Environment.Exit(2);
+            }
+        }) { IsBackground = true, Name = "Watchdog" }.Start();
     }
 
     private static void Save(Window window, string name)
