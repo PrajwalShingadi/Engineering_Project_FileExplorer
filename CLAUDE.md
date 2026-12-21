@@ -11,19 +11,25 @@ cover V2, the mind map, and the file toolbar).
 ## Build and test
 - C# on .NET 10, WPF. UI is written in C# code, with one `src/App/Theme.xaml`. SQLite is called directly from
   winsqlite3.dll. **No NuGet packages.** Do not add one.
-- `dotnet run --project tests/Tests` runs the logic tests (74 now). They run on Windows and Linux.
+- `dotnet run --project tests/Tests` runs the logic tests (84 now). They run on Windows and Linux.
 - `build.cmd` runs the tests and builds `publish\ProjectFileTracker.exe` (Windows only). Starting that copy offers to install
   the app for the current user (`src/App/Installer.cs`: Start menu, Settings Apps entry, no admin). `--no-setup` skips it.
 - `dotnet run --project tests/Screens -c Release -- screens` opens every screen on Windows, saves a picture of each
   into `screens/`, checks the layout and uses the toolbar for real. `-- freeze-screens freeze` checks that the window
   stays responsive. GitHub Actions (`.github/workflows/windows-build.yml`) runs all of this on every push to `v2`.
 - Work is on branch `v2`. `main` and `v1` are older.
-- **Version:** set once in `Directory.Build.props` (now 3.1) and shown in the window title. Raise it by 0.1 with
+- **Version:** set once in `Directory.Build.props` (now 3.2) and shown in the window title. Raise it by 0.1 with
   every change merged into `v2` (2.2, 2.3, ...) and add a short entry to `CHANGELOG.md`.
 
 ## Layout
 - `src/Core`: all logic, no WPF. Small services in `src/Core/Services`. All file matching is in one class.
-- `src/App`: WPF. `Views/MapView.cs` is the mind map (custom-drawn). `ToolStrip.cs` is the toolbar,
+- `src/App`: WPF. The look is in `docs/ui_style.md` (the "Instrument" look; the plan behind it is `docs/ui_plan.md`):
+  every colour is a key in Theme.xaml with a light and a dark value, and `Themes.cs` switches them. Never write a
+  colour in a screen's code. Fonts that come with the app (Geist, Geist Mono; SIL Open Font License) are in
+  `src/App/Fonts`, one folder per family. `Squircle.cs` draws every corner (no sharp, bevelled or plain round ones).
+  `TabBar.cs` is the capsule tabs in the top bar, `ProjectBar.cs` the project card on every tab. `Charts/` is the
+  app's own charts; their data comes from `src/Core/Services/ChartService.cs`. `Views/MapView.cs` is the mind map
+  (custom-drawn). `ToolStrip.cs` is the toolbar,
   `Views/MapActions.cs` is what it does, `ShellDisk.cs` copies, moves and deletes through Windows itself
   (many small files go through `src/Core/FastCopy.cs`). `ShellMenu.cs` is the Windows right-click menu,
   `PreviewPane.cs` the file preview (Windows preview handlers, out of process).

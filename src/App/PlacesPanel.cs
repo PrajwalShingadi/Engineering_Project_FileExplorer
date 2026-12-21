@@ -13,21 +13,22 @@ namespace ProjectFileTracker.Desktop;
 /// </summary>
 public sealed class PlacesPanel : DockPanel
 {
+    /// <param name="Sign">"folder" or "drive": which picture the place gets.</param>
     /// <param name="Used">For a drive: the share of it in use, 0 to 1; otherwise null.</param>
     public sealed record Place(string Name, string Path, string Sign, string? Detail = null, double? Used = null);
 
     /// <summary>One file or folder in the list.</summary>
     public sealed record Entry(string Path, string Name, bool IsFolder, DateTime ModifiedUtc, long Size)
     {
-        public string Info => IsFolder ? "Folder" : $"{Time.Show(ModifiedUtc)}  ·  {Ui.Size(Size)}";
+        public string Info => IsFolder ? "Folder" : $"{Time.Show(ModifiedUtc)} · {Ui.Size(Size)}";
         public ImageSource Icon => Icons.For(IsFolder ? FileKinds.Folder : FileKinds.Of(Name));
     }
 
     private readonly StackPanel _places = new();
-    private readonly TextBlock _where = new() { FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _where = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _up;
     private readonly ListBox _list = new() { SelectionMode = SelectionMode.Extended, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
-    private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(4, 8, 4, 0) };
+    private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(2, 12, 2, 0) };
     private readonly Func<string?> _target;
     private readonly Action<List<string>> _copyHere;
     private string? _folder;
@@ -40,28 +41,35 @@ public sealed class PlacesPanel : DockPanel
     {
         _target = target;
         _copyHere = copyHere;
-        Margin = new Thickness(12, 14, 10, 10);
+        Margin = new Thickness(16, 16, 12, 8);
         _empty.Foreground = Ui.Colour("Muted");
 
-        var title = Ui.Text("Places", true, 14);
-        title.Margin = new Thickness(0, 0, 0, 2);
-        var hint = Ui.Muted("Drag a file onto a folder of the map to copy it there.", 11);
-        hint.TextWrapping = TextWrapping.Wrap;
-        hint.Margin = new Thickness(0, 0, 0, 8);
+        var title = new TextBlock
+        {
+            Text = "Places", FontFamily = Ui.Font("DisplayFont"), FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Ink"),
+            Margin = new Thickness(2, 0, 0, 2)
+        };
+        var hint = Ui.Muted("Drag a file onto a folder of the map to copy it there.", 12);
+        hint.Foreground = Ui.Colour("Faint");
+        hint.Margin = new Thickness(2, 0, 0, 10);
         var top = new StackPanel();
         top.Children.Add(title);
         top.Children.Add(hint);
         top.Children.Add(_places);
         Dock(this, top, System.Windows.Controls.Dock.Top);
 
-        _up = Ui.Button("↑", Up, "Quiet");
-        _up.ToolTip = "Up one folder";
-        _up.MinWidth = 30;
-        _up.Margin = new Thickness(0, 0, 6, 0);
-        var bar = new DockPanel { Margin = new Thickness(0, 10, 0, 4) };
+        // The folder shown: up one folder, and its name. A hairline sets it apart from the places above.
+        _up = Ui.SquircleButton("\uE74A", "Up one folder", Up, 30);
+        _up.Margin = new Thickness(0, 0, 10, 0);
+        var bar = new DockPanel { Margin = new Thickness(2, 0, 0, 0), Height = 44 };
         Dock(bar, _up, System.Windows.Controls.Dock.Left);
         bar.Children.Add(_where);
-        Dock(this, bar, System.Windows.Controls.Dock.Top);
+        var rule = new Border
+        {
+            Child = bar, BorderBrush = Ui.Colour("LineSoft"), BorderThickness = new Thickness(0, 1, 0, 1), Margin = new Thickness(-16, 8, -12, 4),
+            Padding = new Thickness(14, 0, 12, 0)
+        };
+        Dock(this, rule, System.Windows.Controls.Dock.Top);
 
         _list.ItemTemplate = Template();
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
@@ -91,6 +99,7 @@ public sealed class PlacesPanel : DockPanel
     /// <summary>The folder shown now. Used by the screen checks.</summary>
     public string? Folder => _folder;
 
+    /// <summary>A row of the list: the picture of the kind, the name, and its date and size in mono.</summary>
     private static DataTemplate Template()
     {
         var name = new FrameworkElementFactory(typeof(TextBlock));
@@ -99,19 +108,23 @@ public sealed class PlacesPanel : DockPanel
         name.SetValue(TextBlock.FontSizeProperty, 12.5);
         var info = new FrameworkElementFactory(typeof(TextBlock));
         info.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Entry.Info)));
+        info.SetValue(TextBlock.FontFamilyProperty, Ui.Font("MonoFont"));
         info.SetValue(TextBlock.FontSizeProperty, 10.5);
+        info.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
         info.SetValue(TextBlock.ForegroundProperty, Ui.Colour("Faint"));
+        info.SetValue(MarginProperty, new Thickness(0, 1, 0, 0));
         var icon = new FrameworkElementFactory(typeof(Image));
         icon.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding(nameof(Entry.Icon)));
         icon.SetValue(WidthProperty, 18.0);
-        icon.SetValue(HeightProperty, 20.0);
-        icon.SetValue(MarginProperty, new Thickness(0, 1, 8, 0));
-        icon.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
+        icon.SetValue(HeightProperty, 18.0);
+        icon.SetValue(MarginProperty, new Thickness(0, 0, 10, 0));
+        icon.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
         var words = new FrameworkElementFactory(typeof(StackPanel));
+        words.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
         words.AppendChild(name);
         words.AppendChild(info);
         var row = new FrameworkElementFactory(typeof(DockPanel));
-        row.SetValue(MarginProperty, new Thickness(0, 2, 0, 2));
+        row.SetValue(MinHeightProperty, 38.0);
         row.SetValue(ToolTipProperty, new System.Windows.Data.Binding(nameof(Entry.Path)));
         icon.SetValue(DockProperty, System.Windows.Controls.Dock.Left);
         row.AppendChild(icon);
@@ -142,10 +155,10 @@ public sealed class PlacesPanel : DockPanel
         {
             if (!string.IsNullOrEmpty(path) && Directory.Exists(path)) list.Add(new Place(name, path, sign));
         }
-        Add("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "▭");
-        Add("Downloads", KnownFolder(new Guid("374DE290-123F-4565-9164-39C4925E467B")), "↓");
-        Add("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "▤");
-        Add("Pictures", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "▨");
+        Add("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "folder");
+        Add("Downloads", KnownFolder(new Guid("374DE290-123F-4565-9164-39C4925E467B")), "folder");
+        Add("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "folder");
+        Add("Pictures", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "folder");
         foreach (var drive in DriveInfo.GetDrives())
         {
             // A network drive that is not connected can take long to answer, so it is listed without asking it.
@@ -169,38 +182,55 @@ public sealed class PlacesPanel : DockPanel
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            list.Add(new Place($"{label} ({letter})", drive.RootDirectory.FullName, "◫", detail, used));
+            list.Add(new Place($"{label} ({letter})", drive.RootDirectory.FullName, "drive", detail, used));
         }
         return list;
     }
 
+    /// <summary>
+    /// A place: its picture (a drawn folder or drive), its name and, for a drive, how full it is: a thin capsule bar in
+    /// ink, orange when nearly full, with the free space in mono.
+    /// </summary>
     private Button PlaceButton(Place place)
     {
-        var content = new DockPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
-        var sign = new TextBlock { Text = place.Sign, Width = 20, Foreground = Ui.Colour("Accent"), FontSize = 13, VerticalAlignment = VerticalAlignment.Top };
-        Dock(content, sign, System.Windows.Controls.Dock.Left);
-        var words = new StackPanel();
-        words.Children.Add(new TextBlock { Text = place.Name, TextTrimming = TextTrimming.CharacterEllipsis });
+        var content = new DockPanel { HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 28 };
+        var picture = new Image
+        {
+            Source = place.Sign == "drive" ? Icons.Drive() : Icons.Folder(true), Width = 22, Height = 18, Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = place.Used is null ? VerticalAlignment.Center : VerticalAlignment.Top
+        };
+        if (place.Used is not null) picture.Margin = new Thickness(0, 2, 10, 0);
+        Dock(content, picture, System.Windows.Controls.Dock.Left);
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(new TextBlock { Text = place.Name, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13 });
         if (place.Used is { } used)
         {
-            // How full the drive is, as File Explorer shows it; red when nearly full.
-            var bar = new Grid { Height = 5, Margin = new Thickness(0, 3, 0, 2) };
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(used, 0, 1), GridUnitType.Star) });
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - Math.Clamp(used, 0, 1), GridUnitType.Star) });
-            bar.Children.Add(new Border { Background = Ui.Colour("LineSoft"), CornerRadius = new CornerRadius(2) });
-            Grid.SetColumnSpan(bar.Children[0], 2);
-            var fill = new Border { Background = used > 0.9 ? new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26)) : Ui.Colour("Accent"), CornerRadius = new CornerRadius(2) };
-            bar.Children.Add(fill);
+            var share = Math.Clamp(used, 0, 1);
+            var bar = new Grid { Height = 4, Margin = new Thickness(0, 5, 0, 3) };
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(share, GridUnitType.Star) });
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - share, GridUnitType.Star) });
+            var track = new SquircleBorder { Background = Ui.Colour("LineSoft"), Capsule = true };
+            Grid.SetColumnSpan(track, 2);
+            bar.Children.Add(track);
+            bar.Children.Add(new SquircleBorder { Background = Ui.Colour(share > 0.9 ? "Accent" : "Ink"), Capsule = true });
             words.Children.Add(bar);
         }
-        if (place.Detail is not null) words.Children.Add(Ui.Muted(place.Detail, 11));
+        if (place.Detail is not null)
+            words.Children.Add(new TextBlock
+            {
+                Text = place.Detail, FontFamily = Ui.Font("MonoFont"), FontSize = 10.5, Foreground = Ui.Colour("Faint"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
         content.Children.Add(words);
         var button = Ui.Button("", () => Show(place.Path), "Quiet");
         button.Content = content;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        // A tall row is a squircle (radius 12), not a capsule, so that its corners stay small.
+        button.Template = (ControlTemplate)Application.Current.FindResource("SquircleButton");
+        Ui.SetCorner(button, new CornerRadius(12));
         button.Margin = new Thickness(-8, 0, 0, 2);
-        button.Padding = new Thickness(8, 3, 8, 3);
+        button.Padding = new Thickness(8, 6, 8, 6);
         button.ToolTip = place.Path;
         button.Tag = place.Path;
         return button;
@@ -214,7 +244,7 @@ public sealed class PlacesPanel : DockPanel
             .OrderByDescending(b => ((string)b.Tag).Length).FirstOrDefault();
         foreach (var b in _places.Children.OfType<Button>())
         {
-            b.Background = b == best ? Ui.Colour("AccentSoft") : Brushes.Transparent;
+            b.Background = b == best ? Ui.Colour("Chosen") : Brushes.Transparent;
             b.FontWeight = b == best ? FontWeights.SemiBold : FontWeights.Normal;
             b.Foreground = b == best ? Ui.Colour("Ink") : Ui.Colour("Muted");
         }

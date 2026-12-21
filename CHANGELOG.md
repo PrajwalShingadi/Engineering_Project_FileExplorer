@@ -3,6 +3,36 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.2 (20 December 2026)
+- **Excel export.** On the Timesheet, **Export** saves the week, month or year shown, the day chosen, all time logged,
+  or dates you choose, as an Excel workbook (.xlsx). It has a summary, every entry, the tasks by day (for up to a
+  month), and the time per task, per day and per month. Hours are numbers and totals are formulas, so the workbook
+  can be sorted, filtered and summed. The app asks where to save it, starting in Documents, and never overwrites a
+  file. **Copy** moved into the same menu.
+- **Light and dark.** The app follows the Windows setting for apps, and switches at once when Windows does. The
+  button at the right of the top bar chooses: as Windows is set, light or dark. The title bar follows too.
+- **New look** ("Instrument", see `docs/ui_style.md` and `docs/ui_plan.md`): built like a good measuring instrument.
+  One family of quiet surfaces, near white in light and near black in dark, and colour only where it means
+  something: orange for late, behind or running, amber for due soon, ice blue for today, green for ahead. Every
+  figure is shown against something: planned, working time, last week. Surfaces have smooth squircle corners and
+  controls are capsules; no sharp, bevelled or plain round corners. Text colours meet 4.5 to 1 in both themes.
+- **Tabs at the top.** The sidebar is gone. The screens are capsule tabs in the top bar, with a knob that slides to
+  the open one and each tab's count beside its name; a count that needs you is orange. Ctrl+1 to Ctrl+7 still open
+  them. The timer, search (Ctrl+F) and the light or dark button are on the right.
+- **Project bar.** The first card on every tab says which project is shown and opens the list of projects, with All
+  projects at the top. Under the name are the project's facts; a notice and its action show when something needs a
+  look. The tab's own buttons are on its right: on the map, the file tools.
+- **Fonts.** Geist for text, names and headings, and Geist Mono for counts, times, dates and paths. Both come with
+  the app (SIL Open Font License), so nothing needs installing. Big figures are drawn as dot-matrix read-outs.
+- **Charts.** A small set of charts made for the app: dot-matrix figures and columns, task blocks, a milestone
+  track, progress against plan, hours by day, hours by week and project, a schedule of all projects, activity by
+  week, small progress lines, and drawn folders. The data comes from one place in the logic (`ChartService`), which
+  the tests check.
+- **Narrow window.** Below 1240 pixels only the open tab keeps its name, search becomes a button, and Places hides
+  itself, so the map keeps its room.
+- **Timesheet.** The days of the week share the width and are tinted by how full they were. The year fills the card.
+- **Fixed:** the Time this week tiles on the Overview had shown today's time since 3.1.
+
 ## 3.1 (20 December 2026)
 - **Timesheet tab.** The time log of the selected project, or of everything with All projects. **Week**: one row per
   task, one column per day, with the totals of each day and the working time to compare. **Month**: a calendar with

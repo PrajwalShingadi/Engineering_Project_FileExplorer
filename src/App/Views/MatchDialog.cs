@@ -9,10 +9,10 @@ public sealed class MatchDialog : Window
 
     private readonly Session _session;
     private readonly long _projectId;
-    private readonly ComboBox _missing = new() { Margin = new Thickness(0, 0, 0, 8) };
-    private readonly TextBox _old = Ui.ReadOnly();
-    private readonly DataGrid _candidates = Ui.Table(("Found item", "Path", 0), ("Size", "Size", 80),
-        ("Windows last modified", "Modified", 140), ("Why it is suggested", "Reason", 260));
+    private readonly ComboBox _missing = DialogFrame.Tall(new ComboBox { Margin = new Thickness(0, 0, 0, 12) });
+    private readonly Grid _old = new() { Margin = new Thickness(0, 0, 0, 16) };
+    private readonly ContentControl _waiting = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly DataGrid _candidates = Ui.EmptyTable();
 
     public MatchDialog(Session session, long projectId)
     {
@@ -20,28 +20,57 @@ public sealed class MatchDialog : Window
         _projectId = projectId;
         Ui.Dress(this);
         Title = "Confirm matches";
-        Width = 940;
-        Height = 520;
+        Width = DialogFrame.Outer(940);
+        Height = DialogFrame.Outer(520);
+        MinWidth = 560;
+        MinHeight = 380;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Owner = Application.Current.MainWindow;
 
-        var panel = new DockPanel { Margin = new Thickness(18) };
-        Ui.Dock(panel, Ui.Text("Missing item", true), Dock.Top);
+        // Paths are mono, so that they line up and read as paths.
+        var mono = new Style(typeof(TextBlock), Ui.Look("CellText"))
+        {
+            Setters = { new Setter(TextBlock.FontFamilyProperty, Ui.Font("MonoFont")), new Setter(TextBlock.FontSizeProperty, 12.0) }
+        };
+        var monoMuted = new Style(typeof(TextBlock), Ui.Look("CellMuted"))
+        {
+            Setters = { new Setter(TextBlock.FontFamilyProperty, Ui.Font("MonoFont")), new Setter(TextBlock.FontSizeProperty, 12.0) }
+        };
+        _candidates.Columns.Add(Column("Found item", "Path", 0, mono));
+        _candidates.Columns.Add(Column("Size", "Size", 84, monoMuted));
+        _candidates.Columns.Add(Column("Windows last modified", "Modified", 150, monoMuted));
+        _candidates.Columns.Add(Column("Why it is suggested", "Reason", 260, Ui.Look("CellMuted")));
+
+        var panel = new DockPanel();
+        var intro = Ui.Muted("An item the app knew is missing, and an item like it was found. Is it the same one, moved or renamed?", 12.5);
+        intro.Margin = new Thickness(0, 0, 0, 14);
+        Ui.Dock(panel, intro, Dock.Top);
+        var missingHead = PanelParts.Head(DialogFrame.FieldLabel("Missing item"), right: new UIElement[] { _waiting });
+        missingHead.Margin = new Thickness(0, 0, 0, 2);
+        Ui.Dock(panel, missingHead, Dock.Top);
         Ui.Dock(panel, _missing, Dock.Top);
-        Ui.Dock(panel, _old, Dock.Top);
-        Ui.Dock(panel, Ui.Text("Possible matches (select one)", true), Dock.Top);
-        var buttons = Ui.Bar(
-            Ui.Button("Same file, link it", Confirm, "Primary"),
-            Ui.Button("Not the same, keep Missing", Reject),
-            Ui.Button("Decide later", Close));
-        buttons.HorizontalAlignment = HorizontalAlignment.Right;
-        buttons.Margin = new Thickness(0, 8, 0, 0);
-        Ui.Dock(panel, buttons, Dock.Bottom);
-        panel.Children.Add(Ui.Card(_candidates, 6));
-        _old.TextWrapping = TextWrapping.Wrap;
-        Content = panel;
+        _old.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        _old.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Ui.Dock(panel, PanelParts.Inset(_old, new Thickness(16, 10, 16, 10)), Dock.Top);
+        var pick = DialogFrame.FieldLabel("Possible matches: select one");
+        pick.Margin = new Thickness(0, 16, 0, 8);
+        Ui.Dock(panel, pick, Dock.Top);
+
+        var confirm = Ui.Button("Same file, link it", Confirm, "Primary");
+        var reject = Ui.Button("Not the same, keep Missing", Reject);
+        var later = Ui.Button("Decide later", Close);
+        Ui.Dock(panel, DialogFrame.Buttons(confirm, reject, later), Dock.Bottom);
+        panel.Children.Add(PanelParts.Inset(_candidates, new Thickness(6)));
+        DialogFrame.Apply(this, panel, true);
         _missing.SelectionChanged += (_, _) => Ui.Try(ShowCandidates);
         Loaded += (_, _) => Ui.Try(LoadMissing);
+    }
+
+    private static DataGridTextColumn Column(string header, string property, double width, Style look)
+    {
+        var column = Ui.Column(header, property, width, "CellMuted");
+        column.ElementStyle = look;
+        return column;
     }
 
     private (bool IsFolder, long Id)? Chosen => (_missing.SelectedItem as Choice<(bool, long)>)?.Value;
@@ -54,28 +83,56 @@ public sealed class MatchDialog : Window
         var pending = _session.Tracker.Matches.Pending(_projectId);
         if (pending.Count == 0) { Close(); return; }
         _missing.Items.Clear();
-        foreach (var g in pending.GroupBy(p => (p.IsFolder, p.MissingId)))
+        var groups = pending.GroupBy(p => (p.IsFolder, p.MissingId)).ToList();
+        foreach (var g in groups)
         {
             var path = g.Key.IsFolder ? _session.Tracker.Files.Folder(g.Key.MissingId).CurrentPath
                 : _session.Tracker.Files.File(g.Key.MissingId).CurrentPath;
             _missing.Items.Add(new Choice<(bool, long)>((g.Key.IsFolder, g.Key.MissingId), (g.Key.IsFolder ? "Folder: " : "File: ") + Short(path)));
         }
+        _waiting.Content = PanelParts.Chip(groups.Count == 1 ? "1 waiting for you" : $"{groups.Count} waiting for you", "Muted", "Faint");
         _missing.SelectedIndex = 0;
+    }
+
+    /// <summary>A fact about the missing item: a faint name and a value in mono that can be selected and copied.</summary>
+    private void Fact(string name, string value)
+    {
+        var row = _old.RowDefinitions.Count;
+        _old.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var label = PanelParts.Label(name, 12, "Faint");
+        label.VerticalAlignment = VerticalAlignment.Top;
+        label.Margin = new Thickness(0, 4, 8, 4);
+        var text = Ui.ReadOnly();
+        text.Text = value;
+        text.FontFamily = Ui.Font("MonoFont");
+        text.FontSize = 12;
+        text.Margin = new Thickness(0, 4, 0, 4);
+        text.MaxHeight = 60;
+        Grid.SetRow(label, row);
+        Grid.SetRow(text, row);
+        Grid.SetColumn(text, 1);
+        _old.Children.Add(label);
+        _old.Children.Add(text);
     }
 
     private void ShowCandidates()
     {
-        if (Chosen is not { } chosen) { _candidates.ItemsSource = null; _old.Text = ""; return; }
+        _old.Children.Clear();
+        _old.RowDefinitions.Clear();
+        if (Chosen is not { } chosen) { _candidates.ItemsSource = null; return; }
         if (chosen.IsFolder)
         {
             var f = _session.Tracker.Files.Folder(chosen.Id);
-            _old.Text = $"Old path: {f.CurrentPath}\nWindows created: {Time.Show(f.WindowsCreatedUtc)}";
+            Fact("Old path", f.CurrentPath);
+            Fact("Windows created", Time.Show(f.WindowsCreatedUtc));
         }
         else
         {
             var f = _session.Tracker.Files.File(chosen.Id);
-            _old.Text = $"Old path: {f.CurrentPath}\nLast seen: {Time.Show(f.LastSeenAt)}\nSize: {Ui.Size(f.SizeBytes)}\n" +
-                        $"Windows last modified: {Time.Show(f.WindowsModifiedUtc)}";
+            Fact("Old path", f.CurrentPath);
+            Fact("Last seen", Time.Show(f.LastSeenAt));
+            Fact("Size", Ui.Size(f.SizeBytes));
+            Fact("Windows last modified", Time.Show(f.WindowsModifiedUtc));
         }
         var rows = _session.Tracker.Matches.Pending(_projectId)
             .Where(p => p.IsFolder == chosen.IsFolder && p.MissingId == chosen.Id)

@@ -5,9 +5,10 @@ using Microsoft.Win32;
 namespace ProjectFileTracker.Desktop;
 
 /// <summary>
-/// The mails of a project on a timeline, oldest on the left. Sent mails are green bubbles above the line, received
-/// mails blue bubbles below it. Each bubble has the date and subject above it and the user's notes inside.
-/// Clicking a bubble opens the mail; its details and notes show on the right.
+/// The mails of a project on a timeline, oldest on the left. Sent mails are above the line, received mails below it.
+/// Each bubble has the date, the direction and the subject above it and the user's notes inside; a mail whose
+/// details are not filled in says so in amber. Clicking a bubble opens the mail; its details and notes show on the
+/// right. Above the line: how many mails, and the mails of each week. Mail files are only read, never changed.
 /// </summary>
 public sealed class EmailsView : DockPanel, IProjectView, ISelects
 {
@@ -16,21 +17,27 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
 
     private readonly Session _session;
     private readonly ComboBox _filter = new() { Width = 200, Margin = new Thickness(0, 0, 8, 8) };
-    private readonly Grid _timeline = new() { Margin = new Thickness(20, 16, 20, 16) };
+    private readonly Grid _timeline = new() { Margin = new Thickness(22, 16, 22, 18) };
     private readonly ScrollViewer _scroll = new()
     {
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false
     };
-    private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24), MaxWidth = 460 };
-    private readonly TextBlock _where = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 0, 0, 10) };
-    private readonly TextBlock _problems = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 0, 0, 10) };
+    private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24), MaxWidth = 460, TextAlignment = TextAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+    private readonly TextBlock _where = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(2, 0, 0, 10) };
+    private readonly TextBlock _problems = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12.5 };
+    private readonly SquircleBorder _notice;
+
+    // The mails at a glance: how many, the mails of each week, and how many need their details.
+    private readonly TextBlock _figure = new() { FontFamily = Ui.Font("UiFont"), VerticalAlignment = VerticalAlignment.Center };
+    private readonly DotColumns _weeks = new() { Rows = 7, Pitch = 7.4, DotRadius = 2.3, Caption = "Mails per week", Width = 300, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ContentControl _needs = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Dictionary<long, Border> _bubbles = new();
 
     // The details of the selected mail, on the right.
-    private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-    private readonly Border _direction = new() { CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly TextBlock _directionText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
-    private readonly Grid _facts = new() { Margin = new Thickness(0, 8, 0, 8) };
+    private readonly TextBlock _title = new() { FontSize = 17, FontFamily = Ui.Font("UiFont"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly WrapPanel _direction = new();
+    private readonly Grid _facts = new() { Margin = new Thickness(0, 12, 0, 12) };
     private readonly WrapPanel _actions = Ui.Bar();
     private readonly StackPanel _about = new();
     private readonly NotesPanel _notes;
@@ -44,13 +51,23 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
     {
         _session = session;
         Margin = new Thickness(14);
-        _where.Foreground = Ui.Colour("Muted");
+        _where.Foreground = Ui.Colour("Faint");
         _empty.Foreground = Ui.Colour("Muted");
         _notes = new NotesPanel(session);
 
-        Ui.Dock(this, _where, System.Windows.Controls.Dock.Top);
         _problems.Foreground = Ui.Colour("WarnInk");
-        Ui.Dock(this, _problems, System.Windows.Controls.Dock.Top);
+        var noticeDot = PanelParts.Swatch("Soon", 7);
+        noticeDot.VerticalAlignment = VerticalAlignment.Top;
+        noticeDot.Margin = new Thickness(0, 6, 10, 0);
+        var noticeBody = new DockPanel();
+        Ui.Dock(noticeBody, noticeDot, System.Windows.Controls.Dock.Left);
+        noticeBody.Children.Add(_problems);
+        _notice = new SquircleBorder
+        {
+            Background = Ui.Colour("WarnSoft"), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 9, 14, 10),
+            Margin = new Thickness(0, 0, 0, 12), Child = noticeBody
+        };
+
         // Kept short: the everyday actions as buttons, the rest under More.
         var more = Ui.Button("More  ▾", () => { });
         more.ContextMenu = Ui.Menu();
@@ -59,30 +76,46 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         Ui.Entry(more.ContextMenu, "Section colour…", ChangeSectionColour);
         Ui.Entry(more.ContextMenu, "Choose mail folder…", ChooseMailFolder);
         more.Click += (_, _) => { more.ContextMenu.PlacementTarget = more; more.ContextMenu.IsOpen = true; };
-        Ui.Dock(this, Ui.Bar(_filter,
-            Ui.Button("+  Add mail…", AddMail, "Primary"),
-            Ui.Button("Open mail folder", OpenMailFolder),
-            more,
-            Legend()), System.Windows.Controls.Dock.Top);
+        DialogFrame.Tall(_filter);
+        var tools = Ui.Bar(_filter, Ui.Button("+  Add mail…", AddMail, "Primary"), Ui.Button("Open mail folder", OpenMailFolder), more, Legend());
+
+        // The strip at the top: the count, the weeks and the mails to fill in.
+        _weeks.ColumnClicked += c => { if (c.Tag is DateOnly monday) Ui.Try(() => ShowWeek(monday)); };
+        var glance = new DockPanel { LastChildFill = false };
+        Ui.Dock(glance, _figure, System.Windows.Controls.Dock.Left);
+        _needs.Margin = new Thickness(16, 0, 0, 0);
+        Ui.Dock(glance, _needs, System.Windows.Controls.Dock.Right);
+        var weekNote = PanelParts.Label("12 weeks", 11.5, "Faint");
+        weekNote.Margin = new Thickness(10, 0, 0, 0);
+        Ui.Dock(glance, weekNote, System.Windows.Controls.Dock.Right);
+        Ui.Dock(glance, _weeks, System.Windows.Controls.Dock.Right);
+        var head = new StackPanel();
+        head.Children.Add(glance);
+        var headCard = Ui.Card(head, 18);
+        headCard.Margin = new Thickness(0, 0, 0, 12);
+
+        Ui.Dock(this, headCard, System.Windows.Controls.Dock.Top);
+        Ui.Dock(this, _notice, System.Windows.Controls.Dock.Top);
+        Ui.Dock(this, tools, System.Windows.Controls.Dock.Top);
+        Ui.Dock(this, _where, System.Windows.Controls.Dock.Top);
 
         _scroll.Content = _timeline;
         var board = new Grid();
         board.Children.Add(_scroll);
         board.Children.Add(_empty);
 
-        _direction.Child = _directionText;
-        _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
+        _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
         _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _title.Margin = new Thickness(0, 6, 0, 0);
+        _title.Margin = new Thickness(0, 10, 0, 0);
         _about.Children.Add(_direction);
         _about.Children.Add(_title);
         _about.Children.Add(_facts);
         _about.Children.Add(_actions);
         var detail = new DockPanel();
-        Ui.Dock(detail, new ScrollViewer { Content = _about, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 330 },
+        Ui.Dock(detail, new ScrollViewer { Content = _about, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 360 },
             System.Windows.Controls.Dock.Top);
         detail.Children.Add(_notes);
-        Children.Add(Ui.Split(Ui.Card(board, 0), Ui.Card(detail), 2.4, 1));
+        Children.Add(Ui.Split(Ui.Card(board, 0), Ui.Card(detail, 22), 2.4, 1));
 
         _filter.SelectionChanged += (_, _) =>
         {
@@ -125,14 +158,31 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
     private static UIElement Legend()
     {
         var legend = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 8) };
-        foreach (var direction in new EmailDirection?[] { EmailDirection.Sent, EmailDirection.Received })
+        foreach (var (key, label) in new[] { ("SentInk", "Sent, above the line"), ("ReceivedInk", "Received, below") })
         {
-            var (ink, _, label) = Look(direction);
-            legend.Children.Add(new Shapes.Ellipse { Width = 10, Height = 10, Fill = ink, Margin = new Thickness(6, 0, 6, 0) });
-            legend.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Ui.Colour("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            var swatch = PanelParts.Swatch(key, 9);
+            swatch.Margin = new Thickness(6, 0, 7, 0);
+            legend.Children.Add(swatch);
+            var words = PanelParts.Label(label, 12, "Muted");
+            words.Margin = new Thickness(0, 0, 10, 0);
+            legend.Children.Add(words);
         }
         return legend;
     }
+
+    /// <summary>The direction of a mail as a chip: sent in green, received in teal, not set in grey.</summary>
+    private static FrameworkElement DirectionChip(EmailDirection? direction) => direction switch
+    {
+        EmailDirection.Sent => PanelParts.Chip("Sent", "SentInk", "Ok"),
+        EmailDirection.Received => PanelParts.Chip("Received", "ReceivedInk", "ReceivedInk"),
+        _ => PanelParts.Chip("Sent or received not set", "Muted", "Faint")
+    };
+
+    /// <summary>Whether a mail still needs its details: whether it was sent or received, and its date.</summary>
+    private static bool NeedsDetails(Email mail) => mail.Direction is null || mail.MessageDate is null;
+
+    private static FrameworkElement DetailsChip() =>
+        PanelParts.Chip("Details not filled in", "WarnInk", "Soon", "Use Set mail details to fill them in. They are read from the mail; you check them.");
 
     // ---- loading ----
 
@@ -150,6 +200,7 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _problems.Text = problems.Count == 0 ? "" : "Some mails in the mail folder could not be read:\n" + string.Join("\n", problems.Take(6))
             + (problems.Count > 6 ? $"\n… and {problems.Count - 6} more" : "");
         _problems.Visibility = problems.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _notice.Visibility = _problems.Visibility;
         _filter.Items.Clear();
         _filter.Items.Add(new Choice<long>(All, "All mails"));
         foreach (var s in _session.Tracker.Emails.Sections(project.Id)) _filter.Items.Add(new Choice<long>(s.Id, s.Name));
@@ -159,8 +210,50 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         // The list of sections is only shown when there are sections to choose from.
         _filter.Visibility = _filter.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _loading = false;
+        ShowGlance();
         Draw();
         ShowDetail();
+    }
+
+    /// <summary>The strip at the top: how many mails, sent and received, the mails of the last 12 weeks, and those to fill in.</summary>
+    private void ShowGlance()
+    {
+        var all = _session.Tracker.Emails.List(Current.Id).Where(e => e.FileStatus == ItemStatus.Present).ToList();
+        _figure.Inlines.Clear();
+        _figure.Inlines.Add(new System.Windows.Documents.Run(all.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            { FontSize = 30, FontWeight = FontWeight.FromOpenTypeWeight(650), Foreground = Ui.Colour("Ink") });
+        _figure.Inlines.Add(new System.Windows.Documents.Run($"  {(all.Count == 1 ? "mail" : "mails")} · {all.Count(e => e.Direction == EmailDirection.Sent)} sent · " +
+            $"{all.Count(e => e.Direction == EmailDirection.Received)} received") { FontSize = 15, FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Muted") });
+        var need = all.Count(NeedsDetails);
+        _needs.Content = need == 0 ? PanelParts.Chip("Details filled in", "Muted", "Ok")
+            : PanelParts.Chip(need == 1 ? "1 needs details" : $"{need} need details", "WarnInk", "Soon", "Sent or received, or the date, is not filled in.");
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var monday = TimeService.Monday(today);
+        var weeks = _session.Tracker.Charts.MailsByWeek(Current.Id, monday.AddDays(-7 * 11), today).Weeks;
+        var most = weeks.Count == 0 ? 0 : weeks.Max(w => w.Mails);
+        var per = Math.Max(1, (int)Math.Ceiling(most / 7.0)); // mails a dot
+        int Dots(int n) => n <= 0 ? 0 : Math.Max(1, (int)Math.Round(n / (double)per));
+        _weeks.Columns = weeks.Select(w => new DotColumn(new[]
+            {
+                new DotSegment(Dots(w.Sent), "SentInk"), new DotSegment(Dots(w.Received), "ReceivedInk"),
+                new DotSegment(Dots(w.Mails - w.Sent - w.Received), "DotMid")
+            }, Today: w.Monday == monday, Tip: "Week of " + w.Monday.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture),
+            TipDetail: $"{MailCount(w.Mails)}: {w.Sent} sent, {w.Received} received" + (per > 1 ? $"\nA dot is {per} mails" : ""), Tag: w.Monday)).ToList();
+        static string MailCount(int n) => n == 1 ? "1 mail" : $"{n} mails";
+    }
+
+    /// <summary>A week clicked on the dots: its first mail is chosen and brought into view. Nothing is opened.</summary>
+    private void ShowWeek(DateOnly monday)
+    {
+        var mail = _session.Tracker.Emails.List(Current.Id)
+            .FirstOrDefault(e => e.MessageDate is { } d && TimeService.Monday(d) == monday);
+        if (mail is null) return;
+        _section = All;
+        _email = mail.Id;
+        Reload(Current);
+        if (_bubbles.TryGetValue(mail.Id, out var bubble))
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => bubble.BringIntoView()));
     }
 
     public void Select(long id)
@@ -181,16 +274,16 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
 
     private Dictionary<long, string> _colours = new();
 
-    /// <summary>A small label in the colour of a mail section.</summary>
-    private static Border Chip(string text, string colour)
+    /// <summary>A small label in the colour of a mail section: its swatch and its name.</summary>
+    private static FrameworkElement Chip(string text, string colour)
     {
-        var (strong, soft) = Ui.SectionColour(colour);
-        return new Border
-        {
-            Background = soft, BorderBrush = strong, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(7, 1, 7, 1), Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
-            Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = strong, TextTrimming = TextTrimming.CharacterEllipsis }
-        };
+        var (strong, _) = Ui.SectionColour(colour);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        row.Children.Add(new SquircleBorder { Width = 9, Height = 9, CornerRadius = new CornerRadius(3.3), Background = strong, VerticalAlignment = VerticalAlignment.Center });
+        var words = PanelParts.Label(text, 11.5, "Muted", 500);
+        words.Margin = new Thickness(6, 0, 0, 0);
+        row.Children.Add(words);
+        return row;
     }
 
     private void Draw()
@@ -225,9 +318,9 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
             Grid.SetColumn(card, i);
             _timeline.Children.Add(card);
 
-            var dot = new Shapes.Ellipse
+            var dot = new SquircleBorder
             {
-                Width = 12, Height = 12, Fill = Paint(mail).Ink, Stroke = Ui.Colour("Surface"), StrokeThickness = 2,
+                Width = 13, Height = 13, CornerRadius = new CornerRadius(4.7), Background = Paint(mail).Ink, BorderBrush = Ui.Colour("Surface"), BorderThickness = 2,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetRow(dot, 1);
@@ -238,13 +331,14 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
 
         // The line itself, with an arrow at the end pointing to later mails.
         _timeline.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-        var line = new Border { Height = 1.5, Background = Ui.Colour("Muted"), VerticalAlignment = VerticalAlignment.Center };
+        var line = new Border { Height = 1, Background = Ui.Colour("Line"), VerticalAlignment = VerticalAlignment.Center, SnapsToDevicePixels = true };
         Grid.SetRow(line, 1);
         Grid.SetColumnSpan(line, mails.Count + 1);
         _timeline.Children.Add(line);
         var arrow = new Shapes.Path
         {
-            Data = Geometry.Parse("M0,0 L7,5 L0,10"), Stroke = Ui.Colour("Muted"), StrokeThickness = 1.5,
+            Data = Geometry.Parse("M0,0 L6,5 L0,10"), Stroke = Ui.Colour("Faint"), StrokeThickness = 1.4, StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetRow(arrow, 1);
@@ -255,51 +349,69 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
     /// <summary>One mail: date and subject, then a bubble with the user's notes, joined to the line by a dotted stem.</summary>
     private FrameworkElement Card(Email mail, int noteCount, string latest, string? replyTo, bool above)
     {
-        var (ink, soft, label) = Look(mail.Direction);
-        var date = new TextBlock
+        var date = PanelParts.Mono(mail.MessageDate is null ? "Date not set" : Time.Show(mail.MessageDate), 11.5, mail.MessageDate is null ? "Faint" : "Muted", 500);
+        var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        var direction = DirectionChip(mail.Direction);
+        direction.Margin = new Thickness(0, 0, 6, 4);
+        chips.Children.Add(direction);
+        if (NeedsDetails(mail))
         {
-            Text = (mail.MessageDate is null ? "Date not set" : Time.Show(mail.MessageDate)) + "  ·  " + label,
-            FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ink
-        };
+            var needs = DetailsChip();
+            needs.Margin = new Thickness(0, 0, 6, 4);
+            chips.Children.Add(needs);
+        }
         var subject = new TextBlock
         {
-            Text = mail.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Ink"),
-            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 36, Margin = new Thickness(0, 2, 0, 0)
+            Text = mail.Title, FontSize = 13.5, FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Ink"),
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 38, Margin = new Thickness(0, 2, 0, 0)
         };
-        var heading = new StackPanel { Margin = new Thickness(2, 0, 2, 6) };
+        var heading = new StackPanel { Margin = new Thickness(2, 0, 2, 8) };
+        heading.Children.Add(chips);
         heading.Children.Add(date);
         heading.Children.Add(subject);
         if (_colours.TryGetValue(mail.SectionId ?? 0, out var colour)) heading.Children.Add(Chip(mail.SectionName, colour));
         if (replyTo is not null)
-            heading.Children.Add(new TextBlock
-            {
-                Text = "Reply to: " + replyTo, FontSize = 11, Foreground = Ui.Colour("Muted"), TextTrimming = TextTrimming.CharacterEllipsis
-            });
+        {
+            var reply = PanelParts.Label("Reply to: " + replyTo, 11.5, "Muted");
+            reply.Margin = new Thickness(0, 4, 0, 0);
+            heading.Children.Add(reply);
+        }
         if (mail.FileStatus == ItemStatus.Missing)
-            heading.Children.Add(new TextBlock { Text = "The mail file is missing", FontSize = 11, Foreground = Ui.Colour("WarnInk") });
+        {
+            var gone = PanelParts.Chip("The mail file is missing", "WarnInk", "Soon");
+            gone.Margin = new Thickness(0, 5, 0, 0);
+            heading.Children.Add(gone);
+        }
 
         var message = new StackPanel();
         message.Children.Add(new TextBlock
         {
             Text = latest.Length > 0 ? latest : "No notes yet. Add what this mail is about on the right.",
-            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 92, FontSize = 12.5,
-            Foreground = latest.Length > 0 ? Ui.Colour("Ink") : Ui.Colour("Muted"), FontStyle = latest.Length > 0 ? FontStyles.Normal : FontStyles.Italic
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 92, FontSize = 12.5, LineHeight = 18,
+            Foreground = latest.Length > 0 ? Ui.Colour("Ink") : Ui.Colour("Faint")
         });
         if (noteCount > 1)
-            message.Children.Add(new TextBlock { Text = noteCount == 2 ? "+1 more note" : $"+{noteCount - 1} more notes", FontSize = 11, Foreground = Ui.Colour("Muted"), Margin = new Thickness(0, 4, 0, 0) });
-        var selected = mail.Id == _email;
-        var (paint, fill) = Paint(mail);
-        var inSection = _colours.ContainsKey(mail.SectionId ?? 0);
-        var bubble = new Border
         {
-            Child = message, Background = fill, BorderBrush = selected || inSection ? paint : Ui.Colour("Line"), BorderThickness = new Thickness(selected ? 2 : 1),
-            CornerRadius = new CornerRadius(14), Padding = new Thickness(selected ? 11 : 12, selected ? 8 : 9, 12, 9)
+            var extra = PanelParts.Mono(noteCount == 2 ? "+1 more note" : $"+{noteCount - 1} more notes", 11, "Faint");
+            extra.Margin = new Thickness(0, 6, 0, 0);
+            message.Children.Add(extra);
+        }
+        var selected = mail.Id == _email;
+        var (paint, _) = Paint(mail);
+        var inSection = _colours.ContainsKey(mail.SectionId ?? 0);
+        // The bubble: a squircle on the inner panel colour. Its edge is the section's colour when it has one, ink when chosen.
+        var shape = new SquircleBorder
+        {
+            Child = message, Background = Ui.Colour("Sunk"), CornerRadius = new CornerRadius(16),
+            BorderBrush = selected ? Ui.Colour("Ink") : inSection ? paint : Ui.Colour("LineSoft"), BorderThickness = selected ? 1.5 : 1,
+            Padding = new Thickness(14, 11, 14, 12)
         };
+        var bubble = new Border { Child = shape };
         _bubbles[mail.Id] = bubble;
 
         var stem = new Shapes.Line
         {
-            X1 = 0, Y1 = 0, X2 = 0, Y2 = Stem, Stroke = paint, StrokeThickness = 1.2, StrokeDashArray = new DoubleCollection { 2, 3 },
+            X1 = 0, Y1 = 0, X2 = 0, Y2 = Stem, Stroke = Ui.Colour("Line"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 3 },
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var card = new StackPanel
@@ -345,22 +457,23 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
             _notes.Clear("Mail notes");
             return;
         }
-        var (ink, soft, label) = Look(e.Direction);
         _direction.Visibility = Visibility.Visible;
-        _direction.Background = soft;
-        _directionText.Foreground = ink;
-        _directionText.Text = label;
+        _direction.Children.Clear();
+        var chip = DirectionChip(e.Direction);
+        chip.Margin = new Thickness(0, 0, 6, 0);
+        _direction.Children.Add(chip);
+        if (NeedsDetails(e)) _direction.Children.Add(DetailsChip());
         _title.Text = e.Title;
         _title.FontWeight = FontWeights.SemiBold;
         _title.Foreground = Ui.Colour("Ink");
 
         var replyTo = e.ReplyToId is { } r ? _session.Tracker.Emails.List(Current.Id).FirstOrDefault(x => x.Id == r)?.Title : null;
-        Fact("Date", e.MessageDate is null ? "not set" : Time.Show(e.MessageDate));
+        Fact("Date", e.MessageDate is null ? "not set" : Time.Show(e.MessageDate), true);
         Fact("From", e.Sender.Length > 0 ? e.Sender : "not set");
         Fact("To", e.Recipients.Length > 0 ? e.Recipients : "not set");
         Fact("Section", e.SectionName);
         if (replyTo is not null) Fact("Reply to", replyTo);
-        Fact("File", Path.GetFileName(e.FilePath) + (e.FileStatus == ItemStatus.Missing ? " (missing)" : ""));
+        Fact("File", Path.GetFileName(e.FilePath) + (e.FileStatus == ItemStatus.Missing ? " (missing)" : ""), true);
 
         _actions.Children.Add(Ui.Button("Open mail", () => Ui.Open(Selected().FilePath), "Primary"));
         _actions.Children.Add(Ui.Button("Set mail details…", () => EditDetails(Selected())));
@@ -368,18 +481,19 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _notes.SetTarget(Current.Id, TargetType.Email, e.Id, "Mail notes: what it says, what to do. The latest shows in the bubble.");
     }
 
-    private void Fact(string label, string value)
+    private void Fact(string label, string value, bool mono = false)
     {
         var row = _facts.RowDefinitions.Count;
         _facts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var name = Ui.Muted(label);
-        name.Foreground = Ui.Colour("Faint");
-        name.Margin = new Thickness(0, 3, 8, 3);
+        var name = PanelParts.Label(label, 12, "Faint");
+        name.VerticalAlignment = VerticalAlignment.Top;
+        name.Margin = new Thickness(0, 4, 8, 4);
         var text = Ui.ReadOnly();
         text.Text = value;
-        text.FontSize = 12;
+        text.FontSize = mono ? 11.5 : 12.5;
+        if (mono) text.FontFamily = Ui.Font("MonoFont");
         text.MaxHeight = 52;
-        text.Margin = new Thickness(0, 3, 0, 3);
+        text.Margin = new Thickness(0, 4, 0, 4);
         Grid.SetRow(name, row);
         Grid.SetRow(text, row);
         Grid.SetColumn(text, 1);
@@ -420,16 +534,16 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
     /// <summary>Twelve round swatches; one is chosen.</summary>
     private sealed class ColourPicker : WrapPanel
     {
-        private readonly Dictionary<string, Border> _swatches = new();
+        private readonly Dictionary<string, SquircleBorder> _swatches = new();
         private string _chosen = "";
 
         public ColourPicker(string chosen)
         {
             foreach (var name in SectionColours.All)
             {
-                var swatch = new Border
+                var swatch = new SquircleBorder
                 {
-                    Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Margin = new Thickness(0, 0, 8, 8),
+                    Width = 30, Height = 30, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 8, 8),
                     Background = Ui.SectionColour(name).Strong, Cursor = Cursors.Hand, ToolTip = name
                 };
                 swatch.MouseLeftButtonUp += (_, _) => Chosen = name;
@@ -449,9 +563,8 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
                 {
                     var on = name == _chosen;
                     swatch.BorderBrush = on ? Ui.Colour("Ink") : Brushes.Transparent;
-                    swatch.BorderThickness = new Thickness(on ? 3 : 0);
-                    swatch.Child = on ? new TextBlock { Text = "✓", Foreground = Brushes.White, FontWeight = FontWeights.Bold,
-                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null;
+                    swatch.BorderThickness = on ? 2.5 : 0;
+                    swatch.Child = on ? PanelParts.Glyph("\uE73E", 12, "OnAccent") : null;
                 }
             }
         }

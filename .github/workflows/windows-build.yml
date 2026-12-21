@@ -4,6 +4,11 @@ on:
   push:
     branches: [v2]
   workflow_dispatch:
+    inputs:
+      show:
+        description: "Screens to print into the log, as name starts separated by commas (for example 05,27d)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -30,6 +35,19 @@ jobs:
       - name: The window must stay responsive while creating folders
         timeout-minutes: 7
         run: dotnet run --project tests/Screens -c Release -- freeze-screens freeze
+      - name: Print chosen screens into the log
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.show != ''
+        shell: pwsh
+        env:
+          SHOW: ${{ inputs.show }}
+        run: |
+          foreach ($start in $env:SHOW.Split(',')) {
+            Get-ChildItem screens -Filter "$($start.Trim())*.png" | ForEach-Object {
+              Write-Output "SCREEN-BEGIN $($_.Name)"
+              [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName), 'InsertLineBreaks')
+              Write-Output "SCREEN-END"
+            }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

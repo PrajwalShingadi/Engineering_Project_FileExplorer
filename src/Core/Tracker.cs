@@ -24,6 +24,7 @@ public sealed class Tracker : IDisposable
     public SearchService Search { get; }
     public SummaryService Summaries { get; }
     public TimeService Time { get; }
+    public ChartService Charts { get; }
 
     public Tracker(string databaseFile)
     {
@@ -45,6 +46,7 @@ public sealed class Tracker : IDisposable
         Time = new TimeService(Db, Timeline, Tasks);
         Tasks.Time = Time;
         Summaries = new SummaryService(Projects, Tasks, Milestones, Emails, Files);
+        Charts = new ChartService(Projects, Tasks, Milestones, Time, Emails, Files, Timeline);
     }
 
     public static string DefaultDatabaseFile =>
@@ -79,6 +81,16 @@ public sealed class Tracker : IDisposable
             if (value <= 0 || value > 168) throw new ArgumentException("Enter the hours of a working week, between 1 and 168.");
             File.WriteAllText(HoursSetting, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
+    }
+
+    private string ThemeSetting => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(DatabaseFile))!, "theme.txt");
+
+    /// <summary>Light, dark, or as Windows is set. Follows Windows unless the user chose.</summary>
+    public ThemeChoice Theme
+    {
+        get => File.Exists(ThemeSetting) && Enum.TryParse<ThemeChoice>(File.ReadAllText(ThemeSetting).Trim(), true, out var t)
+               && Enum.IsDefined(t) ? t : ThemeChoice.Windows;
+        set => File.WriteAllText(ThemeSetting, value.ToString());
     }
 
     public string ProjectsFolder
