@@ -34,6 +34,8 @@ public static class Program
         System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         app.Resources = (ResourceDictionary)Application.LoadComponent(
             new Uri("/ProjectFileTracker;component/Theme.xaml", UriKind.Relative));
+        // Light to start with, whatever this PC is set to, so that the pictures can be compared from run to run.
+        Themes.Start(ThemeChoice.Light);
         app.DispatcherUnhandledException += (_, e) => { Problems.Add(e.Exception.ToString()); e.Handled = true; };
         Ui.ErrorHook = e => Problems.Add(e.ToString());
         PresentationTraceSources.Refresh();
@@ -45,7 +47,11 @@ public static class Program
         try
         {
             if (args.Length > 1 && args[1] == "freeze") Freeze.Run(app, work, Problems);
-            else Run(app, work);
+            else
+            {
+                Watchdog();
+                Run(app, work);
+            }
         }
         catch (Exception e) { Problems.Add(e.ToString()); }
 
@@ -91,11 +97,20 @@ public static class Program
         SaveElement(canvas.ContextMenu, "04 right-click menu", Brushes.White);
         canvas.ContextMenu.IsOpen = false;
 
-        // At first only the selected project is on the map; "All projects" in the box shows every one.
+        // At first only the selected project is on the map; "All projects" in the project bar's list shows every one.
         var other = tracker.Projects.List().First(p => p.Id != project.Id);
         if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 1) Problems.Add("Only the selected project should be on the map.");
-        var box = Field<ComboBox>(window, "_projects");
-        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Text == "All projects");
+        var box = Field<ProjectBar>(window, "_projectBar");
+        if (box.Projects.FirstOrDefault()?.Text != "All projects") Problems.Add("The project list does not start with All projects.");
+        box.OpenList();
+        Pump();
+        if (Field<Button>(box, "_chevron").ContextMenu is not { IsOpen: true } list) Problems.Add("The project list did not open.");
+        else
+        {
+            SaveElement(list, "04 project list", Brushes.White);
+            list.IsOpen = false;
+        }
+        box.Choose(box.Projects.First(c => c.Text == "All projects").Value);
         Pump();
         if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 2) Problems.Add("All projects should show every project on the map.");
         Save(window, "04a all projects");
@@ -126,10 +141,10 @@ public static class Program
         Pump();
         InSight(canvas, "after the arrow keys");
         CheckMap(tracker, canvas, "after opening and closing");
-        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == project.Id);
+        box.Choose(project.Id);
         Pump();
         if (canvas.Map.Nodes.Count(n => n.Branch.IsProject) != 1 || map.ProjectId != project.Id)
-            Problems.Add("Choosing a project in the box should show it alone.");
+            Problems.Add("Choosing a project in the list should show it alone.");
 
         map.Select(file);
         Call(map, "Zoom", 0.6, new Point(300, 200));
@@ -142,11 +157,13 @@ public static class Program
         {
             tabs.SelectedIndex = i + 1;
             Pump();
+            if (Field<TabBar>(window, "_tabBar").SelectedIndex != i + 1) Problems.Add($"The tab bar does not mark the open screen ({names[i]}).");
             if (i == 1 && ((TabItem)tabs.SelectedItem).Tag is EmailsView mailsView) CheckMails(app, window, tracker, project, mailsView);
             if (i == 2 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasksView) tasksView.Select(tracker.Tasks.List(project.Id).First().Id);
             if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is ProgressView progressView) progressView.Select(tracker.Milestones.List(project.Id).First().Id);
             Pump();
             Save(window, names[i]);
+            if (i == 2) SaveCalendar(app, window, "07b calendar of a date box");
         }
 
         tabs.SelectedIndex = 3;
@@ -156,6 +173,7 @@ public static class Program
         Field<TextBox>(window, "_query").Text = "cable";
         Call(window, "RunSearch");
         Pump();
+        if (Field<TabBar>(window, "_tabBar").SelectedIndex != -1) Problems.Add("The tab bar still marks a screen while search results are shown.");
         Save(window, "11 search");
         var scope = Field<ComboBox>(window, "_scope");
         scope.IsDropDownOpen = true;
@@ -204,6 +222,8 @@ public static class Program
         TryPreviewAndMenu(window, tracker, project, map);
         TryPlaces(window, tracker, project, map, work);
         TryWorkTabs(app, window, tracker, project, map);
+        TryFonts(app);
+        TryDark(app, window, tracker, project, map);
         TryMailFolder(window, tracker, map, work);
         TryRemove(window, tracker, map, work);
         window.Close();
@@ -396,6 +416,7 @@ public static class Program
         var attention = Field<StackPanel>(overview, "_attention");
         var tiles = Field<Grid>(overview, "_tiles");
         if (tiles.Children.Count != 5) Problems.Add($"The overview shows {tiles.Children.Count} tiles instead of 5.");
+        WholeWeek(overview, "a project");
         var summary = t.Summaries.Summary(project.Id, DateOnly.FromDateTime(DateTime.Today));
         if (summary.Attention.Count > 0 && attention.Children.Count != Math.Min(40, summary.Attention.Count))
             Problems.Add("The overview's Needs attention list does not match the summary.");
@@ -420,14 +441,14 @@ public static class Program
         var running = t.Time.Running();
         if (running?.TaskId != added.Id) Problems.Add("The play button did not start the timer.");
         if (t.Tasks.Get(added.Id).Status != WorkStatus.InProgress) Problems.Add("Starting the timer did not set the task in progress.");
-        if (Field<Border>(window, "_timer").Visibility != Visibility.Visible) Problems.Add("The top bar does not show the running timer.");
+        if (Field<FrameworkElement>(window, "_timer").Visibility != Visibility.Visible) Problems.Add("The top bar does not show the running timer.");
         Save(window, "26 timer running");
         t.Time.Stop(running!.StartUtc!.Value.AddMinutes(25));
         t.Time.Log(added.Id, null, "", DateOnly.FromDateTime(DateTime.Today), 50, "Checked stock with the vendor");
         Call(tasks, "SetStatus", added.Id, WorkStatus.Waiting);
         Pump();
         if (t.Tasks.Get(added.Id).Status != WorkStatus.Waiting) Problems.Add("Choosing a status did not change it.");
-        if (Field<Border>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a stopped timer.");
+        if (Field<FrameworkElement>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a stopped timer.");
         Call(tasks, "SetStatus", added.Id, WorkStatus.Done);
         Pump();
         if (t.Tasks.Get(added.Id).Status != WorkStatus.Done) Problems.Add("Ticking a task off did not mark it done.");
@@ -452,7 +473,7 @@ public static class Program
         Ui.AskHook = null;
         Pump();
         if (t.Time.Running() is not null || t.Time.OfTask(again.Id).Count != 0) Problems.Add("Discarding the timer logged time.");
-        if (Field<Border>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a discarded timer.");
+        if (Field<FrameworkElement>(window, "_timer").Visibility == Visibility.Visible) Problems.Add("The top bar still shows a discarded timer.");
         t.Time.Log(again.Id, null, "", DateOnly.FromDateTime(DateTime.Today), 90, "", new TimeOnly(8, 0));
 
         // The timesheet: the week by task and day, the month as a calendar, the year with its utilization.
@@ -477,6 +498,7 @@ public static class Program
         Console.WriteLine($"SHEET    {TimeService.Hours(Field<List<TimeEntry>>(sheet, "_list").Sum(e => e.MinutesAt(DateTime.UtcNow)))} this year in {project.Name}");
         ranges[0].IsChecked = true;
         Pump();
+        TryExport(t, project, sheet, week.From, week.To);
 
         tabs.SelectedIndex = 4;
         Pump();
@@ -493,8 +515,8 @@ public static class Program
         Pump();
 
         // All projects: the tasks of every project and the general tasks, which belong to none.
-        var box = Field<ComboBox>(window, "_projects");
-        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == 0);
+        var box = Field<ProjectBar>(window, "_projectBar");
+        box.Choose(0);
         tabs.SelectedIndex = 3;
         Pump();
         if (!Field<bool>(tasks, "_everything")) Problems.Add("With All projects the task list does not show every project.");
@@ -506,6 +528,7 @@ public static class Program
         tabs.SelectedIndex = 1;
         Pump();
         if (Field<UIElement>(overview, "_allPart").Visibility != Visibility.Visible) Problems.Add("With All projects the overview does not show every project.");
+        WholeWeek(overview, "all projects");
         Save(window, "27b all projects overview");
         tabs.SelectedIndex = 5;
         Pump();
@@ -514,8 +537,133 @@ public static class Program
         tabs.SelectedIndex = 6;
         Pump();
         Save(window, "27c all projects timeline");
-        box.SelectedItem = box.Items.Cast<Choice<long>>().First(c => c.Value == project.Id);
+        box.Choose(project.Id);
         tabs.SelectedIndex = 0;
+        Pump();
+    }
+
+    /// <summary>"Time this week" compares with the working time of the whole week, which is never 0, even on a Sunday.</summary>
+    private static void WholeWeek(OverviewView overview, string what)
+    {
+        var texts = Find<TextBlock>(overview).Select(b => b.Text ?? "").ToList();
+        if (texts.Any(x => x.Contains("of 0 h working time"))) Problems.Add($"The overview of {what} compares this week with 0 h of working time.");
+    }
+
+    /// <summary>The timesheet as an Excel workbook: saved where the user says, and never over a file that is there.</summary>
+    private static void TryExport(Tracker t, Project project, TimesheetView sheet, DateOnly from, DateOnly to)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "pft-export-" + Guid.NewGuid().ToString("N") + ".xlsx");
+        var infos = new List<string>();
+        string? suggested = null;
+        Ui.SaveAsHook = name => { suggested = name; return path; };
+        Ui.AskHook = _ => false; // do not open Excel
+        Ui.InfoHook = infos.Add;
+        try
+        {
+            Call(sheet, "Export", from, to);
+            if (suggested is null || !suggested.EndsWith(".xlsx") || !suggested.Contains(project.Name)) Problems.Add($"The workbook was offered a poor name: {suggested}");
+            if (!File.Exists(path)) { Problems.Add("The timesheet was not saved as a workbook."); return; }
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+            {
+                var parts = zip.Entries.Select(e => e.FullName).ToList();
+                if (!parts.Contains("xl/workbook.xml") || !parts.Contains("xl/worksheets/sheet2.xml")) Problems.Add("The workbook is missing its sheets.");
+            }
+            var size = new FileInfo(path).Length;
+            // Saving again to the same name: the app says no, and the user cancels.
+            var offered = 0;
+            Ui.SaveAsHook = _ => offered++ == 0 ? path : null;
+            Call(sheet, "Export", from, to);
+            if (new FileInfo(path).Length != size || !infos.Any(i => i.Contains("never overwrites"))) Problems.Add("Export went over a file that was there.");
+            Console.WriteLine($"EXPORT   {Path.GetFileName(suggested)}: {size / 1024.0:0.#} KB, {t.Time.Entries(project.Id, from, to).Count} entries");
+        }
+        finally
+        {
+            Ui.SaveAsHook = null;
+            Ui.AskHook = null;
+            Ui.InfoHook = null;
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// The dark theme, switched while the window is open: every colour must follow at once, with nothing left light.
+    /// </summary>
+    /// <summary>The fonts that come with the app are found, in the weights the screens use, and not stood in for.</summary>
+    private static void TryFonts(Application app)
+    {
+        foreach (var (key, weight, file) in new[]
+                 {
+                     ("UiFont", FontWeights.Normal, "Geist-Regular"), ("UiFont", FontWeights.Medium, "Geist-Medium"),
+                     ("DisplayFont", FontWeights.SemiBold, "Geist-SemiBold"), ("DisplayFont", FontWeights.Bold, "Geist-Bold"),
+                     ("FigureFont", FontWeights.SemiBold, "Geist-SemiBold"), ("MonoFont", FontWeights.Normal, "GeistMono-Regular"),
+                     ("MonoFont", FontWeights.Medium, "GeistMono-Medium")
+                 })
+        {
+            var typeface = new Typeface((FontFamily)app.Resources[key], FontStyles.Normal, weight, FontStretches.Normal);
+            if (!typeface.TryGetGlyphTypeface(out var glyphs) || !glyphs.FontUri.ToString().Contains(file, StringComparison.OrdinalIgnoreCase))
+                Problems.Add($"Font {key} {weight}: not the app's own {file}" + (glyphs is null ? "" : $" ({glyphs.FontUri})"));
+            else Console.WriteLine($"FONT     {key} {weight}: {Path.GetFileName(glyphs.FontUri.LocalPath)}");
+        }
+    }
+
+    private static void TryDark(Application app, MainWindow window, Tracker t, Project project, MapView map)
+    {
+        var tabs = Field<TabControl>(window, "_tabs");
+        var canvasBefore = ((SolidColorBrush)window.Background).Color;
+        Themes.Choose(ThemeChoice.Dark);
+        Pump();
+        var dark = (Color)app.Resources["Canvas.Dark"];
+        if (!Themes.Dark || ((SolidColorBrush)window.Background).Color != dark || canvasBefore == dark)
+            Problems.Add("The window did not turn dark.");
+        // Anything still drawn in the light surface colour was missed by the theme.
+        var light = (Color)app.Resources["Surface.Light"];
+        var names = new[] { "40 dark map", "41 dark overview", "42 dark emails", "43 dark tasks", "44 dark progress", "45 dark timesheet", "46 dark timeline" };
+        for (var i = 0; i < names.Length; i++)
+        {
+            tabs.SelectedIndex = i;
+            Pump();
+            if (i == 3 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasks) tasks.Select(t.Tasks.List(project.Id).First().Id);
+            Pump();
+            // Buttons lighten on hover with a see-through layer that is white in dark mode: it does not count.
+            var left = Find<Border>(window).Where(b => b.IsVisible && b.Opacity >= 0.5 && b.Background is SolidColorBrush s && s.Color == light)
+                .Select(b => Describe(b, b.Background))
+                .Concat(Find<SquircleBorder>(window).Where(b => b.IsVisible && b.Opacity >= 0.5 && b.Background is SolidColorBrush s && s.Color == light)
+                    .Select(b => Describe(b, b.Background)))
+                .Distinct().Take(6).ToList();
+            foreach (var where in left) Problems.Add($"{names[i]}: a panel stayed light ({where}).");
+            // Text in the light ink, or in black, cannot be read on the dark panels.
+            var inks = new[] { (Color)app.Resources["Ink.Light"], Colors.Black };
+            var dim = Find<TextBlock>(window).Where(b => b.IsVisible && b.Text.Length > 0 && b.Foreground is SolidColorBrush f && inks.Contains(f.Color))
+                .Select(b => b.Text).Distinct().Take(6).ToList();
+            foreach (var text in dim) Problems.Add($"{names[i]}: text stayed dark (\"{text}\").");
+            Save(window, names[i]);
+            if (i == 3) SaveCalendar(app, window, "43b dark calendar");
+        }
+        Dialog(app, window, "47 dark log time window", () => TimeActions.Log(Field<Session>(window, "_session"), t.Tasks.List(project.Id).First().Id, project.Id));
+        Themes.Choose(ThemeChoice.Light);
+        Pump();
+        if (Themes.Dark || ((SolidColorBrush)window.Background).Color != canvasBefore) Problems.Add("The window did not turn light again.");
+        tabs.SelectedIndex = 0;
+        Pump();
+        Console.WriteLine("THEME    light and dark switched while open");
+        ShootGallery();
+    }
+
+    /// <summary>Every chart with sample numbers, light and dark: the whole page, not only what fits in the window.</summary>
+    private static void ShootGallery()
+    {
+        foreach (var (choice, name) in new[] { (ThemeChoice.Light, "50 chart gallery"), (ThemeChoice.Dark, "51 dark chart gallery") })
+        {
+            Themes.Choose(choice);
+            var gallery = ChartGallery.Open();
+            Pump();
+            var page = Find<ScrollViewer>(gallery).FirstOrDefault()?.Content as FrameworkElement ?? (FrameworkElement)gallery.Content;
+            Pump();
+            SaveElement(page, name, gallery.Background ?? Brushes.White);
+            gallery.Close();
+            Pump();
+        }
+        Themes.Choose(ThemeChoice.Light);
         Pump();
     }
 
@@ -622,7 +770,7 @@ public static class Program
         Ui.InfoHook = infos.Add;
         Ui.AskHook = text => { Console.WriteLine("ASK      " + text.Replace("\n", " ")); return true; };
         var tabs = Field<TabControl>(window, "_tabs");
-        var tools = Find<ToolStrip>(window).First();
+        var tools = Field<ToolStrip>(window, "_tools");
         Field<TextBox>(window, "_query").Text = "";
         Call(window, "RunSearch");
         tabs.SelectedIndex = 0;
@@ -649,9 +797,11 @@ public static class Program
         map.Select(new MapKey(project.Id, TargetType.Project, project.Id), true);
         Pump(200);
         Expect(Buttons() == "0100", "on a project only Copy of the four is offered");
+        Expect(tools.IsVisible && Ui.Within<ProjectBar>(tools) is not null, "the file tools sit in the project bar on the map");
         tabs.SelectedIndex = 2;
         Pump(200);
         Expect(Buttons() == "0000", "the file tools rest on the other tabs");
+        Expect(!tools.IsVisible, "the file tools leave the project bar on the other tabs");
         tabs.SelectedIndex = 0;
 
         SelectFolder("Inputs");
@@ -940,6 +1090,48 @@ public static class Program
         timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
         timer.Start();
         Dispatcher.PushFrame(frame);
+        System.Threading.Interlocked.Exchange(ref _pumped, Environment.TickCount64);
+    }
+
+    private static long _pumped = Environment.TickCount64;
+
+    /// <summary>
+    /// If the window's thread does not come back for 90 seconds, say what went wrong so far and stop, rather than
+    /// let the run time out with nothing to show. An error that comes back on every layout pass can keep the
+    /// thread busy so that Pump's timer never fires.
+    /// </summary>
+    private static void Watchdog()
+    {
+        System.Threading.Interlocked.Exchange(ref _pumped, Environment.TickCount64);
+        // The work the window's thread is doing, innermost last, so that a hang can say where it is.
+        var running = new List<DispatcherOperation>();
+        var hooks = Dispatcher.CurrentDispatcher.Hooks;
+        hooks.OperationStarted += (_, e) => { lock (running) running.Add(e.Operation); };
+        hooks.OperationCompleted += (_, e) => { lock (running) running.Remove(e.Operation); };
+        hooks.OperationAborted += (_, e) => { lock (running) running.Remove(e.Operation); };
+        var method = typeof(DispatcherOperation).GetField("_method", BindingFlags.NonPublic | BindingFlags.Instance);
+        string Describe(DispatcherOperation op)
+        {
+            if (method?.GetValue(op) is not Delegate d) return op.Priority + " (unknown)";
+            var target = d.Target is null ? "" : $" on {d.Target.GetType().FullName}";
+            return $"{op.Priority}: {d.Method.DeclaringType?.FullName}.{d.Method.Name}{target}";
+        }
+        new System.Threading.Thread(() =>
+        {
+            while (true)
+            {
+                System.Threading.Thread.Sleep(5000);
+                if (Environment.TickCount64 - System.Threading.Interlocked.Read(ref _pumped) < 90_000) continue;
+                Console.WriteLine("HANG     the window's thread has not come back for 90 s.");
+                lock (running) foreach (var op in running) Console.WriteLine("HANG     in " + Describe(op));
+                string[] seen;
+                try { seen = Problems.ToArray(); } catch (Exception e) { seen = new[] { "(could not read the problems: " + e.Message + ")" }; }
+                foreach (var problem in seen.Distinct().Take(10)) Console.WriteLine("PROBLEM  " + problem);
+                Console.WriteLine($"{seen.Length} problem(s) before the hang.");
+                Console.Out.Flush();
+                Environment.Exit(2);
+            }
+        }) { IsBackground = true, Name = "Watchdog" }.Start();
     }
 
     private static void Save(Window window, string name)
@@ -1048,6 +1240,7 @@ public static class Program
         File.SetLastWriteTimeUtc(kept, DateTime.UtcNow.AddMinutes(-5)); // test data only: saved a while ago
         using (new FileStream(kept, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
+            Console.WriteLine("MAILS    a mail is kept open; waiting for it to appear");
             for (waited = 0; waited < 150 && Field<Dictionary<long, Border>>(view, "_bubbles").Count == before + 1; waited++) Pump(100);
             if (Field<Dictionary<long, Border>>(view, "_bubbles").Count != before + 2)
                 Problems.Add("A mail kept open by another program did not appear on the timeline.");
@@ -1087,6 +1280,50 @@ public static class Program
 
     internal static void Call(object owner, string name, params object?[] arguments) =>
         owner.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(owner, arguments);
+
+    /// <summary>
+    /// Drops down the calendar of the first date box on screen and saves it. Every day must show, in the ink of the theme.
+    /// </summary>
+    private static void SaveCalendar(Application app, Window window, string name)
+    {
+        var picker = Find<DatePicker>(window).FirstOrDefault(p => p.IsVisible);
+        if (picker is null) { Problems.Add(name + ": no date box on screen"); return; }
+        picker.IsDropDownOpen = true;
+        Pump();
+        try
+        {
+            if (picker.Template.FindName("PART_Popup", picker) is not Popup { Child: Calendar calendar })
+            {
+                Problems.Add(name + ": the calendar did not drop down");
+                return;
+            }
+            var days = Find<CalendarDayButton>(calendar).Where(d => d.IsVisible).ToList();
+            if (days.Count != 42) Problems.Add($"{name}: {days.Count} days show, not 42");
+            var ink = (Color)app.Resources[Themes.Dark ? "Ink.Dark" : "Ink.Light"];
+            var plain = days.FirstOrDefault(d => !d.IsInactive && !d.IsToday && !d.IsSelected);
+            if (plain?.Foreground is not SolidColorBrush { Color: var c } || c != ink) Problems.Add(name + ": the days are not in the ink of the theme");
+            if (calendar.Background is not SolidColorBrush { Color: var back } || back != (Color)app.Resources[Themes.Dark ? "Raised.Dark" : "Raised.Light"])
+                Problems.Add(name + ": the calendar is not on the raised colour of the theme");
+            SaveElement(calendar, name, window.Background);
+        }
+        finally
+        {
+            picker.IsDropDownOpen = false;
+            Pump();
+        }
+    }
+
+    /// <summary>Where a border sits, for a problem report: its own content, the parents above it, and whether its brush can change.</summary>
+    private static string Describe(Decorator b, Brush? background)
+    {
+        var path = new List<string> { b.Child?.GetType().Name ?? "empty" };
+        DependencyObject? at = b;
+        for (var up = 0; up < 6 && (at = VisualTreeHelper.GetParent(at!)) is not null; up++)
+            path.Add(at is FrameworkElement { Name.Length: > 0 } named ? $"{at.GetType().Name} {named.Name}" : at.GetType().Name);
+        var templated = b.TemplatedParent is null ? "" : $", in the template of {b.TemplatedParent.GetType().Name}";
+        var brush = background is { IsFrozen: true } ? "fixed brush" : "brush that can change";
+        return $"{string.Join(" < ", path)}{templated}, {b.ActualWidth:0}x{b.ActualHeight:0}, {brush}";
+    }
 
     internal static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
     {

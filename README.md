@@ -7,7 +7,7 @@ A Windows app for one person. It links to the files in each project folder and r
 It changes your files only when you ask it to with the toolbar: nothing is ever written over, and deleting
 goes to the Recycle Bin.
 
-Version 3.1. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
+Version 3.2. What each version changed is in `CHANGELOG.md`; the version is shown in the window title.
 
 ## Build and install
 1. Install the **.NET 10 SDK** (x64) if it is not installed.
@@ -40,7 +40,7 @@ If the build fails, send `build-log.txt`.
    and files appear on the map after the first check. A folder called `... Correspondence`, `Emails`, `Email`, `Mails`
    or `Mail` becomes the mail folder, and its subfolders the mail sections.
 2. **Map**: the main screen shows your projects as a mind map (see below). Select a folder and write a note saying what it is.
-3. **Emails**: a timeline of the project's mails. Sent mails are green bubbles above the line, received mails blue
+3. **Emails**: a timeline of the project's mails. Sent mails are green bubbles above the line, received mails teal
    bubbles below it, with the date and subject above each bubble and your latest note inside. Click a bubble to open
    the mail; its details and notes show on the right.
    - **Getting mails in**: save them from Outlook into the mail folder (usually `Emails`). They appear by themselves
@@ -58,11 +58,11 @@ If the build fails, send `build-log.txt`.
    - If the mail folder was deleted or renamed outside the app, a folder on disk called `Email`, `Emails`, `Mail`,
      `Mails` or `... Correspondence` is used instead. **More → Choose mail folder…** points the app at any other folder.
 4. **Overview**: the project at a glance. Five tiles show progress, open tasks, the next milestone, mails and the
-   time spent this week; click one to open its tab. **Needs attention** lists tasks that are late or due within a
+   time spent this week; click one to open its screen. **Needs attention** lists tasks that are late or due within a
    week, late milestones, milestones whose tasks are all done, and mails without details. Click a line to open it.
    **Time spent** shows the hours logged this week, last week, this month or last month, how much of your working
-   time that is, and on which tasks. **Timesheet** opens the Timesheet tab (see 7). General
-   notes and dates (inputs received, outputs given) are below. With **All projects** in the project box, the
+   time that is, and on which tasks. **Timesheet** opens the Timesheet screen (see 7). General
+   notes and dates (inputs received, outputs given) are below. With **All projects** in the project bar, the
    Overview shows every project, what needs attention anywhere and the time across everything.
 5. **Tasks**: type a title in the box at the top and press Enter (Ctrl+N goes to the box). Tick a task's box (or
    press Space) when it is done. Click its status to change it: Not started, In progress, Waiting on others, On hold
@@ -74,21 +74,27 @@ If the build fails, send `build-log.txt`.
      logged on the task with its start and end. Only one timer runs at a time, and the top bar shows it wherever you
      are, with buttons to stop it, to change when it started, and to discard it. **Log time…** enters time by hand,
      also for a meeting that is not a task. Enter a length (1:30, 1.5 h, 45 min) or a span of the day (9:00-10:30).
-   - **General tasks**: with **All projects** in the project box, the list shows every project's tasks and the
+   - **General tasks**: with **All projects** in the project bar, the list shows every project's tasks and the
      general tasks, which belong to no project (a timesheet, a course). New tasks there go to General unless you
      choose a project.
 6. **Progress**: add milestones with a share in percent, then give tasks a milestone. Each milestone has a card
    with its own bar, the time logged on its tasks and where it stands: Not started, Under way, Due soon, Late, Ready
    to mark reached or Reached. Tick or add its tasks in the panel on the right.
-   When milestones have target dates, the big bar has a dark mark for what was planned by today (the shares of
+   When milestones have target dates, the big bar has a mark for what was planned by today (the shares of
    the milestones due by then), and the app says whether the project is on track or how far behind.
 7. **Timesheet**: the time logged, as a week (tasks by day, with the totals of each day), a month (a calendar with
    the hours of each day) or a year (every day as a small square, and the utilization of each month: time logged
    against the working time, also for the year so far). The arrows and **Today** move between periods. Click a day to
-   see its entries below, and delete a wrong one there. **Log time…** logs on the chosen day. **Copy** puts the
-   entries on the clipboard as rows (date, start, end, project, task, hours, note) for Excel or a timesheet. Working
-   time is your working week spread over Monday to Friday; holidays and leave are not taken off.
+   see its entries below, and delete a wrong one there. **Log time…** logs on the chosen day. **Export** saves the
+   period, the chosen day, all time or dates you choose as an Excel workbook (summary, entries, tasks by day, and
+   time per task, day and month); it never overwrites a file. Export also copies the entries as rows for pasting.
+   Working time is your working week spread over Monday to Friday; holidays and leave are not taken off.
 8. **Review matches** appears at the top when the app is not sure two files are the same.
+
+## Light and dark
+The app follows Windows (Settings, Personalization, Colors, "Choose your app mode") and switches when Windows does.
+To choose yourself, click the button at the right of the top bar (sun or moon): as Windows is set, light or dark.
+The look is described in `docs/ui_style.md`.
 
 ## The toolbar
 - **New**: a folder, Word document, Excel workbook or text document in the selected folder, a new project, or an existing project folder.
@@ -100,8 +106,21 @@ If the build fails, send `build-log.txt`.
 - **Rename** (one item) and **Delete** (one or several): for files and folders. Notes and history stay with the item.
   Delete uses the Recycle Bin; on network and USB drives, which have none, the app will not delete.
 - Moving between two projects is not allowed, because notes belong to one project. Copying is.
-- **Details**: shows or hides the panel on the right. **Places** (Alt+Shift+L) shows or hides the panel on the left.
-  Both show on the Map tab only.
+- **Details**: shows or hides the panel on the right. **Places** (Alt+Shift+L) shows or hides the Places panel.
+  Both show on the Map screen only. Places hides itself when the window is narrower than 1240 pixels, so the map
+  keeps its room.
+
+## Tabs and the project bar
+- The screens are tabs at the top: Map, Overview, Emails, Tasks, Progress, Timesheet and Timeline. Ctrl+1 to
+  Ctrl+7 open them. In a window narrower than 1240 pixels only the open tab shows its name.
+- Each tab shows a count: matches to confirm on the Map, mails on Emails, open tasks on Tasks, how far the
+  project is on Progress. A count is orange when something needs you (late tasks, mails without details, behind plan).
+- The timer, search (Ctrl+F) and the light or dark button are on the right of the top bar. "In all projects" or
+  "In this project" shows while you search.
+- The project bar is the first card on every tab. It names the project shown; click the name to choose another
+  project, or **All projects** at the top of the list. Under the name are the project's facts, and a notice when
+  something needs a look (a folder not found, matches to confirm). The tab's own buttons are on its right: on the
+  map, the toolbar.
 
 ## Places
 - The panel on the left lists Desktop, Downloads, Documents, Pictures and the drives, with how much each drive has
@@ -127,15 +146,15 @@ If the build fails, send `build-log.txt`.
 - Items deleted outside the app are hidden from the map; the project shows "N missing hidden". Right-click the project →
   **Show missing items** to see them again, with their notes and history. **Hide missing items** hides them.
 - **Remove a project from the app**: right-click the project → **Remove project from app…** (also in the details panel
-  and on the Overview tab). The project folder and its files stay on disk; the project is only no longer shown in the app.
+  and on the Overview screen). The project folder and its files stay on disk; the project is only no longer shown in the app.
 - **Drag and drop**: drag a file or folder (or several selected ones) onto a folder of the same project to move it
   there. Hold **Ctrl** while dropping to copy instead. The folder under the mouse lights up; where a drop is not
   possible, the cursor shows a no-entry sign and the line at the bottom says why. **Esc** cancels. As with Paste,
   Windows does the move, nothing is written over, and notes and history go with the item. Moving into another project
   is refused (copy with Ctrl instead).
 - Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
-- The box at the top chooses the project: the map shows only that project, and the other tabs show it too.
-  Choose **All projects** at the top of the box to see every project on the map.
+- The project bar chooses the project: the map shows only that project, and the other screens show it too.
+  Choose **All projects** at the top of its list to see every project on the map.
 - Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
 - **Select several**: Ctrl+click adds or removes one file or folder; Shift+click selects everything from the last
   clicked item to this one (Ctrl+Shift+click adds that range). Shift+Up/Down extends from the keyboard, Ctrl+A selects

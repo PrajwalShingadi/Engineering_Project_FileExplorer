@@ -5,6 +5,8 @@ public enum FolderRole { Default, Custom, Template, Mail }
 public enum TargetType { Project, Folder, File, Email, Task, DatedEvent, Milestone }
 public enum TimeLabel { DetectedAt, RecordedAt, EnteredDate }
 public enum EmailDirection { Sent, Received }
+/// <summary>How the app looks: as Windows apps are set to look, or always light, or always dark.</summary>
+public enum ThemeChoice { Windows, Light, Dark }
 /// <summary>Cancelled is kept only for tasks cancelled in 2.9; it is no longer offered. Unwanted tasks are deleted.</summary>
 public enum WorkStatus { NotStarted, InProgress, OnHold, Waiting, Done, Cancelled }
 public enum PromptStatus { Pending, Confirmed, Rejected, Expired }

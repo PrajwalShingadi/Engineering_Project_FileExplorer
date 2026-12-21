@@ -4,29 +4,68 @@ using ProjectFileTracker.Core.Services;
 
 namespace ProjectFileTracker.Desktop;
 
-/// <summary>Draws the mind map. Only what is in sight is drawn, so that large projects stay quick.</summary>
+/// <summary>
+/// Draws the mind map in the Instrument look (docs/ui_plan.md, section 5): every project, folder and file is a small
+/// capsule with a hairline, joined to its branches by thin curved lines. The way from the project to what is chosen is
+/// drawn in ink. Only what is in sight is drawn, so that large projects stay quick; brushes, pens, text and shapes are
+/// made once per theme and kept.
+/// </summary>
 public sealed class MapCanvas : FrameworkElement
 {
-    private const double Edge = 24, TopSpace = 24, RowHeight = 32, NodeHeight = 28, LineSpace = 54, TextLimit = 280, Bend = 7;
+    // Everything sits on a 20 px drafting grid: rows are two grid steps tall, columns start on a grid line, and the
+    // dot grid under the map runs through the middle of every row.
+    private const double Grid = 20, Edge = 20, TopSpace = 20, RowHeight = 40, NodeHeight = 30, ProjectHeight = 34;
+    private const double LineSpace = 56, TrunkInset = 24, Bend = 12, TextLimit = 280;
+    // Inside a node: where the open and close toggle sits, and where the icon starts with or without it.
+    private const double ToggleLeft = 7, ToggleSize = 16, WithToggle = 29, WithoutToggle = 11, PadRight = 13, ChipPadRight = 6;
+    private const double LinkWidth = 1.5, PathWidth = 1.75;
 
     private MapLayout _layout = MapLayout.Arrange(Array.Empty<MapBranch>());
     private double[] _columns = Array.Empty<double>();
     private double[] _widths = Array.Empty<double>();
+    private int[] _missing = Array.Empty<int>();
     private Size _size;
     private readonly Dictionary<(string Text, int Style), double> _measured = new();
     private Rect _inSight;
     private int _selected = -1, _hovered = -1, _dropTarget = -1;
     private HashSet<int> _marked = new();
+    private bool _showFocus;
 
-    private const int FileText = 0, FolderText = 1, ProjectText = 2, BadgeText = 3;
+    private const int FileText = 0, FolderText = 1, ProjectText = 2, MetaText = 3, ChipText = 4;
+
+    /// <summary>What follows a node's name: a quiet count, a progress bar, or a chip that needs a look.</summary>
+    private enum Part { Faint, Muted, Progress, Late, Soon }
+
+    // Made once per theme (and per screen scale for text), cleared on Themes.Changed.
+    private readonly Dictionary<string, Brush> _brushes = new();
+    private readonly Dictionary<string, Pen> _pens = new();
+    private readonly Dictionary<(string Text, int Style, string Key), FormattedText> _texts = new();
+    private DrawingBrush? _dots;
+    private bool _listening;
+
+    // Shapes at the origin, moved where they are drawn.
+    private static readonly Geometry ToggleShape = Squircle.Shape(new Rect(0.5, 0.5, ToggleSize - 1, ToggleSize - 1), ToggleSize * 0.36 - 0.5);
+    private static readonly Geometry Opened = Frozen(Geometry.Parse("M4.5,6.5 L8,10 L11.5,6.5"));
+    private static readonly Geometry Closed = Frozen(Geometry.Parse("M6.5,4.5 L10,8 L6.5,11.5"));
+    private static readonly Geometry Swatch = Squircle.Shape(new Rect(0, 0, 12, 12), 12 * 0.36);
+    private static readonly Geometry ChipDot = Squircle.Shape(new Rect(0, 0, 6, 6), 6 * 0.36);
+
+    // The soft shadow under a lifted node: a few widening layers of the theme's Shadow colour, as LiftedBorder does.
+    private static readonly (double Down, double Grow, double Opacity)[] Lifted = { (4, 6, 0.07), (3, 3.5, 0.12), (2, 1.5, 0.22), (1, 0, 0.45) };
+    private static readonly (double Down, double Grow, double Opacity)[] Resting = { (1, 0, 0.5) };
 
     public MapCanvas()
     {
         Focusable = true;
         FocusVisualStyle = null;
+        Loaded += (_, _) => Listen(true);
+        Unloaded += (_, _) => Listen(false);
     }
 
     public MapLayout Map => _layout;
+
+    /// <summary>The project hue key (Project1 to Project5) of each project on the map, for its swatch.</summary>
+    public Dictionary<long, string> Hues { get; set; } = new();
 
     /// <summary>The part that can be seen, in the map's own measure.</summary>
     public Rect InSight { get => _inSight; set { _inSight = value; InvalidateVisual(); } }
@@ -36,16 +75,31 @@ public sealed class MapCanvas : FrameworkElement
     public int DropTarget { get => _dropTarget; set { if (_dropTarget != value) { _dropTarget = value; InvalidateVisual(); } } }
     /// <summary>Further nodes drawn as selected, when several are picked with Ctrl or Shift.</summary>
     public HashSet<int> Marked { get => _marked; set { _marked = value; InvalidateVisual(); } }
+    /// <summary>The keyboard moved the focus: the chosen node shows the focus ring.</summary>
+    public bool ShowFocus { get => _showFocus; set { if (_showFocus != value) { _showFocus = value; InvalidateVisual(); } } }
 
     public void Show(MapLayout layout)
     {
         _layout = layout;
         _selected = _hovered = _dropTarget = -1;
         _marked = new HashSet<int>();
-        _widths = layout.Nodes.Select(n => NodeWidth(n.Branch)).ToArray();
-        _columns = layout.ColumnStarts(n => _widths[layout.IndexOf(n.Branch.Key)], LineSpace);
+        // Missing items inside each folder, counted from the bottom of the map up.
+        var nodes = layout.Nodes;
+        _missing = new int[nodes.Count];
+        for (var i = nodes.Count - 1; i >= 0; i--)
+        {
+            if (nodes[i].Branch.IsProject) _missing[i] += nodes[i].Branch.HiddenMissing;
+            if (nodes[i].Parent >= 0) _missing[nodes[i].Parent] += _missing[i] + (nodes[i].Branch.Entry.Missing ? 1 : 0);
+        }
+        _widths = new double[nodes.Count];
+        for (var i = 0; i < nodes.Count; i++) _widths[i] = NodeWidth(i);
+        // Columns start on a grid line, after the widest node of the column before and room for the lines.
+        var widest = new double[layout.Columns];
+        for (var i = 0; i < nodes.Count; i++) widest[nodes[i].Column] = Math.Max(widest[nodes[i].Column], _widths[i]);
+        _columns = new double[layout.Columns];
+        for (var c = 1; c < layout.Columns; c++) _columns[c] = Math.Ceiling((_columns[c - 1] + widest[c - 1] + LineSpace) / Grid) * Grid;
         var right = 0.0;
-        for (var i = 0; i < _widths.Length; i++) right = Math.Max(right, _columns[layout.Nodes[i].Column] + _widths[i]);
+        for (var i = 0; i < _widths.Length; i++) right = Math.Max(right, _columns[nodes[i].Column] + _widths[i]);
         _size = new Size(right + 2 * Edge, layout.Rows * RowHeight + 2 * TopSpace);
         InvalidateMeasure();
         InvalidateVisual();
@@ -55,7 +109,8 @@ public sealed class MapCanvas : FrameworkElement
     public Rect Place(int i)
     {
         var node = _layout.Nodes[i];
-        return new Rect(Edge + _columns[node.Column], TopSpace + node.Row * RowHeight + (RowHeight - NodeHeight) / 2, _widths[i], NodeHeight);
+        var height = node.Branch.IsProject ? ProjectHeight : NodeHeight;
+        return new Rect(Edge + _columns[node.Column], TopSpace + node.Row * RowHeight + (RowHeight - height) / 2, _widths[i], height);
     }
 
     public int NodeAt(Point point)
@@ -67,148 +122,389 @@ public sealed class MapCanvas : FrameworkElement
         return -1;
     }
 
-    /// <summary>Whether a point is on the arrow that opens and closes a project.</summary>
-    public bool OnArrow(int i, Point point) => _layout.Nodes[i].Branch.CanFold && point.X < Place(i).X + 26;
+    /// <summary>Whether a point is on the toggle that opens and closes a project or folder.</summary>
+    public bool OnArrow(int i, Point point) => _layout.Nodes[i].Branch.CanFold && point.X < Place(i).X + WithToggle - 3;
 
     public bool IsShortened(int i) => TextWidth(_layout.Nodes[i].Branch.Entry.Name, StyleOf(_layout.Nodes[i].Branch)) >= TextLimit - 1;
 
     protected override Size MeasureOverride(Size availableSize) => _size;
 
+    // ---- theme ----
+
+    private void Listen(bool on)
+    {
+        if (on == _listening) return;
+        _listening = on;
+        if (on)
+        {
+            Themes.Changed += Restyle;
+            Restyle(); // the theme may have changed while the map was away
+        }
+        else Themes.Changed -= Restyle;
+    }
+
+    private void Restyle()
+    {
+        _brushes.Clear();
+        _pens.Clear();
+        _texts.Clear();
+        _dots = null;
+        InvalidateVisual();
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        _texts.Clear();
+        InvalidateVisual();
+    }
+
+    private static Geometry Frozen(Geometry g)
+    {
+        if (g.CanFreeze) g.Freeze();
+        return g;
+    }
+
+    /// <summary>
+    /// A frozen copy of a theme colour, optionally see-through. Copies, because freezing a theme brush would stop it
+    /// from following the theme.
+    /// </summary>
+    private Brush Paint(string key, double alpha = 1)
+    {
+        var id = alpha >= 1 ? key : key + "@" + alpha.ToString(CultureInfo.InvariantCulture);
+        if (_brushes.TryGetValue(id, out var brush)) return brush;
+        var c = Ui.Colour(key) is SolidColorBrush s ? s.Color : Colors.Transparent;
+        brush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(c.A * Math.Clamp(alpha, 0, 1)), c.R, c.G, c.B));
+        brush.Freeze();
+        return _brushes[id] = brush;
+    }
+
+    private Pen Stroke(string key, double thickness, bool dashed = false, bool round = false)
+    {
+        var id = FormattableString.Invariant($"{key}|{thickness}|{dashed}|{round}");
+        if (_pens.TryGetValue(id, out var pen)) return pen;
+        pen = new Pen(Paint(key), thickness);
+        if (round) pen.StartLineCap = pen.EndLineCap = pen.DashCap = PenLineCap.Round;
+        if (round) pen.LineJoin = PenLineJoin.Round;
+        if (dashed) pen.DashStyle = new DashStyle(new[] { 3 / thickness, 3 / thickness }, 0);
+        pen.Freeze();
+        return _pens[id] = pen;
+    }
+
     // ---- measuring ----
 
     private static int StyleOf(MapBranch b) => b.IsProject ? ProjectText : b.Entry.IsFolder ? FolderText : FileText;
 
-    private FormattedText Text(string text, int style, Brush brush)
+    private static Typeface Face(int style) => new(Ui.Font(style == MetaText ? "MonoFont" : "UiFont"), FontStyles.Normal, style switch
     {
-        var weight = style switch { ProjectText => FontWeights.Bold, FolderText or BadgeText => FontWeights.SemiBold, _ => FontWeights.Normal };
-        var size = style switch { ProjectText => 14.0, BadgeText => 11.0, _ => 13.0 };
-        return new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(Ui.Font("UiFont"), FontStyles.Normal, weight, FontStretches.Normal), size, brush,
-            VisualTreeHelper.GetDpi(this).PixelsPerDip)
+        ProjectText => FontWeights.SemiBold,
+        FolderText or ChipText => FontWeights.Medium,
+        _ => FontWeights.Normal
+    }, FontStretches.Normal);
+
+    private static double SizeOf(int style) => style switch
+    {
+        ProjectText => 14, FolderText => 13, FileText => 12.5, ChipText => 11, _ => 11
+    };
+
+    private FormattedText Make(string text, int style, Brush brush)
+    {
+        var t = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face(style), SizeOf(style), brush,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        if (style is FileText or FolderText or ProjectText)
         {
-            MaxTextWidth = TextLimit, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis
-        };
+            t.MaxTextWidth = TextLimit;
+            t.MaxLineCount = 1;
+            t.Trimming = TextTrimming.CharacterEllipsis;
+        }
+        return t;
+    }
+
+    /// <summary>Text in a theme colour, kept until the theme or the screen scale changes.</summary>
+    private FormattedText Text(string text, int style, string key)
+    {
+        if (_texts.TryGetValue((text, style, key), out var made)) return made;
+        if (_texts.Count > 2500) _texts.Clear();
+        return _texts[(text, style, key)] = Make(text, style, Paint(key));
     }
 
     private double TextWidth(string text, int style)
     {
         if (!_measured.TryGetValue((text, style), out var width))
-            _measured[(text, style)] = width = Math.Ceiling(Text(text, style, Brushes.Black).WidthIncludingTrailingWhitespace);
+            _measured[(text, style)] = width = Math.Ceiling(Make(text, style, Brushes.Black).WidthIncludingTrailingWhitespace);
         return width;
     }
 
-    private static IEnumerable<(string Text, string Back, string Ink)> Badges(MapBranch b)
+    /// <summary>What follows the name: counts in mono, then chips for what needs a look.</summary>
+    private List<(string Text, Part Kind)> Parts(int i)
     {
-        if (b.IsProject) yield return ($"{b.Percent:0}%", "LineSoft", "Muted");
+        var b = _layout.Nodes[i].Branch;
+        var e = b.Entry;
+        var parts = new List<(string, Part)>(3);
+        if (b.IsProject) parts.Add(($"{b.Percent:0}%", Part.Progress));
         // Every folder says how many items are inside it, open or closed.
-        if (b.Entry is { IsFolder: true, Missing: false } && (b.IsProject || b.Entry.Id is not null))
-            yield return (b.Inside == 1 ? "1 item" : $"{b.Inside} items", "LineSoft", "Muted");
-        if (b.IsProject)
-        {
-            if (b.Questions > 0) yield return ($"{b.Questions} to confirm", "WarnSoft", "WarnInk");
-            if (b.HiddenMissing > 0) yield return ($"{b.HiddenMissing} missing hidden", "LineSoft", "Faint");
-        }
-        if (b.Entry.Notes > 0) yield return (b.Entry.Notes == 1 ? "1 note" : $"{b.Entry.Notes} notes", "AccentSoft", "AccentDark");
-        if (b.Entry.Missing) yield return ("Missing", "WarnSoft", "WarnInk");
-        if (b.Entry.Waiting) yield return ("Waiting for match", "WarnSoft", "WarnInk");
+        if (e is { IsFolder: true, Missing: false } && (b.IsProject || e.Id is not null))
+            parts.Add((b.Inside == 0 ? "Empty" : b.Inside == 1 ? "1 item" : $"{b.Inside} items", Part.Faint));
+        if (e.Notes > 0) parts.Add((e.Notes == 1 ? "1 note" : $"{e.Notes} notes", Part.Muted));
+        if (b.IsProject && b.Questions > 0) parts.Add(($"{b.Questions} to confirm", Part.Soon));
+        if (e.Missing) parts.Add(("Missing", Part.Late));
+        else if (_missing[i] > 0 && e.IsFolder) parts.Add(($"{_missing[i]} missing", Part.Late));
+        if (e.Waiting) parts.Add(("Waiting for match", Part.Soon));
+        return parts;
     }
 
-    private double NodeWidth(MapBranch b) =>
-        8 + (b.Entry.IsFolder ? 18 : 0) + 18 + 8 + TextWidth(b.Entry.Name, StyleOf(b)) + 8
-        + Badges(b).Sum(badge => TextWidth(badge.Text, BadgeText) + 14 + 6);
+    private static bool IsChip(Part kind) => kind is Part.Late or Part.Soon;
+
+    private double PartWidth(string text, Part kind) => kind switch
+    {
+        Part.Progress => 36 + TextWidth(text, MetaText),
+        Part.Late or Part.Soon => 19 + TextWidth(text, ChipText) + 9,
+        _ => TextWidth(text, MetaText)
+    };
+
+    private static double IconWidth(MapBranch b) => b.IsProject ? 12 : b.Entry.IsFolder ? 18 : 13.7;
+
+    private double NodeWidth(int i)
+    {
+        var b = _layout.Nodes[i].Branch;
+        var x = (b.IsProject || b.Entry.IsFolder ? WithToggle : WithoutToggle) + IconWidth(b) + 8 + TextWidth(b.Entry.Name, StyleOf(b));
+        var end = PadRight;
+        foreach (var (text, kind) in Parts(i))
+        {
+            x += (IsChip(kind) ? 8 : 10) + PartWidth(text, kind);
+            end = IsChip(kind) ? ChipPadRight : PadRight;
+        }
+        return Math.Ceiling(x + end);
+    }
 
     // ---- drawing ----
 
     protected override void OnRender(DrawingContext dc)
     {
-        dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize)); // so that empty space can be dragged
+        // Filling the whole area lets empty space be dragged; the dots are drawn only where they can be seen.
+        var all = new Rect(RenderSize);
+        dc.DrawRectangle(Brushes.Transparent, null, all);
+        var seen = Rect.Intersect(all, _inSight);
+        if (!seen.IsEmpty) dc.DrawRectangle(Dots(), null, seen);
         if (_layout.Nodes.Count == 0) return;
         var from = (int)Math.Floor((_inSight.Top - TopSpace) / RowHeight) - 1;
         var to = (int)Math.Ceiling((_inSight.Bottom - TopSpace) / RowHeight) + 1;
         var (first, end) = _layout.InRows(from, to);
 
-        var pen = new Pen(new SolidColorBrush(Color.FromRgb(0xBC, 0xC4, 0xD6)), 1.3);
-        pen.Freeze();
+        var pen = Stroke("Wire", LinkWidth, round: true);
         foreach (var i in _layout.Above(first)) Lines(dc, pen, i);
         for (var i = first; i < end; i++) Lines(dc, pen, i);
+        Way(dc);
         for (var i = first; i < end; i++) Node(dc, i);
     }
 
     private static double Middle(Rect r) => r.Y + r.Height / 2;
 
+    /// <summary>A dot on every crossing of the 20 px grid, in the colour of a hairline.</summary>
+    private DrawingBrush Dots()
+    {
+        if (_dots is { } made) return made;
+        var tile = new DrawingGroup();
+        tile.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, Grid, Grid))));
+        tile.Children.Add(new GeometryDrawing(Paint("Line"), null, new EllipseGeometry(new Point(Grid / 2, Grid / 2), 1, 1)));
+        // The tile is moved by half a step, so that the dots fall on the grid lines themselves.
+        var brush = new DrawingBrush(tile)
+        {
+            TileMode = TileMode.Tile, Viewport = new Rect(-Grid / 2, -Grid / 2, Grid, Grid), ViewportUnits = BrushMappingMode.Absolute,
+            Stretch = Stretch.None
+        };
+        brush.Freeze();
+        return _dots = brush;
+    }
+
     /// <summary>
-    /// The lines from a node to its branches: straight across to the first one, and a trunk down to the last.
-    /// The branches between draw their own short line from the trunk.
+    /// The lines from a node to its branches: straight across to the first one, and a trunk down to the last, which
+    /// turns into it with a smooth bend. The branches between peel off the trunk with a bend of their own.
     /// </summary>
     private void Lines(DrawingContext dc, Pen pen, int i)
     {
         var node = _layout.Nodes[i];
         var here = Place(i);
         if (node.Parent >= 0 && i != node.Parent + 1 && i != _layout.Nodes[node.Parent].LastChild)
-        {
-            var y = Middle(here);
-            dc.DrawLine(pen, new Point(here.X - 22, y), new Point(here.X - 5, y));
-        }
+            dc.DrawGeometry(null, pen, Branch(here.X - TrunkInset, Middle(here), here.X + 1));
         if (node.LastChild < 0) return;
-        var child = Place(i + 1).X;
-        var trunk = child - 22;
+        var child = Place(i + 1);
         var top = Middle(here);
-        dc.DrawLine(pen, new Point(here.Right + 7, top), new Point(child - 5, top));
+        dc.DrawLine(pen, new Point(here.Right - 1, top), new Point(child.X + 1, top));
         if (node.LastChild == i + 1) return;
-        var bottom = Middle(Place(node.LastChild));
+        var last = Place(node.LastChild);
+        dc.DrawGeometry(null, pen, Run(child.X - TrunkInset, top, Middle(last), last.X + 1));
+    }
+
+    private const double Pull = 0.45; // where the control points of a bend sit, as a share of the bend
+
+    /// <summary>From the trunk, a smooth bend into a branch and across to it.</summary>
+    private static StreamGeometry Branch(double trunk, double y, double end)
+    {
         var shape = new StreamGeometry();
         using (var path = shape.Open())
         {
-            path.BeginFigure(new Point(trunk, top), false, false);
-            path.LineTo(new Point(trunk, bottom - Bend), true, true);
-            path.QuadraticBezierTo(new Point(trunk, bottom), new Point(trunk + Bend, bottom), true, true);
-            path.LineTo(new Point(child - 5, bottom), true, true);
+            path.BeginFigure(new Point(trunk, y - Bend), false, false);
+            path.BezierTo(new Point(trunk, y - Bend * Pull), new Point(trunk + Bend * Pull, y), new Point(trunk + Bend, y), true, true);
+            path.LineTo(new Point(end, y), true, true);
         }
         shape.Freeze();
-        dc.DrawGeometry(null, pen, shape);
+        return shape;
+    }
+
+    /// <summary>Off the line across, a bend down into the trunk, down to a branch, a bend into it, and across.</summary>
+    private static StreamGeometry Run(double trunk, double top, double bottom, double end)
+    {
+        var shape = new StreamGeometry();
+        using (var path = shape.Open())
+        {
+            path.BeginFigure(new Point(trunk - Bend, top), false, false);
+            path.BezierTo(new Point(trunk - Bend * Pull, top), new Point(trunk, top + Bend * Pull), new Point(trunk, top + Bend), true, true);
+            path.LineTo(new Point(trunk, bottom - Bend), true, true);
+            path.BezierTo(new Point(trunk, bottom - Bend * Pull), new Point(trunk + Bend * Pull, bottom), new Point(trunk + Bend, bottom), true, true);
+            path.LineTo(new Point(end, bottom), true, true);
+        }
+        shape.Freeze();
+        return shape;
+    }
+
+    /// <summary>
+    /// The way from the project to the chosen item, drawn over the other lines in ink, so where an item lives is seen at
+    /// a glance. To a missing item it is orange, the colour of what needs a look.
+    /// </summary>
+    private void Way(DrawingContext dc)
+    {
+        if (_selected < 0 || _selected >= _layout.Nodes.Count) return;
+        var pen = Stroke(_layout.Nodes[_selected].Branch.Entry.Missing ? "Accent" : "Ink", PathWidth, round: true);
+        for (var c = _selected; _layout.Nodes[c].Parent >= 0; c = _layout.Nodes[c].Parent)
+        {
+            var p = _layout.Nodes[c].Parent;
+            var from = Place(p);
+            var to = Place(c);
+            var top = Middle(from);
+            if (c == p + 1)
+            {
+                dc.DrawLine(pen, new Point(from.Right - 1, top), new Point(to.X + 1, top));
+                continue;
+            }
+            var trunk = to.X - TrunkInset;
+            dc.DrawLine(pen, new Point(from.Right - 1, top), new Point(trunk - Bend, top));
+            dc.DrawGeometry(null, pen, Run(trunk, top, Middle(to), to.X + 1));
+        }
+    }
+
+    private void Capsule(DrawingContext dc, Brush? fill, Pen? pen, Rect r)
+    {
+        var inset = pen is null ? 0 : pen.Thickness / 2;
+        var inner = new Rect(r.X + inset, r.Y + inset, Math.Max(0, r.Width - 2 * inset), Math.Max(0, r.Height - 2 * inset));
+        var radius = inner.Height / 2;
+        dc.DrawRoundedRectangle(fill, pen, inner, radius, radius);
+    }
+
+    private void Shadow(DrawingContext dc, Rect r, (double Down, double Grow, double Opacity)[] layers)
+    {
+        foreach (var (down, grow, opacity) in layers)
+        {
+            var rect = new Rect(r.X - grow, r.Y + down - grow, r.Width + 2 * grow, r.Height + 2 * grow);
+            dc.DrawRoundedRectangle(Paint("Shadow", opacity), null, rect, rect.Height / 2, rect.Height / 2);
+        }
     }
 
     private void Node(DrawingContext dc, int i)
     {
         var branch = _layout.Nodes[i].Branch;
+        var e = branch.Entry;
         var r = Place(i);
         var y = Middle(r);
-        if (i == _dropTarget) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 2.5), r, 8, 8);
-        else if (i == _selected || _marked.Contains(i)) dc.DrawRoundedRectangle(Ui.Colour("AccentSoft"), new Pen(Ui.Colour("Accent"), 1.5), r, 8, 8);
-        else if (i == _hovered) dc.DrawRoundedRectangle(Ui.Colour("Hover"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
-        else if (branch.IsProject) dc.DrawRoundedRectangle(Ui.Colour("Canvas"), new Pen(Ui.Colour("Line"), 1), r, 8, 8);
+        var faded = e.Missing || e.Waiting;
 
-        var x = r.X + 8;
-        if (branch.Entry.IsFolder)
+        // The capsule. What is chosen is lifted out of the map with a soft shadow and an ink edge; picked with it,
+        // the others are tinted; a drop target is orange, as it is live. Missing items are only an outline.
+        if (i == _selected)
         {
-            if (branch.CanFold)
-            {
-                var arrow = branch.Open ? Geometry.Parse("M0,3 L4.5,7.5 L9,3") : Geometry.Parse("M2,0.5 L6.5,5 L2,9.5");
-                dc.PushTransform(new TranslateTransform(x, y - 5));
-                dc.DrawGeometry(null, new Pen(Ui.Colour("Muted"), 1.7), arrow);
-                dc.Pop();
-            }
-            x += 18; // the space is kept for folders with nothing in them, so that icons line up
+            Shadow(dc, r, Lifted);
+            Capsule(dc, Paint("Raised"), Stroke(e.Missing ? "Accent" : "Ink", 1.25), r);
         }
-        var faded = branch.Entry.Missing || branch.Entry.Waiting;
-        if (faded) dc.PushOpacity(0.45);
-        var icon = branch.Entry.IsFolder ? new Rect(x, y - 8.5, 18, 17) : new Rect(x + 1, y - 9.5, 16, 19);
-        dc.DrawImage(Icons.For(branch.Entry.Kind), icon);
-        x += 26;
-        var name = Text(branch.Entry.Name, StyleOf(branch), Ui.Colour("Ink"));
-        dc.DrawText(name, new Point(x, y - name.Height / 2));
-        if (faded) dc.Pop();
-        x += TextWidth(branch.Entry.Name, StyleOf(branch)) + 8;
-        foreach (var (text, back, ink) in Badges(branch))
+        else if (i == _dropTarget) Capsule(dc, Paint("AccentSoft"), Stroke("Accent", 1.5), r);
+        else if (_marked.Contains(i)) Capsule(dc, Paint("Chosen"), Stroke("Muted", 1), r);
+        else if (i == _hovered) Capsule(dc, Paint("Hover"), Stroke("Wire", 1), r);
+        else if (faded) Capsule(dc, Paint("Surface"), Stroke("Faint", 1, dashed: true), r);
+        else if (branch.IsProject)
         {
-            var width = TextWidth(text, BadgeText) + 14;
-            dc.DrawRoundedRectangle(Ui.Colour(back), null, new Rect(x, y - 8.5, width, 17), 8.5, 8.5);
-            var label = Text(text, BadgeText, Ui.Colour(ink));
-            dc.DrawText(label, new Point(x + 7, y - label.Height / 2));
-            x += width + 6;
+            Shadow(dc, r, Resting);
+            Capsule(dc, Paint("Raised"), Stroke("Line", 1), r);
+        }
+        else Capsule(dc, Paint("Surface"), Stroke("Line", 1), r);
+        if (i == _selected && _showFocus && IsKeyboardFocused)
+        {
+            // The focus ring: 2 px orange, 2 px outside the capsule, following its shape.
+            var ring = Rect.Inflate(r, 3, 3);
+            dc.DrawRoundedRectangle(null, Stroke("Accent", 2), ring, ring.Height / 2, ring.Height / 2);
+        }
+
+        var x = r.X;
+        var slot = branch.IsProject || e.IsFolder;
+        if (branch.CanFold)
+        {
+            dc.PushTransform(new TranslateTransform(x + ToggleLeft, y - ToggleSize / 2));
+            dc.DrawGeometry(Paint("Sunk"), Stroke("LineSoft", 1), ToggleShape);
+            dc.DrawGeometry(null, Stroke("Muted", 1.4, round: true), branch.Open ? Opened : Closed);
+            dc.Pop();
+        }
+        x += slot ? WithToggle : WithoutToggle; // folders with nothing in them keep the room, so that icons line up
+
+        if (faded) dc.PushOpacity(0.5);
+        if (branch.IsProject)
+        {
+            dc.PushTransform(new TranslateTransform(x, y - 6));
+            dc.DrawGeometry(Paint(Hues.GetValueOrDefault(branch.ProjectId, "Faint")), null, Swatch);
+            dc.Pop();
+        }
+        else if (e.IsFolder) dc.DrawImage(Icons.Folder(branch.Inside > 0 || e.Missing), new Rect(x, y - 7, 18, 18 * 60 / 78.0));
+        else dc.DrawImage(Icons.For(e.Kind), new Rect(x, y - 8, 13.7, 16));
+        x += IconWidth(branch) + 8;
+        var style = StyleOf(branch);
+        var name = Text(e.Name, style, "Ink");
+        dc.DrawText(name, new Point(x, y - name.Height / 2));
+        x += TextWidth(e.Name, style);
+
+        var parts = Parts(i);
+        foreach (var (text, kind) in parts)
+        {
+            if (IsChip(kind)) continue;
+            x += 10;
+            if (kind == Part.Progress)
+            {
+                // A small bar under the figure: done, out of the whole.
+                var track = new Rect(x, y - 2, 30, 4);
+                dc.DrawRoundedRectangle(Paint("LineSoft"), null, track, 2, 2);
+                var done = Math.Clamp(branch.Percent, 0, 100) / 100 * 30;
+                if (done > 0) dc.DrawRoundedRectangle(Paint("Ink"), null, new Rect(x, y - 2, Math.Max(4, done), 4), 2, 2);
+                x += 36;
+            }
+            var label = Text(text, MetaText, kind == Part.Faint ? "Faint" : "Muted");
+            dc.DrawText(label, new Point(x, y - label.Height / 2));
+            x += TextWidth(text, MetaText);
+        }
+        if (faded) dc.Pop();
+        foreach (var (text, kind) in parts)
+        {
+            if (!IsChip(kind)) continue;
+            x += 8;
+            // A status chip: an outline capsule with a small squircle dot and a word.
+            var late = kind == Part.Late;
+            var width = PartWidth(text, kind);
+            Capsule(dc, Paint("Surface"), Stroke(late ? "LateRing" : "SoonRing", 1), new Rect(x, y - 10, width, 20));
+            dc.PushTransform(new TranslateTransform(x + 8, y - 3));
+            dc.DrawGeometry(Paint(late ? "Accent" : "Soon"), null, ChipDot);
+            dc.Pop();
+            var word = Text(text, ChipText, late ? "LateInk" : "WarnInk");
+            dc.DrawText(word, new Point(x + 19, y - word.Height / 2));
+            x += width;
         }
     }
 }
+
 
 /// <summary>
 /// The main screen: every project as a mind map, with all its folders and files in sight.
@@ -249,23 +545,35 @@ public sealed partial class MapView : Grid
         _canvas.VerticalAlignment = VerticalAlignment.Top;
         _canvas.ContextMenu = Ui.Menu();
         _scroll.Content = _canvas;
+        // The line under the map: how to use it, and while dragging, where a drop would go. A hairline sets it apart.
         var hint = _hint;
         hint.Text = HintText;
-        hint.FontSize = 11;
+        hint.FontSize = 12;
         hint.Foreground = Ui.Colour("Faint");
         hint.TextWrapping = TextWrapping.NoWrap;
         hint.TextTrimming = TextTrimming.CharacterEllipsis;
-        hint.Margin = new Thickness(14, 4, 14, 8);
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        var foot = new Border
+        {
+            Child = hint, BorderBrush = Ui.Colour("LineSoft"), BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(22, 0, 22, 0), Height = 40
+        };
         var inside = new DockPanel();
-        DockPanel.SetDock(hint, Dock.Bottom);
-        inside.Children.Add(hint);
+        DockPanel.SetDock(foot, Dock.Bottom);
+        inside.Children.Add(foot);
         inside.Children.Add(_scroll);
-        Children.Add(Ui.Card(inside, 0));
+        var card = Ui.Card(inside, 0);
+        card.ClipContent = true;
+        Children.Add(card);
 
         _scroll.ScrollChanged += (_, _) => Look();
         _scroll.SizeChanged += (_, _) => Look();
         _scroll.PreviewMouseWheel += (_, e) => Wheel(e);
         _canvas.MouseLeftButtonDown += (_, e) => Ui.Try(() => MouseDownAt(e));
+        // The focus ring shows only when the keyboard moved the focus, not after a click.
+        _canvas.PreviewMouseDown += (_, _) => _canvas.ShowFocus = false;
+        _canvas.GotKeyboardFocus += (_, _) => _canvas.ShowFocus = InputManager.Current.MostRecentInputDevice is KeyboardDevice;
+        _canvas.LostKeyboardFocus += (_, _) => _canvas.ShowFocus = false;
         _canvas.MouseMove += (_, e) => MouseMoved(e);
         _canvas.MouseLeftButtonUp += (_, _) => EndDrag();
         _canvas.LostMouseCapture += (_, _) => { _drag = null; _canvas.Cursor = null; StopCarry(); };
@@ -303,7 +611,14 @@ public sealed partial class MapView : Grid
                 else Ui.Try(FillMenu);
             }
         };
-        _canvas.KeyDown += (_, e) => Ui.Try(() => { if (CarryKey(e.Key) || Press(e.Key, Keyboard.Modifiers)) e.Handled = true; });
+        _canvas.KeyDown += (_, e) => Ui.Try(() =>
+        {
+            if (CarryKey(e.Key) || Press(e.Key, Keyboard.Modifiers))
+            {
+                e.Handled = true;
+                _canvas.ShowFocus = true;
+            }
+        });
         _canvas.KeyUp += (_, e) => { if (CarryKey(e.Key)) e.Handled = true; };
         AcceptOutsideDrops();
     }
@@ -335,6 +650,8 @@ public sealed partial class MapView : Grid
     {
         var t = _session.Tracker;
         var projects = t.Projects.List();
+        // Each project keeps its hue by its place in the whole list, as on every other screen.
+        _canvas.Hues = projects.Select((p, index) => (p.Id, Key: ProjectHues.Key(index))).ToDictionary(h => h.Id, h => h.Key);
         if (!_started && projects.Count > 0)
         {
             _started = true;

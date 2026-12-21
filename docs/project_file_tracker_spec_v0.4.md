@@ -509,3 +509,31 @@ What the reference has, and what was taken [PROPOSED]:
 - Not taken: project codes and activity codes, billable or internal, JSON backup and import (the app keeps its own
   database and backups), and the AI assistant (the app makes no network calls).
 - Holidays and leave are not taken off the working time. Open whether they are needed.
+
+## 30. Excel export and the look (1.1)
+
+Requested by the user after using 3.1 [CONFIRMED]: export the timesheet to Excel, as the reference tool exported its
+time; follow the Windows light or dark setting; a full upgrade of the look, with a style document.
+
+- Export [PROPOSED]: the reference wrote CSV of this week, of everything, or of a range. The app writes an .xlsx
+  workbook instead, so that dates, hours and sums arrive as real values in any language of Excel. Periods: the week,
+  month or year shown, the chosen day, all time logged, or two dates chosen. Sheets: Summary, Entries, Grid (tasks by
+  day, up to 31 days), By task, By day, By month (when more than one month). Written by the app itself (no package).
+  Saved where the user says, starting in Documents; a name already taken is refused, because the app never overwrites
+  a file. Copy as tab-separated rows stays, in the Export menu.
+- Light and dark [CONFIRMED]: follows the Windows app mode, live. A choice of as Windows is set, light or dark, kept
+  in `theme.txt` next to the database. The title bar follows. The date box and its calendar are the app's own and
+  follow too; message boxes and the Save as window keep the Windows look.
+- The look [PROPOSED]: first "Drafting table". The user then shared pictures of their saved pins and asked for
+  something neater and cleaner, so it became "Drawing office" (paper, graphite, a red pen, a serif). The user then
+  said white was right but the warm, brown look felt like an old tool, and asked for an engineer's feel: solid,
+  like a steam plant or a pipeline, with more fonts, card styles and folder looks. So it became "Pipeline": a steel
+  rail, white panels on cool grey (slate in dark), one process blue, colour kept for state as on a control-room
+  screen, Barlow (sign and gauge fonts) and IBM Plex Mono shipped with the app under the SIL Open Font License,
+  the map drawn as a pipe network with the way to the chosen item lit, progress as a pipeline of milestones, gauge
+  tiles with an alarm band, new folder and file pictures. Described in `docs/ui_style.md` with every colour in both
+  themes, the type scale, spacing, corners, parts and rules. Text meets 4.5 to 1 in both themes. The same guide is
+  kept as a design system page.
+- Sidebar [PROPOSED]: the screens move from tabs to a sidebar with a count on each (Ctrl+1 to Ctrl+7). Places hides
+  itself below 1240 pixels of window width so the map keeps its room.
+- Still open: whether holidays and leave come off the working time; whether exports need project or activity codes.

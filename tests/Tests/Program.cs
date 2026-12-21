@@ -836,6 +836,12 @@ var tests = new List<(string Name, Action<World> Body)>
         w.T.HoursPerWeek = 37.5;
         Check.Near(37.5, w.T.HoursPerWeek);
         Check.Throws(() => w.T.HoursPerWeek = 0);
+        // The look: follows Windows until the user chooses, and a damaged setting means "follow Windows" again.
+        Check.Equal(ThemeChoice.Windows, w.T.Theme);
+        w.T.Theme = ThemeChoice.Dark;
+        Check.Equal(ThemeChoice.Dark, w.T.Theme);
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(w.T.DatabaseFile))!, "theme.txt"), "purple");
+        Check.Equal(ThemeChoice.Windows, w.T.Theme);
     }),
     ("K5 The timer can be discarded or started earlier; time of day is kept for a span", w =>
     {
@@ -909,6 +915,51 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Near(100 * 15 / target, dec.YearPercent);
         Check.Equal(0, year[0].Minutes);
         Check.Equal("Today", TimeService.Periods(monday)[0].Name);
+    }),
+    ("X1 The timesheet goes to Excel with dates, hours and sums, and never overwrites a file", w =>
+    {
+        Check.Equal("A|Z|AA|AZ|ZZ|AAA", string.Join("|", new[] { 0, 25, 26, 51, 701, 702 }.Select(Xlsx.Column)));
+        var monday = new DateOnly(2026, 12, 14);
+        var a = w.T.Tasks.Create(w.Id, "Draw <panel> & cables", "", null, WorkStatus.NotStarted, null);
+        w.T.Time.Log(a.Id, null, "", monday, 90, "", new TimeOnly(9, 0));
+        w.T.Time.Log(a.Id, null, "", monday.AddDays(2), 60, "Second \u0001 go");
+        w.T.Time.Log(null, null, "Admin", monday.AddDays(1), 30);
+        var entries = w.T.Time.Entries(null, monday, monday.AddDays(6), everything: true);
+        var names = w.T.Projects.List().ToDictionary(p => p.Id, p => p.Name);
+        var book = TimesheetExport.Build(entries, names, "All projects", monday, monday.AddDays(6), 40, DateTime.UtcNow);
+        Check.Equal("Summary|Entries|Grid|By task|By day", string.Join("|", book.Sheets.Select(s => s.Name)));
+        var file = Path.Combine(w.Base, TimesheetExport.FileName("All projects", monday, monday.AddDays(6)));
+        Check.Equal("Timesheet All projects 2026-W51.xlsx", Path.GetFileName(file));
+        Check.Equal("Timesheet Site 2026-12.xlsx", TimesheetExport.FileName("Site", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)));
+        Check.Equal("Timesheet A B 2026.xlsx", TimesheetExport.FileName("A/B", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31)));
+        book.Save(file);
+        Check.Throws(() => book.Save(file));
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(file))
+        {
+            var parts = zip.Entries.Select(e => e.FullName).ToList();
+            foreach (var part in new[] { "[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/worksheets/sheet5.xml" })
+                Check.True(parts.Contains(part), "the file has " + part);
+            string Read(string part)
+            {
+                using var reader = new StreamReader(zip.GetEntry(part)!.Open());
+                var xml = reader.ReadToEnd();
+                System.Xml.Linq.XDocument.Parse(xml);
+                return xml;
+            }
+            foreach (var part in parts) Read(part);
+            var sheet = Read("xl/worksheets/sheet2.xml");
+            Check.True(sheet.Contains("Draw &lt;panel&gt; &amp; cables") && sheet.Contains("Second  go"), "text is escaped and control characters left out");
+            Check.True(sheet.Contains($"<v>{monday.DayNumber - new DateOnly(1899, 12, 30).DayNumber}</v>"), "dates are Excel dates");
+            Check.True(sheet.Contains("<v>1.5</v>") && sheet.Contains("<v>0.375</v>"), "hours are numbers, and 9:00 is a time of day");
+            Check.True(sheet.Contains("<f>SUM(G2:G4)</f>") && sheet.Contains("<autoFilter ref=\"A1:H4\"/>") && sheet.Contains("state=\"frozen\""), "a total, a filter and a frozen heading");
+            var grid = Read("xl/worksheets/sheet3.xml");
+            Check.True(grid.Contains("<f>SUM(C2:I2)</f>") && grid.Contains("Mon 14 Dec"), "the grid sums each row across the days");
+            Check.True(Read("xl/workbook.xml").Contains("_xlnm._FilterDatabase"), "the filter ranges are named");
+        }
+        var year = TimesheetExport.Build(entries, names, "All projects", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), 40, DateTime.UtcNow);
+        Check.Equal("Summary|Entries|By task|By day|By month", string.Join("|", year.Sheets.Select(s => s.Name)));
+        Check.Equal(13, year.Sheets[4].Rows.Count - 1);
+        Check.Equal(367, year.Sheets[3].Rows.Count);
     }),
     ("V1 A database from 2.9 opens in 3.0 with every task and timeline entry, and a copy of it is kept", w =>
     {
@@ -1258,6 +1309,227 @@ var tests = new List<(string Name, Action<World> Body)>
         w.T.Projects.Remove(other.Id);
         Check.Equal(1, w.T.Search.Search("cable").Hits.Count);
     }),
+    ("G1 Progress history: tasks count from the week they were marked done, and the last week is today's progress", w =>
+    {
+        var today = new DateOnly(2026, 12, 16); // a Wednesday
+        string Line(List<ProgressPoint> points) => string.Join("|", points.Select(p => FormattableString.Invariant($"{p.Monday:MM-dd} {p.At:MM-dd} {p.Percent:0.#}")));
+        var a = w.T.Tasks.Create(w.Id, "a", "", null, WorkStatus.Done, null);
+        var b = w.T.Tasks.Create(w.Id, "b", "", null, WorkStatus.Done, null);
+        w.T.Tasks.Create(w.Id, "c", "", null, WorkStatus.NotStarted, null);
+        var cancelled = w.T.Tasks.Create(w.Id, "d", "", null, WorkStatus.Done, null);
+        w.T.Tasks.SetStatus(cancelled.Id, WorkStatus.Cancelled);
+        w.DoneOn(a.Id, new DateOnly(2026, 12, 1));
+        w.DoneOn(b.Id, new DateOnly(2026, 12, 13)); // a Sunday: still that week
+        // Done before 3.0, so without CompletedUtc: the timeline's "Task completed", or else the day it was recorded.
+        var old = w.T.Tasks.Create(w.Id, "old", "", null, WorkStatus.NotStarted, null);
+        var older = w.T.Tasks.Create(w.Id, "older", "", null, WorkStatus.NotStarted, null);
+        w.T.Db.Execute("UPDATE Task SET Status=?, CompletedUtc=NULL WHERE Id IN (?,?)", WorkStatus.Done, old.Id, older.Id);
+        w.T.Db.Execute("""
+            INSERT INTO Event(ProjectId,TargetType,TargetId,Kind,TimeLabel,EventTimeUtc,EnteredDate,RecordedAtUtc,ItemName,Summary,Details)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            """, w.Id, TargetType.Task, old.Id, EventKind.TaskCompleted, TimeLabel.RecordedAt, World.Noon(new DateOnly(2026, 12, 2)), null,
+            World.Noon(new DateOnly(2026, 12, 2)), "old", "Task completed", "");
+        w.T.Db.Execute("UPDATE Task SET RecordedAtUtc=? WHERE Id=?", World.Noon(new DateOnly(2026, 11, 24)), older.Id);
+
+        var history = w.T.Charts.ProgressHistory(w.Id, new DateOnly(2026, 11, 25), new DateOnly(2027, 1, 31), today);
+        Check.Equal("11-23 11-29 20|11-30 12-06 60|12-07 12-13 80|12-14 12-16 80", Line(history)); // no week after today's
+        Check.Equal(w.T.Milestones.Progress(w.Id, today).Percent, history[^1].Percent);
+        Check.True(history.All(p => p.Planned is null), "no milestones, no plan");
+        Check.Equal("11-30 12-06 60|12-07 12-13 80", Line(w.T.Charts.ProgressHistory(w.Id, new DateOnly(2026, 12, 2), new DateOnly(2026, 12, 9), today)));
+        Check.Equal(0, w.T.Charts.ProgressHistory(w.Id, today.AddDays(7), today.AddDays(30), today).Count);
+        Check.Equal(0, w.T.Charts.ProgressHistory(w.Id, today, today.AddDays(-1), today).Count);
+        var empty = w.T.Projects.Create("Empty", Path.Combine(w.Base, "empty"));
+        Check.Equal("11-30 12-06 0|12-07 12-13 0|12-14 12-16 0", Line(w.T.Charts.ProgressHistory(empty.Id, new DateOnly(2026, 12, 1), today, today)));
+    }),
+    ("G2 Progress history with milestones: shares, reached dates and the plan, week by week", w =>
+    {
+        var today = new DateOnly(2026, 12, 16);
+        string Line(List<ProgressPoint> points) => string.Join("|", points.Select(p => FormattableString.Invariant($"{p.Monday:MM-dd} {p.Percent:0.#}/{p.Planned:0.#}")));
+        var design = w.T.Milestones.Add(w.Id, "Design", 40, new DateOnly(2026, 12, 4));
+        var build = w.T.Milestones.Add(w.Id, "Build", 50, new DateOnly(2026, 12, 30));
+        var docs = w.T.Milestones.Add(w.Id, "Documents", 10, null);
+        void Done(string title, long? milestone, DateOnly day) => w.DoneOn(w.T.Tasks.Create(w.Id, title, "", null, WorkStatus.Done, milestone).Id, day);
+        Done("d1", design.Id, new DateOnly(2026, 12, 1));
+        Done("d2", design.Id, new DateOnly(2026, 12, 10));
+        Done("b1", build.Id, new DateOnly(2026, 12, 15));
+        for (var i = 2; i <= 4; i++) w.T.Tasks.Create(w.Id, "b" + i, "", null, WorkStatus.NotStarted, build.Id);
+        Done("loose", null, new DateOnly(2026, 11, 25)); // with milestones, a task without one does not count
+        var gone = w.T.Tasks.Create(w.Id, "gone", "", null, WorkStatus.NotStarted, build.Id);
+        w.T.Tasks.SetStatus(gone.Id, WorkStatus.Cancelled);
+        w.T.Milestones.Update(docs.Id, "Documents", 10, null, new DateOnly(2026, 12, 8));
+
+        var history = w.T.Charts.ProgressHistory(w.Id, new DateOnly(2026, 11, 23), new DateOnly(2026, 12, 20), today);
+        Check.Equal("11-23 0/0|11-30 20/40|12-07 50/40|12-14 62.5/40", Line(history));
+        var p = w.T.Milestones.Progress(w.Id, today);
+        Check.Equal(p.Percent, history[^1].Percent);
+        Check.Equal(p.Planned, history[^1].Planned);
+        // A reached date typed ahead counts from today, as it does today.
+        w.T.Milestones.Update(docs.Id, "Documents", 10, null, new DateOnly(2026, 12, 18));
+        history = w.T.Charts.ProgressHistory(w.Id, new DateOnly(2026, 11, 23), new DateOnly(2026, 12, 20), today);
+        Check.Equal("11-23 0/0|11-30 20/40|12-07 40/40|12-14 62.5/40", Line(history));
+        Check.Equal(w.T.Milestones.Progress(w.Id, today).Percent, history[^1].Percent);
+    }),
+    ("G3 The planned line starts on the day the project was added and rises to each milestone target date", w =>
+    {
+        string Line(List<PlanPoint> points) => string.Join("|", points.Select(p => FormattableString.Invariant($"{p.Date:yyyy-MM-dd} {p.Percent:0.#}")));
+        w.AddedOn(new DateOnly(2026, 11, 2));
+        Check.Equal(0, w.T.Charts.PlannedCurve(w.Id).Count); // no milestones
+        w.T.Milestones.Add(w.Id, "Spare", 25, null);
+        Check.Equal(0, w.T.Charts.PlannedCurve(w.Id).Count); // no target dates, no plan
+        w.T.Milestones.Add(w.Id, "Kick-off", 20, new DateOnly(2026, 10, 20)); // before the project was added
+        Check.Equal("2026-11-02 20", Line(w.T.Charts.PlannedCurve(w.Id)));
+        w.T.Milestones.Add(w.Id, "Design", 30, new DateOnly(2026, 12, 4));
+        w.T.Milestones.Add(w.Id, "Drawings", 25, new DateOnly(2026, 12, 4));
+        var curve = w.T.Charts.PlannedCurve(w.Id);
+        Check.Equal("2026-11-02 20|2026-12-04 75", Line(curve));
+        foreach (var point in curve) Check.Equal(w.T.Milestones.Progress(w.Id, point.Date).Planned, point.Percent);
+        Check.Near(20, w.T.Milestones.Progress(w.Id, new DateOnly(2026, 12, 3)).Planned!.Value);
+    }),
+    ("G4 Hours by day: every day of the period, zeros included; general work and everything as on the Timesheet", w =>
+    {
+        var monday = new DateOnly(2026, 12, 14);
+        string Line(List<DayMinutes> days) => string.Join(",", days.Select(d => d.Minutes));
+        var other = w.T.Projects.Create("Second", Path.Combine(w.Base, "second"));
+        var gone = w.T.Projects.Create("Gone", Path.Combine(w.Base, "gone"));
+        var a = w.T.Tasks.Create(w.Id, "Draw panel", "", null, WorkStatus.NotStarted, null);
+        w.T.Time.Log(a.Id, null, "", monday, 120);
+        w.T.Time.Log(a.Id, null, "", monday, 30);
+        w.T.Time.Log(null, w.Id, "Site meeting", monday.AddDays(2), 45);
+        w.T.Time.Log(null, other.Id, "Review", monday.AddDays(2), 60);
+        w.T.Time.Log(null, null, "Admin", monday.AddDays(3), 15);
+        w.T.Time.Log(null, gone.Id, "Old work", monday.AddDays(3), 600);
+        w.T.Time.Log(null, w.Id, "Before", monday.AddDays(-1), 999);
+        w.T.Projects.Remove(gone.Id);
+        var week = w.T.Charts.HoursByDay(w.Id, monday, monday.AddDays(6));
+        Check.Equal(7, week.Count);
+        Check.True(week[0].Day == monday && week[^1].Day == monday.AddDays(6), "from the first day to the last");
+        Check.Equal("150,0,45,0,0,0,0", Line(week));
+        Check.Equal("0,0,0,15,0,0,0", Line(w.T.Charts.HoursByDay(null, monday, monday.AddDays(6))));
+        Check.Equal("150,0,105,15,0,0,0", Line(w.T.Charts.HoursByDay(null, monday, monday.AddDays(6), everything: true)));
+        Check.Equal(0, w.T.Charts.HoursByDay(w.Id, monday, monday.AddDays(-1)).Count);
+        var start = monday.AddDays(4).ToDateTime(new TimeOnly(9, 0), DateTimeKind.Local).ToUniversalTime();
+        w.T.Time.Start(a.Id, start);
+        Check.Equal("150,0,45,0,90,0,0", Line(w.T.Charts.HoursByDay(w.Id, monday, monday.AddDays(6), nowUtc: start.AddMinutes(90))));
+    }),
+    ("G5 Hours by week and project: whole weeks, empty weeks included, projects in list order and general work last", w =>
+    {
+        var monday = new DateOnly(2026, 12, 7);
+        var alpha = w.T.Projects.Create("Alpha", Path.Combine(w.Base, "alpha"));
+        var gone = w.T.Projects.Create("Gone", Path.Combine(w.Base, "gone"));
+        string Name(long? id) => id is null ? "General" : id == alpha.Id ? "Alpha" : id == w.Id ? "Demo" : "?";
+        w.T.Time.Log(null, w.Id, "Drawings", monday, 120);
+        w.T.Time.Log(null, alpha.Id, "Review", monday.AddDays(1), 60);
+        w.T.Time.Log(null, null, "Admin", monday.AddDays(2), 30);
+        w.T.Time.Log(null, w.Id, "Drawings", monday.AddDays(14), 45);
+        w.T.Time.Log(null, gone.Id, "Old work", monday, 600);
+        w.T.Projects.Remove(gone.Id);
+        var weeks = w.T.Charts.HoursByWeekAndProject(monday.AddDays(2), monday.AddDays(15)); // a Wednesday to a Tuesday
+        Check.Equal("12-07 Alpha 60, Demo 120, General 30|12-14 |12-21 Demo 45",
+            string.Join("|", weeks.Select(x => $"{x.Monday:MM-dd} " + string.Join(", ", x.Projects.Select(p => $"{Name(p.ProjectId)} {p.Minutes}")))));
+        Check.Equal("210,0,45", string.Join(",", weeks.Select(x => x.Total)));
+        Check.Equal(0, w.T.Charts.HoursByWeekAndProject(monday, monday.AddDays(-1)).Count);
+    }),
+    ("G6 Mails by week: by message date, sent and received, mails without a date counted apart, missing files left out", w =>
+    {
+        var other = w.T.Projects.Create("Second", Path.Combine(w.Base, "second"));
+        foreach (var name in new[] { "q.msg", "r.msg", "s.eml", "undated.msg", "gone.msg" }) w.Write("Emails/" + name, name);
+        w.Scan();
+        System.IO.File.WriteAllText(Path.Combine(w.Base, "second", "Emails", "x.msg"), "x"); w.T.Scans.Scan(other.Id);
+        Email M(long project, string title) => w.T.Emails.List(project).Single(e => e.Title == title);
+        var monday = new DateOnly(2026, 11, 30);
+        w.T.Emails.SetDetails(M(w.Id, "q").Id, EmailDirection.Received, monday, null, null);
+        w.T.Emails.SetDetails(M(w.Id, "r").Id, EmailDirection.Sent, monday.AddDays(6), null, null);
+        w.T.Emails.SetDetails(M(w.Id, "s").Id, EmailDirection.Received, monday.AddDays(14), null, null);
+        w.T.Emails.SetDetails(M(w.Id, "gone").Id, EmailDirection.Sent, monday.AddDays(1), null, null);
+        w.T.Emails.SetDetails(M(other.Id, "x").Id, EmailDirection.Sent, monday.AddDays(7), null, null);
+        System.IO.File.Delete(w.P("Emails/gone.msg")); w.Scan();
+        string Line(MailWeeks m) => string.Join("|", m.Weeks.Select(x => $"{x.Monday:MM-dd} {x.Mails} {x.Sent}/{x.Received}")) + " without date " + m.WithoutDate;
+        Check.Equal("11-30 2 1/1|12-07 0 0/0|12-14 1 0/1 without date 1", Line(w.T.Charts.MailsByWeek(w.Id, monday.AddDays(3), monday.AddDays(20))));
+        Check.Equal("11-30 2 1/1|12-07 1 1/0|12-14 1 0/1 without date 1", Line(w.T.Charts.MailsByWeek(null, monday, monday.AddDays(14))));
+        Check.Equal("11-30 0 0/0|12-07 1 1/0 without date 0", Line(w.T.Charts.MailsByWeek(other.Id, monday, monday.AddDays(7))));
+        Check.Equal("01-04 0 0/0 without date 1", Line(w.T.Charts.MailsByWeek(w.Id, new DateOnly(2027, 1, 4), new DateOnly(2027, 1, 10))));
+        Check.Equal(" without date 1", Line(w.T.Charts.MailsByWeek(w.Id, monday, monday.AddDays(-1))));
+    }),
+    ("G7 The schedule: one row per project from the day it was added to its last target date, milestones reached, late, due soon or coming", w =>
+    {
+        var today = new DateOnly(2026, 12, 16);
+        w.AddedOn(new DateOnly(2026, 11, 2));
+        var reached = w.T.Milestones.Add(w.Id, "Reached", 10, today.AddDays(-5));
+        w.T.Milestones.Update(reached.Id, "Reached", 10, today.AddDays(-5), today.AddDays(-6));
+        var late = w.T.Milestones.Add(w.Id, "Late", 10, today.AddDays(-1));
+        w.T.Milestones.Add(w.Id, "Due today", 10, today);
+        w.T.Milestones.Add(w.Id, "Due in 14 days", 10, today.AddDays(14));
+        w.T.Milestones.Add(w.Id, "Coming", 10, today.AddDays(15));
+        w.T.Milestones.Add(w.Id, "Undated", 10, null);
+        w.T.Tasks.Create(w.Id, "m1", "", null, WorkStatus.Done, late.Id);
+        var alpha = w.T.Projects.Create("Alpha", Path.Combine(w.Base, "alpha"));
+        w.T.Tasks.Create(alpha.Id, "a1", "", null, WorkStatus.Done, null);
+        w.T.Tasks.Create(alpha.Id, "a2", "", null, WorkStatus.NotStarted, null);
+        var gone = w.T.Projects.Create("Gone", Path.Combine(w.Base, "gone"));
+        w.T.Projects.Remove(gone.Id);
+
+        var rows = w.T.Charts.Schedule(today);
+        Check.Equal("Alpha|Demo", string.Join("|", rows.Select(r => r.Name)));
+        var demo = rows[1];
+        var p = w.T.Milestones.Progress(w.Id, today);
+        Check.True(demo.ProjectId == w.Id && demo.Start == new DateOnly(2026, 11, 2) && demo.End == today.AddDays(15), "from added to the last target");
+        Check.True(demo.Percent == p.Percent && demo.Planned == p.Planned, "done and planned as on the Overview");
+        Check.Near(20, demo.Percent); Check.Near(30, demo.Planned!.Value); Check.Near(10, demo.Behind);
+        Check.Equal("Reached Reached|Late Late|Due today DueSoon|Due in 14 days DueSoon|Coming Coming|Undated Coming",
+            string.Join("|", demo.Milestones.Select(m => $"{m.Name} {m.State}")));
+        Check.True(demo.Milestones.All(m => m.Share == 10) && demo.Milestones[0].ReachedDate == today.AddDays(-6), "shares and reached date");
+        var plain = rows[0];
+        Check.True(plain.End is null && plain.Planned is null && plain.Behind == 0 && plain.Milestones.Count == 0, "no milestones: open-ended, no plan");
+        Check.Near(50, plain.Percent);
+        // The day boundaries.
+        Milestone On(DateOnly target, DateOnly? done = null) => new(0, w.Id, "x", 10, target, done);
+        Check.Equal(MilestoneState.Late, ChartService.State(On(today.AddDays(-1)), today));
+        Check.Equal(MilestoneState.DueSoon, ChartService.State(On(today), today));
+        Check.Equal(MilestoneState.DueSoon, ChartService.State(On(today.AddDays(14)), today));
+        Check.Equal(MilestoneState.Coming, ChartService.State(On(today.AddDays(15)), today));
+        // The same words as the milestone list on the Progress tab.
+        Check.Equal("Late", MilestoneService.State(new MilestoneProgress(On(today.AddDays(-1)), 0, 0, 0), today));
+        Check.Equal("Due soon", MilestoneService.State(new MilestoneProgress(On(today.AddDays(14)), 0, 0, 0), today));
+        Check.Equal(MilestoneState.Reached, ChartService.State(On(today.AddDays(-30), today.AddDays(-1)), today));
+        Check.Equal(MilestoneState.Reached, ChartService.State(On(today.AddDays(30), today), today));
+    }),
+    ("G8 Task states: done, open, overdue and cancelled, for one project or every task in the app", w =>
+    {
+        var today = new DateOnly(2026, 12, 16);
+        w.T.Tasks.Create(w.Id, "Done", "", today.AddDays(-3), WorkStatus.Done, null);
+        w.T.Tasks.Create(w.Id, "Open", "", today, WorkStatus.NotStarted, null);
+        w.T.Tasks.Create(w.Id, "Late", "", today.AddDays(-1), WorkStatus.Waiting, null);
+        w.T.Tasks.Create(w.Id, "Someday", "", null, WorkStatus.OnHold, null);
+        var cancelled = w.T.Tasks.Create(w.Id, "Cancelled", "", today.AddDays(-10), WorkStatus.NotStarted, null);
+        w.T.Tasks.SetStatus(cancelled.Id, WorkStatus.Cancelled);
+        w.T.Tasks.Create(null, "Licence", "", today.AddDays(-2), WorkStatus.InProgress, null);
+        var gone = w.T.Projects.Create("Gone", Path.Combine(w.Base, "gone"));
+        w.T.Tasks.Create(gone.Id, "Old", "", null, WorkStatus.NotStarted, null);
+        w.T.Projects.Remove(gone.Id);
+        var demo = w.T.Charts.TaskStates(w.Id, today);
+        Check.Equal("Cancelled Cancelled|Done Done|Late Overdue|Open Open|Someday Open", string.Join("|", demo.Select(t => $"{t.Title} {t.State}")));
+        Check.True(demo.All(t => t.ProjectId == w.Id) && demo[2].DueDate == today.AddDays(-1), "project and due date");
+        var all = w.T.Charts.TaskStates(null, today);
+        Check.Equal(6, all.Count);
+        Check.True(all.Single(t => t.Title == "Licence") is { ProjectId: null, State: TaskState.Overdue }, "a general task is in, with no project");
+        Check.True(all.All(t => t.Title != "Old"), "a removed project's tasks are left out");
+        Check.Equal(TaskState.Open, w.T.Charts.TaskStates(w.Id, today.AddDays(-2)).Single(t => t.Title == "Late").State);
+    }),
+    ("G9 Top folders: each folder directly in the project folder with the files inside it, Missing ones counted apart", w =>
+    {
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs"), "Vendor");
+        w.T.Projects.AddFolder(w.Id, w.P("Inputs/Vendor"), "Deep");
+        w.Write("Inputs/a.txt", "1"); w.Write("Inputs/Vendor/b.txt", "2"); w.Write("Inputs/Vendor/Deep/c.txt", "3"); w.Write("Inputs/Vendor/gone.txt", "4");
+        w.Write("Outputs/d.txt", "5"); w.Write("Notes/e.txt", "6"); w.Write("loose.txt", "7");
+        w.Scan();
+        System.IO.File.Delete(w.P("Inputs/Vendor/gone.txt")); Directory.Delete(w.P("Notes"), true); w.Scan();
+        var top = w.T.Charts.TopFolders(w.Id);
+        Check.Equal("Emails 0/0/0|Inputs 4/1/2|Outputs 1/0/0|Q&A 0/0/0", string.Join("|", top.Select(f => $"{f.Name} {f.Files}/{f.Missing}/{f.Subfolders}")));
+        var inputs = top[1];
+        Check.True(inputs.Id == w.Folder("Inputs").Id && inputs.FullPath == w.P("Inputs") && inputs.Present == 3, "the folder's record");
+        Check.Equal(ItemStatus.Missing, w.Folder("Notes").Status); // a folder that is gone is left out
+        Check.Equal(0, w.T.Charts.TopFolders(w.T.Projects.Create("Empty", Path.Combine(w.Base, "empty")).Id).Sum(f => f.Files));
+    }),
 };
 
 var failed = 0;
@@ -1342,6 +1614,11 @@ sealed class World : IDisposable
     public TrackedFile File(string name) => T.Files.Files(Id).Single(f => f.FileName == name);
     public List<TimelineEntry> Events(EventKind kind) => T.Timeline.List(Id, kind: kind);
     public (DateTime, DateTime) Stamp(string relative) => (System.IO.File.GetCreationTimeUtc(P(relative)), System.IO.File.GetLastWriteTimeUtc(P(relative)));
+    public static DateTime Noon(DateOnly day) => day.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Local);
+    /// <summary>Sets when a task was marked done, as if it had been marked done on that day.</summary>
+    public void DoneOn(long taskId, DateOnly day) => T.Db.Execute("UPDATE Task SET CompletedUtc=? WHERE Id=?", Noon(day), taskId);
+    /// <summary>Sets the day the project was added to the app.</summary>
+    public void AddedOn(DateOnly day) => T.Db.Execute("UPDATE Project SET CreatedRecordedAt=? WHERE Id=?", Noon(day), Id);
     public void Dispose() { T.Dispose(); try { Directory.Delete(Base, true); } catch (IOException) { } }
 }
 

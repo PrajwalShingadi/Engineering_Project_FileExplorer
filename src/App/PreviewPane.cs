@@ -17,8 +17,9 @@ public sealed class PreviewPane : Grid
         { ".htm", ".html", ".mht", ".mhtml", ".xml", ".svg", ".url", ".lnk", ".website" };
     private static readonly List<WeakReference<PreviewPane>> All = new();
 
-    private readonly TextBlock _message = Ui.Muted();
-    private readonly Host _host = new();
+    private readonly TextBlock _message = Ui.Muted("", 12.5);
+    private readonly StackPanel _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 240 };
+    private readonly Host _host = new() { Margin = new Thickness(6) };
     private IPreviewHandler? _handler;
     private string? _path;
 
@@ -27,10 +28,21 @@ public sealed class PreviewPane : Grid
 
     public PreviewPane()
     {
+        // A sunk squircle panel holds the preview; with nothing to show it says why, under a document symbol.
         _message.TextWrapping = TextWrapping.Wrap;
-        _message.Margin = new Thickness(0, 4, 0, 0);
+        _message.TextAlignment = TextAlignment.Center;
+        _message.Margin = new Thickness(0, 10, 0, 0);
+        _empty.Children.Add(new TextBlock
+        {
+            Text = "\uE8A5", FontFamily = Ui.Font("IconFont"), FontSize = 22, Foreground = Ui.Colour("Faint"), HorizontalAlignment = HorizontalAlignment.Center
+        });
+        _empty.Children.Add(_message);
+        Children.Add(new SquircleBorder
+        {
+            Background = Ui.Colour("Sunk"), BorderBrush = Ui.Colour("LineSoft"), BorderThickness = 1, CornerRadius = new CornerRadius(14)
+        });
         Children.Add(_host);
-        Children.Add(_message);
+        Children.Add(_empty);
         _host.Resized += () => { if (_handler is not null) Ui.Try(() => _handler.SetRect(_host.Area)); };
         Unloaded += (_, _) => Clear("");
         lock (All) All.Add(new WeakReference<PreviewPane>(this));
@@ -59,6 +71,7 @@ public sealed class PreviewPane : Grid
         }
         _path = path;
         _message.Text = "Loading the preview…";
+        _empty.Visibility = Visibility.Visible;
         _host.Visibility = Visibility.Visible;
         // After the panel has its size, so that the preview gets the right room.
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
@@ -105,6 +118,7 @@ public sealed class PreviewPane : Grid
         }
         _handler = handler;
         _message.Text = "";
+        _empty.Visibility = Visibility.Collapsed;
         _host.Visibility = Visibility.Visible;
     }
 
@@ -112,6 +126,7 @@ public sealed class PreviewPane : Grid
     {
         _path = null;
         _message.Text = why;
+        _empty.Visibility = why.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _host.Visibility = Visibility.Collapsed;
         if (_handler is not { } handler) return;
         _handler = null;
