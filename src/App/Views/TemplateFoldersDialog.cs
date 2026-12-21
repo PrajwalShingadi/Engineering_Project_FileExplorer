@@ -7,7 +7,7 @@ public sealed class TemplateFoldersDialog : Window
     private readonly FolderSelection _selection;
     private readonly Dictionary<string, CheckBox> _boxes = new(PathUtil.Comparer);
     private readonly List<TreeViewItem> _items = new();
-    private readonly TextBlock _count = Ui.Text();
+    private readonly TextBlock _count = PanelParts.Label("", 12.5, "Muted");
     private readonly CheckBox _remember = new() { Content = "Use this choice for future projects too", Margin = new Thickness(0, 4, 0, 4) };
 
     public List<string> Skipped => _selection.Skipped();
@@ -19,39 +19,44 @@ public sealed class TemplateFoldersDialog : Window
         _selection = new FolderSelection(plan, skip);
         Ui.Dress(this);
         Title = "Template folders";
-        Width = 660;
-        Height = Math.Min(720, SystemParameters.WorkArea.Height);
+        Width = DialogFrame.Outer(660);
+        Height = Math.Min(DialogFrame.Outer(720), SystemParameters.WorkArea.Height);
+        MinWidth = 460;
+        MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Owner = owner;
 
-        var panel = new DockPanel { Margin = new Thickness(18) };
-        Ui.Dock(panel, Ui.Text("Untick the folders you do not need. Folders marked (mail) are always created."), Dock.Top);
-        Ui.Dock(panel, Ui.Bar(
-            Ui.Button("Tick all", () => SetAll(true)),
-            Ui.Button("Untick all", () => SetAll(false)),
-            Ui.Button("Expand all", () => Expand(true)),
-            Ui.Button("Collapse all", () => Expand(false))), Dock.Top);
+        var panel = new DockPanel();
+        var intro = Ui.Muted("Untick the folders you do not need. Folders marked (mail) are always created.", 12.5);
+        intro.Margin = new Thickness(0, 0, 0, 14);
+        Ui.Dock(panel, intro, Dock.Top);
+        var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        foreach (var (text, act) in new (string, Action)[]
+                 {
+                     ("Tick all", () => SetAll(true)), ("Untick all", () => SetAll(false)),
+                     ("Expand all", () => Expand(true)), ("Collapse all", () => Expand(false))
+                 })
+            tools.Children.Add(Ui.Button(text, act));
+        Ui.Dock(panel, tools, Dock.Top);
 
-        var ok = new Button { Content = "OK", IsDefault = true, Style = Ui.Look("Primary"), MinWidth = 96, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = "OK", IsDefault = true, Style = Ui.Look("Primary"), MinWidth = 96 };
         ok.Click += (_, _) => DialogResult = true;
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 88 };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(ok);
-        buttons.Children.Add(cancel);
-        var bottom = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var bottom = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+        _count.Margin = new Thickness(0, 0, 0, 4);
         bottom.Children.Add(_count);
         if (offerRemember) bottom.Children.Add(_remember);
-        bottom.Children.Add(buttons);
+        bottom.Children.Add(DialogFrame.Buttons(ok, cancel));
         Ui.Dock(panel, bottom, Dock.Bottom);
 
-        panel.Children.Add(Ui.Card(Tree(), 10));
-        Content = panel;
+        panel.Children.Add(PanelParts.Inset(Tree(), new Thickness(10, 8, 10, 8)));
+        DialogFrame.Apply(this, panel, true);
         UpdateTicks();
     }
 
     private TreeView Tree()
     {
-        var tree = new TreeView();
+        var tree = new TreeView { Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
         var nodes = new Dictionary<string, TreeViewItem>(PathUtil.Comparer);
         var mail = _plan.MailFolder();
         foreach (var folder in _plan.Folders) // parents come first
