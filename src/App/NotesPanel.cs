@@ -6,8 +6,12 @@ namespace ProjectFileTracker.Desktop;
 public sealed class NotesPanel : DockPanel
 {
     private readonly Session _session;
-    private readonly TextBlock _title = Ui.Text("Notes", true);
-    private readonly TextBlock _warning = Ui.Muted("Do not put passwords in notes. The app's database is not encrypted.", 11);
+    private readonly TextBlock _title = new()
+    {
+        Text = "Notes", FontFamily = Ui.Font("DisplayFont"), FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 0, 0, 10)
+    };
+    private readonly TextBlock _warning = Ui.Muted("Notes are stored without encryption. Do not keep passwords here.", 11.5);
     private readonly TextBox _draft = new()
     {
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 70, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
@@ -19,11 +23,12 @@ public sealed class NotesPanel : DockPanel
     public NotesPanel(Session session)
     {
         _session = session;
-        _add = Ui.Button("Add note", AddNote, "Primary");
+        _add = Ui.CapsuleButton("Add note", AddNote, primary: true, small: true);
         _add.HorizontalAlignment = HorizontalAlignment.Right;
-        _add.Margin = new Thickness(0, 8, 0, 0);
+        _add.Margin = new Thickness(0, 10, 0, 0);
         _add.ToolTip = "Ctrl+Enter";
-        _warning.Margin = new Thickness(0, 6, 0, 0);
+        _warning.Foreground = Ui.Colour("Faint");
+        _warning.Margin = new Thickness(0, 8, 0, 0);
         var writing = Ui.Hinted(_draft, "Write a note…");
         writing.Margin = new Thickness(0, 8, 0, 0);
 
@@ -62,7 +67,12 @@ public sealed class NotesPanel : DockPanel
         _warning.Visibility = type == TargetType.Project ? Visibility.Visible : Visibility.Collapsed;
         _list.Children.Clear();
         var notes = _session.Tracker.Notes.For(type, id);
-        if (notes.Count == 0) _list.Children.Add(Ui.Muted("No notes yet."));
+        if (notes.Count == 0)
+        {
+            var none = Ui.Muted("No notes yet. Write the first one below.", 12.5);
+            none.Foreground = Ui.Colour("Faint");
+            _list.Children.Add(none);
+        }
         foreach (var note in notes) _list.Children.Add(Card(note, notes));
     }
 
@@ -71,28 +81,38 @@ public sealed class NotesPanel : DockPanel
         if (_draft.IsEnabled) _draft.Focus();
     }
 
+    /// <summary>
+    /// A note on a sunk squircle panel: when it was recorded in faint text, Correct on the right, and the note itself.
+    /// </summary>
     private UIElement Card(Note note, List<Note> all)
     {
         var panel = new StackPanel();
-        var heading = "Recorded at " + Time.Show(note.RecordedAtUtc);
+        var heading = "Recorded " + Time.Show(note.RecordedAtUtc);
         if (note.CorrectsNoteId is { } original)
-            heading += $"\nCorrection to note from {Time.Show(all.First(n => n.Id == original).RecordedAtUtc)}";
+            heading += $"\nCorrection to the note recorded {Time.Show(all.First(n => n.Id == original).RecordedAtUtc)}";
         var top = new DockPanel();
         var correct = Ui.Button("Correct", () => Correct(note), "Quiet");
-        correct.FontSize = 11;
-        correct.Margin = new Thickness(6, -4, -6, 0);
+        correct.FontSize = 11.5;
+        correct.FontWeight = FontWeights.Normal;
+        correct.MinHeight = 24;
+        correct.Height = 24;
+        correct.Padding = new Thickness(9, 0, 9, 0);
+        correct.Margin = new Thickness(6, -4, -8, 0);
         correct.VerticalAlignment = VerticalAlignment.Top;
         Ui.Dock(top, correct, System.Windows.Controls.Dock.Right);
-        top.Children.Add(Ui.Muted(heading, 11));
+        var meta = Ui.Muted(heading, 11.5);
+        meta.Foreground = Ui.Colour("Faint");
+        top.Children.Add(meta);
         panel.Children.Add(top);
         var body = Ui.ReadOnly();
         body.Text = note.Body;
-        body.Margin = new Thickness(0, 2, 0, 0);
+        body.FontSize = 13.5;
+        body.Margin = new Thickness(0, 4, 0, 0);
         panel.Children.Add(body);
-        return new Border
+        return new SquircleBorder
         {
-            Child = panel, Background = Ui.Colour("Canvas"), CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(0, 0, 4, 8)
+            Child = panel, Background = Ui.Colour("Sunk"), BorderBrush = Ui.Colour("LineSoft"), BorderThickness = 1, CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(14, 11, 14, 8), Margin = new Thickness(0, 0, 4, 8)
         };
     }
 
