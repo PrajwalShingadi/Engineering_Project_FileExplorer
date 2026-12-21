@@ -37,6 +37,14 @@ public static class TimeActions
         return $"{(int)e.TotalHours}:{e.Minutes:00}:{e.Seconds:00}";
     }
 
+    /// <summary>A box for a time or a number of hours: in mono, so that the figures line up as they are typed.</summary>
+    private static TextBox Clock(TextBox box)
+    {
+        box.FontFamily = Ui.Font("MonoFont");
+        box.FontSize = 12.5;
+        return box;
+    }
+
     public static void Start(Session session, long taskId)
     {
         session.Tracker.Time.Start(taskId);
@@ -56,7 +64,7 @@ public static class TimeActions
             dialog.AddHint($"The timer on \"{running.TaskTitle}\" has run since {Time.Show(start)}, for {TimeService.Hours((int)(DateTime.UtcNow - start).TotalMinutes)}. " +
                            "When did you stop working?");
             var date = dialog.AddDate("Date", DateOnly.FromDateTime(DateTime.Today));
-            var at = dialog.AddText("Time, for example 17:30", DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture));
+            var at = Clock(dialog.AddText("Time, for example 17:30", DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)));
             if (!dialog.Run(() =>
                 {
                     var day = Ui.Date(date) ?? throw new ArgumentException("Choose the date.");
@@ -93,7 +101,7 @@ public static class TimeActions
         var dialog = new FormDialog("When did you start", 440);
         dialog.AddHint($"The timer on \"{running.TaskTitle}\" started at {start:HH:mm}. If you began earlier, enter when.");
         var date = dialog.AddDate("Date", DateOnly.FromDateTime(start));
-        var at = dialog.AddText("Time, for example 08:30", start.ToString("HH:mm", CultureInfo.InvariantCulture));
+        var at = Clock(dialog.AddText("Time, for example 08:30", start.ToString("HH:mm", CultureInfo.InvariantCulture)));
         if (!dialog.Run(() =>
             {
                 var day = Ui.Date(date) ?? throw new ArgumentException("Choose the date.");
@@ -135,7 +143,7 @@ public static class TimeActions
         }
         var what = task is null ? dialog.AddEditableChoice("Task, or what the time was spent on", tasks.Keys, "") : null;
         var day = dialog.AddDate("Date", date ?? DateOnly.FromDateTime(DateTime.Today));
-        var spent = dialog.AddText("Time spent: 1:30, 1.5 h, 45 min, or from-to such as 9:00-10:30", "");
+        var spent = Clock(dialog.AddText("Time spent: 1:30, 1.5 h, 45 min, or from-to such as 9:00-10:30", ""));
         var note = dialog.AddText("Note (optional)", "");
         if (!dialog.Run(() =>
             {
@@ -221,7 +229,7 @@ public static class TimeActions
     {
         var dialog = new FormDialog("Working week", 420);
         dialog.AddHint("How many hours you work in a week. The time summary compares the time logged with this, Monday to Friday.");
-        var hours = dialog.AddText("Hours a week", session.Tracker.HoursPerWeek.ToString("0.##", CultureInfo.InvariantCulture));
+        var hours = Clock(dialog.AddText("Hours a week", session.Tracker.HoursPerWeek.ToString("0.##", CultureInfo.InvariantCulture)));
         if (!dialog.Run(() =>
             {
                 if (!double.TryParse(hours.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var h))
