@@ -81,11 +81,14 @@ public sealed class DayBars : ChartElement
             var t = Typeset(v.ToString("0", ChartText.Words) + "h", 10.5, "Faint", mono: true);
             dc.DrawText(t, Origin(t, Left - 8, Y(v) + 3.5, Anchor.End));
         }
-        var heat = Gradient(true, ("Heat1", 1, 0), ("Heat2", 1, 0.45), ("Heat3", 1, 1));
-        foreach (var (_, bar, zero) in _bars)
+        // Hours are not good or bad news, so the bars carry no state colour: this week in ink, earlier weeks quieter.
+        var thisWeek = _today.AddDays(-(((int)_today.DayOfWeek + 6) % 7));
+        var now = Paint("Meter");
+        var before = Paint("Faint");
+        foreach (var (day, bar, zero) in _bars)
         {
             if (zero) dc.DrawGeometry(Paint("DotOff"), null, Squircle.Capsule(bar));
-            else dc.DrawGeometry(heat, null, Squircle.Shape(bar, new CornerRadius(4.5, 4.5, 0, 0)));
+            else dc.DrawGeometry(day.Day.Date >= thisWeek ? now : before, null, Squircle.Shape(bar, new CornerRadius(4.5, 4.5, 0, 0)));
         }
         if (_todayBox is { } box) Squircle.Draw(dc, null, Stroke("Now", 1.4), box, _todayRadius);
         foreach (var (t, at) in _labels) dc.DrawText(t, at);
