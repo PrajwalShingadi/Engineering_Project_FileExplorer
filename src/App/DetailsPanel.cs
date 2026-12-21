@@ -13,16 +13,21 @@ public sealed class DetailsPanel : DockPanel
 {
     private const double NotesHeight = 270; // the Notes/History switch and the room below it
     private readonly Session _session;
-    private readonly Image _icon = new() { Width = 38, Height = 44, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
-    private readonly TextBox _name = new() { FontSize = 18, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold };
-    private readonly TextBlock _subtitle = Ui.Muted();
-    private readonly TextBlock _problemText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-    private readonly Border _problem;
+    private readonly Image _icon = new() { Width = 30, Height = 30, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox _name = new() { FontSize = 17, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold };
+    private readonly TextBlock _subtitle = new()
+    {
+        FontFamily = Ui.Font("MonoFont"), FontSize = 11.5, Foreground = Ui.Colour("Faint"), TextTrimming = TextTrimming.CharacterEllipsis,
+        Margin = new Thickness(0, 2, 0, 0)
+    };
+    private readonly TextBlock _problemText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, FontWeight = FontWeights.Medium };
+    private readonly Dot _problemDot = new() { Size = 7, Glow = true, Margin = new Thickness(0, 5, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+    private readonly SquircleBorder _problem;
     private readonly Button _open;
     private readonly Button _show;
     private readonly Button _copy;
     private readonly WrapPanel _actions = Ui.Bar();
-    private readonly Grid _facts = new() { Margin = new Thickness(0, 4, 0, 12) };
+    private readonly Grid _facts = new() { Margin = new Thickness(0, 6, 0, 14) };
     private readonly RadioButton _notesChoice = new() { Content = "Notes", IsChecked = true, GroupName = "details" };
     private readonly RadioButton _historyChoice = new() { Content = "History", GroupName = "details" };
     private readonly RadioButton _previewChoice = new() { Content = "Preview", GroupName = "details" };
@@ -39,25 +44,33 @@ public sealed class DetailsPanel : DockPanel
 
         _name.Style = Ui.Look("Plain");
         _name.MaxHeight = 66;
-        var titles = new StackPanel();
+        var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         titles.Children.Add(_name);
         titles.Children.Add(_subtitle);
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-        Ui.Dock(header, _icon, System.Windows.Controls.Dock.Left);
+        // The picture of the item on a sunk squircle, beside its name and what it is in mono.
+        var plate = new SquircleBorder
+        {
+            Child = _icon, Background = Ui.Colour("Sunk"), BorderBrush = Ui.Colour("LineSoft"), BorderThickness = 1, CornerRadius = new CornerRadius(14),
+            Width = 48, Height = 48, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top
+        };
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+        Ui.Dock(header, plate, System.Windows.Controls.Dock.Left);
         header.Children.Add(titles);
 
-        _problemText.Foreground = Ui.Colour("WarnInk");
-        _problem = new Border
+        // A warning about the item: a tinted squircle with a lamp, orange when missing, amber when waiting.
+        var warning = new DockPanel();
+        Ui.Dock(warning, _problemDot, System.Windows.Controls.Dock.Left);
+        warning.Children.Add(_problemText);
+        _problem = new SquircleBorder
         {
-            Child = _problemText, Background = Ui.Colour("WarnSoft"), CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 10)
+            Child = warning, CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 9, 12, 10), Margin = new Thickness(0, 0, 0, 12)
         };
 
-        _open = Ui.Button("Open", () => Ui.Open(Current.Path), "Primary");
-        _show = Ui.Button("Show in Explorer", () => Ui.ShowInExplorer(Current.Path));
-        _copy = Ui.Button("Copy path", () => Ui.Copy(Current.Path));
+        _open = ActionButton("Open", () => Ui.Open(Current.Path), true);
+        _show = ActionButton("Show in Explorer", () => Ui.ShowInExplorer(Current.Path));
+        _copy = ActionButton("Copy path", () => Ui.Copy(Current.Path));
 
-        _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
+        _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
         _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var switcher = new Grid();
@@ -102,20 +115,24 @@ public sealed class DetailsPanel : DockPanel
         _name.Text = item.Name;
         _subtitle.Text = item.Subtitle;
         _problemText.Text = item.Problem;
+        var waiting = item.Problem.StartsWith("Waiting", StringComparison.Ordinal);
+        _problem.Background = Ui.Colour(waiting ? "WarnSoft" : "LateSoft");
+        _problemText.Foreground = Ui.Colour(waiting ? "WarnInk" : "LateInk");
+        _problemDot.Fill = Ui.Colour(waiting ? "Soon" : "Accent");
         _problem.Visibility = item.Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _open.IsEnabled = _show.IsEnabled = item.CanOpen;
         _actions.Children.Clear();
         _actions.Children.Add(_open);
         _actions.Children.Add(_show);
         _actions.Children.Add(_copy);
-        foreach (var (label, run) in item.More) _actions.Children.Add(Ui.Button(label, run));
+        foreach (var (label, run) in item.More) _actions.Children.Add(ActionButton(label.Replace("+  ", ""), run));
         FillFacts(item.Facts);
 
         if (item.Type is { } type)
         {
             _notes.SetTarget(item.ProjectId, type, item.Id, item.NotesTitle);
             var count = _session.Tracker.Notes.For(type, item.Id).Count;
-            _notesChoice.Content = count == 0 ? "Notes" : $"Notes ({count})";
+            _notesChoice.Content = count == 0 ? "Notes" : $"Notes · {count}";
         }
         else
         {
@@ -132,6 +149,18 @@ public sealed class DetailsPanel : DockPanel
         _notes.FocusDraft();
     }
 
+    /// <summary>A small capsule button for the row of actions; Open is the ink one.</summary>
+    private static Button ActionButton(string text, Action click, bool primary = false)
+    {
+        var b = Ui.CapsuleButton(text, click, primary: primary, small: true);
+        b.Margin = new Thickness(0, 0, 6, 6);
+        return b;
+    }
+
+    // Facts whose values line up or are read character by character are set in mono.
+    private static readonly HashSet<string> MonoFacts = new() { "Progress", "Full path", "Location", "Modified", "Created", "Last seen" };
+
+    /// <summary>The facts as hairline rows: the label in faint text, the value beside it, selectable to copy.</summary>
     private void FillFacts(List<(string Label, string Value)> facts)
     {
         _facts.Children.Clear();
@@ -140,14 +169,22 @@ public sealed class DetailsPanel : DockPanel
         {
             var row = _facts.RowDefinitions.Count;
             _facts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var name = Ui.Muted(label);
-            name.Foreground = Ui.Colour("Faint");
-            name.Margin = new Thickness(0, 3, 8, 3);
+            var line = new Border { BorderBrush = Ui.Colour("LineSoft"), BorderThickness = new Thickness(0, row == 0 ? 1 : 0, 0, 1), MinHeight = 36 };
+            Grid.SetRow(line, row);
+            Grid.SetColumnSpan(line, 2);
+            _facts.Children.Add(line);
+            var name = new TextBlock
+            {
+                Text = label, FontSize = 12, Foreground = Ui.Colour("Faint"), Margin = new Thickness(0, 10, 8, 9), TextTrimming = TextTrimming.CharacterEllipsis
+            };
             var text = Ui.ReadOnly();
             text.Text = value;
-            text.FontSize = 12;
-            text.MaxHeight = 52;
-            text.Margin = new Thickness(0, 3, 0, 3);
+            var mono = MonoFacts.Contains(label);
+            if (mono) text.FontFamily = Ui.Font("MonoFont");
+            text.FontSize = mono ? 11.5 : 12.5;
+            text.MaxHeight = 56;
+            text.Margin = new Thickness(0, mono ? 9 : 8, 0, 8);
+            text.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetRow(name, row);
             Grid.SetRow(text, row);
             Grid.SetColumn(text, 1);
@@ -181,29 +218,36 @@ public sealed class DetailsPanel : DockPanel
             _history.Children.Add(Ui.Muted("No history yet."));
             return;
         }
-        var open = Ui.Button("Open in Timeline", () => _session.ShowHistory(type, item.Id, item.Name), "Quiet");
+        var open = Ui.CapsuleButton("Open in Timeline", () => _session.ShowHistory(type, item.Id, item.Name), small: true);
         open.HorizontalAlignment = HorizontalAlignment.Left;
+        open.Margin = new Thickness(0, 0, 0, 8);
         _history.Children.Add(open);
         var entries = _session.Tracker.Timeline.List(item.ProjectId, type, item.Id);
         if (entries.Count == 0) _history.Children.Add(Ui.Muted("No history yet."));
         foreach (var entry in entries.Take(50))
         {
+            // Hairline rows: what was recorded and when, in mono, then the summary.
             var panel = new StackPanel();
-            panel.Children.Add(Ui.Muted($"{entry.LabelText} {entry.TimeText}", 11));
-            panel.Children.Add(new TextBlock { Text = entry.Summary, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold });
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"{entry.LabelText} {entry.TimeText}", FontFamily = Ui.Font("MonoFont"), FontSize = 11, Foreground = Ui.Colour("Faint"),
+                TextWrapping = TextWrapping.Wrap
+            });
+            panel.Children.Add(new TextBlock { Text = entry.Summary, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 3, 0, 0) });
             if (entry.Details.Length > 0)
             {
                 var details = Ui.ReadOnly();
                 details.Text = entry.Details;
                 details.FontSize = 12;
+                details.Foreground = Ui.Colour("Muted");
                 details.MaxHeight = 90;
                 details.Margin = new Thickness(0, 2, 0, 0);
                 panel.Children.Add(details);
             }
             _history.Children.Add(new Border
             {
-                Child = panel, BorderBrush = Ui.Colour("LineSoft"), BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(0, 6, 4, 8)
+                Child = panel, BorderBrush = Ui.Colour("LineSoft"), BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(0, 9, 4, 9), MinHeight = 44
             });
         }
     }
