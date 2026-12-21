@@ -23,9 +23,13 @@ cover V2, the mind map, and the file toolbar).
 
 ## Layout
 - `src/Core`: all logic, no WPF. Small services in `src/Core/Services`. All file matching is in one class.
-- `src/App`: WPF. The look is in `docs/ui_style.md`: every colour is a key in Theme.xaml with a light and a dark
-  value, and `Themes.cs` switches them. Never write a colour in a screen's code. Fonts that come with the app
-  (Barlow, IBM Plex Mono; SIL Open Font License) are in `src/App/Fonts`, one folder per family. `Views/MapView.cs` is the mind map (custom-drawn). `ToolStrip.cs` is the toolbar,
+- `src/App`: WPF. The look is in `docs/ui_style.md` (the "Instrument" look; the plan behind it is `docs/ui_plan.md`):
+  every colour is a key in Theme.xaml with a light and a dark value, and `Themes.cs` switches them. Never write a
+  colour in a screen's code. Fonts that come with the app (Geist, Geist Mono; SIL Open Font License) are in
+  `src/App/Fonts`, one folder per family. `Squircle.cs` draws every corner (no sharp, bevelled or plain round ones).
+  `TabBar.cs` is the capsule tabs in the top bar, `ProjectBar.cs` the project card on every tab. `Charts/` is the
+  app's own charts; their data comes from `src/Core/Services/ChartService.cs`. `Views/MapView.cs` is the mind map
+  (custom-drawn). `ToolStrip.cs` is the toolbar,
   `Views/MapActions.cs` is what it does, `ShellDisk.cs` copies, moves and deletes through Windows itself
   (many small files go through `src/Core/FastCopy.cs`). `ShellMenu.cs` is the Windows right-click menu,
   `PreviewPane.cs` the file preview (Windows preview handlers, out of process).

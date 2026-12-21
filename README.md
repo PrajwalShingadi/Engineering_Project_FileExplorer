@@ -62,7 +62,7 @@ If the build fails, send `build-log.txt`.
    week, late milestones, milestones whose tasks are all done, and mails without details. Click a line to open it.
    **Time spent** shows the hours logged this week, last week, this month or last month, how much of your working
    time that is, and on which tasks. **Timesheet** opens the Timesheet screen (see 7). General
-   notes and dates (inputs received, outputs given) are below. With **All projects** in the project box, the
+   notes and dates (inputs received, outputs given) are below. With **All projects** in the project bar, the
    Overview shows every project, what needs attention anywhere and the time across everything.
 5. **Tasks**: type a title in the box at the top and press Enter (Ctrl+N goes to the box). Tick a task's box (or
    press Space) when it is done. Click its status to change it: Not started, In progress, Waiting on others, On hold
@@ -74,7 +74,7 @@ If the build fails, send `build-log.txt`.
      logged on the task with its start and end. Only one timer runs at a time, and the top bar shows it wherever you
      are, with buttons to stop it, to change when it started, and to discard it. **Log time…** enters time by hand,
      also for a meeting that is not a task. Enter a length (1:30, 1.5 h, 45 min) or a span of the day (9:00-10:30).
-   - **General tasks**: with **All projects** in the project box, the list shows every project's tasks and the
+   - **General tasks**: with **All projects** in the project bar, the list shows every project's tasks and the
      general tasks, which belong to no project (a timesheet, a course). New tasks there go to General unless you
      choose a project.
 6. **Progress**: add milestones with a share in percent, then give tasks a milestone. Each milestone has a card
@@ -93,7 +93,7 @@ If the build fails, send `build-log.txt`.
 
 ## Light and dark
 The app follows Windows (Settings, Personalization, Colors, "Choose your app mode") and switches when Windows does.
-To choose yourself, click the button at the foot of the sidebar (sun or moon): as Windows is set, light or dark.
+To choose yourself, click the button at the right of the top bar (sun or moon): as Windows is set, light or dark.
 The look is described in `docs/ui_style.md`.
 
 ## The toolbar
@@ -110,12 +110,17 @@ The look is described in `docs/ui_style.md`.
   Both show on the Map screen only. Places hides itself when the window is narrower than 1240 pixels, so the map
   keeps its room.
 
-## The sidebar
-- The screens are listed on the left: Map, Overview, Emails, Tasks, Progress, Timesheet and Timeline. Ctrl+1 to
-  Ctrl+7 open them.
-- Each screen shows a count: matches to confirm on the Map, mails on Emails, open tasks on Tasks, how far the
-  project is on Progress. A count is red when something needs you (late tasks, mails without details, behind plan).
-- Search (Ctrl+F) and the project box are at the top. "In all projects" or "In this project" shows while you search.
+## Tabs and the project bar
+- The screens are tabs at the top: Map, Overview, Emails, Tasks, Progress, Timesheet and Timeline. Ctrl+1 to
+  Ctrl+7 open them. In a window narrower than 1240 pixels only the open tab shows its name.
+- Each tab shows a count: matches to confirm on the Map, mails on Emails, open tasks on Tasks, how far the
+  project is on Progress. A count is orange when something needs you (late tasks, mails without details, behind plan).
+- The timer, search (Ctrl+F) and the light or dark button are on the right of the top bar. "In all projects" or
+  "In this project" shows while you search.
+- The project bar is the first card on every tab. It names the project shown; click the name to choose another
+  project, or **All projects** at the top of the list. Under the name are the project's facts, and a notice when
+  something needs a look (a folder not found, matches to confirm). The tab's own buttons are on its right: on the
+  map, the toolbar.
 
 ## Places
 - The panel on the left lists Desktop, Downloads, Documents, Pictures and the drives, with how much each drive has
@@ -148,8 +153,8 @@ The look is described in `docs/ui_style.md`.
   Windows does the move, nothing is written over, and notes and history go with the item. Moving into another project
   is refused (copy with Ctrl instead).
 - Drag empty space to move around. The wheel scrolls, Shift+wheel scrolls sideways, Ctrl+wheel zooms.
-- The project box in the sidebar chooses the project: the map shows only that project, and the other screens show it too.
-  Choose **All projects** at the top of the box to see every project on the map.
+- The project bar chooses the project: the map shows only that project, and the other screens show it too.
+  Choose **All projects** at the top of its list to see every project on the map.
 - Search looks through file names, folder names and notes, in all projects or this one. It does not read inside files.
 - **Select several**: Ctrl+click adds or removes one file or folder; Shift+click selects everything from the last
   clicked item to this one (Ctrl+Shift+click adds that range). Shift+Up/Down extends from the keyboard, Ctrl+A selects

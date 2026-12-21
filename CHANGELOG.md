@@ -10,25 +10,26 @@ Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
   can be sorted, filtered and summed. The app asks where to save it, starting in Documents, and never overwrites a
   file. **Copy** moved into the same menu.
 - **Light and dark.** The app follows the Windows setting for apps, and switches at once when Windows does. The
-  button at the foot of the sidebar chooses: as Windows is set, light or dark. The title bar follows too.
-- **New look** ("Pipeline", see `docs/ui_style.md`): built like a well-run plant. A steel rail on the left, white
-  panels on cool grey in light, slate in dark; no warm colours. One process blue for the main buttons, what is
-  chosen and what flows. Colour is kept for state, as on a control-room screen: red alarms, amber for soon, green
-  for done, teal for received. Small, crisp corners. Menus, lists and tips float with a soft shadow. The check box,
-  the date box and its calendar are the app's own. Text colours meet 4.5 to 1 in both themes.
-- **Fonts.** Barlow, drawn after road and plant signs, for names, headings and big figures (read like gauges), and
-  IBM Plex Mono for counts, status tags, times and paths. Both come with the app (SIL Open Font License), so
-  nothing needs installing.
-- **Map as a pipe network.** Thick lines with round bends and joints. The way from the project to the chosen item
-  lights up blue, so you can see where it lives. Projects are steel nameplates. Folders and files have new pictures:
-  slate blue folders, and sheets with a folded corner in the colour of their kind.
-- **Progress as a pipeline.** The Progress screen shows the project as one pipe made of its milestones, each as
-  long as its share and filled as far as it has earned. Click one to open it.
-- **Gauges.** The Overview figures share one card; a figure that is bad news lights a red band along its top.
-- **Sidebar.** The screens are on the left, each with its count: matches to confirm, mails, open tasks, progress.
-  A count that needs you is a red badge. Ctrl+1 to Ctrl+7 open the screens. Search and the project box are at the
-  top of the sidebar; the search scope shows only while searching.
-- **Narrow window.** Places hides itself when the window is narrower than 1240 pixels, so the map keeps its room.
+  button at the right of the top bar chooses: as Windows is set, light or dark. The title bar follows too.
+- **New look** ("Instrument", see `docs/ui_style.md` and `docs/ui_plan.md`): built like a good measuring instrument.
+  One family of quiet surfaces, near white in light and near black in dark, and colour only where it means
+  something: orange for late, behind or running, amber for due soon, ice blue for today, green for ahead. Every
+  figure is shown against something: planned, working time, last week. Surfaces have smooth squircle corners and
+  controls are capsules; no sharp, bevelled or plain round corners. Text colours meet 4.5 to 1 in both themes.
+- **Tabs at the top.** The sidebar is gone. The screens are capsule tabs in the top bar, with a knob that slides to
+  the open one and each tab's count beside its name; a count that needs you is orange. Ctrl+1 to Ctrl+7 still open
+  them. The timer, search (Ctrl+F) and the light or dark button are on the right.
+- **Project bar.** The first card on every tab says which project is shown and opens the list of projects, with All
+  projects at the top. Under the name are the project's facts; a notice and its action show when something needs a
+  look. The tab's own buttons are on its right: on the map, the file tools.
+- **Fonts.** Geist for text, names and headings, and Geist Mono for counts, times, dates and paths. Both come with
+  the app (SIL Open Font License), so nothing needs installing. Big figures are drawn as dot-matrix read-outs.
+- **Charts.** A small set of charts made for the app: dot-matrix figures and columns, task blocks, a milestone
+  track, progress against plan, hours by day, hours by week and project, a schedule of all projects, activity by
+  week, small progress lines, and drawn folders. The data comes from one place in the logic (`ChartService`), which
+  the tests check.
+- **Narrow window.** Below 1240 pixels only the open tab keeps its name, search becomes a button, and Places hides
+  itself, so the map keeps its room.
 - **Timesheet.** The days of the week share the width and are tinted by how full they were. The year fills the card.
 - **Fixed:** the Time this week tiles on the Overview had shown today's time since 3.1.
 
