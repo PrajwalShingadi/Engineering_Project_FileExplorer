@@ -450,7 +450,7 @@ public sealed partial class OverviewView : DockPanel, IProjectView, IAllProjects
                 row.Children.Add(tag);
             }
             var kind = Parts.Label(Parts.Kind(item.Type), 11.5, "Faint", mono: true);
-            kind.Width = withProject ? 70 : 58;
+            kind.Width = withProject ? 88 : 80;
             DockPanel.SetDock(kind, Dock.Left);
             row.Children.Add(kind);
             var what = Parts.Label(item.What, 13.5, "Ink");

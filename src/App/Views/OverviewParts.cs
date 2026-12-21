@@ -396,7 +396,7 @@ internal static class Parts
         var state = why.Contains("late") ? "late"
             : why.StartsWith("Due today") || why.StartsWith("Due tomorrow") || why.StartsWith("In ") || why.StartsWith("Details") ? "soon"
             : why.StartsWith("All its tasks") ? "ok" : "plain";
-        var text = why.StartsWith("Milestone late: target was ") ? "Missed " + why["Milestone late: target was ".Length..]
+        var text = why.StartsWith("Milestone late: target was ") ? "Late, target " + why["Milestone late: target was ".Length..]
             : why.StartsWith("All its tasks") ? "Ready to mark reached" : why;
         var chip = Ui.StatusChip(text, state);
         chip.ToolTip = why;

@@ -153,7 +153,7 @@ public sealed partial class OverviewView
             $"{all.DueThisWeek} due this week", all.OverdueTasks > 0 ? $"{all.OverdueTasks} overdue" : "None overdue",
             all.OverdueTasks > 0 ? "LateInk" : "Ink", () => _session.Go(null, TargetType.Task, 0), 100);
 
-        // Milestones in the next 4 weeks, on one line; missed ones are counted below it.
+        // Milestones in the next 4 weeks, on one line; late ones are counted below it.
         var milestones = projects.SelectMany(p => t.Milestones.List(p.Id).Select(m => (P: p, M: m))).ToList();
         var coming = milestones.Where(x => x.M.ReachedDate is null && x.M.TargetDate is { } d && d >= today && d <= today.AddDays(28)).ToList();
         var missed = milestones.Count(x => x.M.ReachedDate is null && x.M.TargetDate is { } d && d < today);
@@ -172,7 +172,7 @@ public sealed partial class OverviewView
         }
         var nextDate = coming.Select(x => x.M.TargetDate!.Value).DefaultIfEmpty().Min();
         var milestoneTile = Parts.Tile("Milestones", "Next 4 weeks", new DotFigure { Text = coming.Count.ToString(ChartText.Words) }, trackChart,
-            missed > 0 ? $"{missed} missed" : "None missed",
+            missed > 0 ? $"{missed} late" : "None late",
             dueToday > 0 ? $"{dueToday} due today" : coming.Count > 0 ? "Next " + ChartText.Day(Parts.At(nextDate)) : "None due",
             dueToday > 0 ? "WarnInk" : "Ink", null, 100);
 

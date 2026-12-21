@@ -82,7 +82,7 @@ public sealed class DetailsPanel : DockPanel
         switcher.Children.Add(_historyChoice);
         switcher.Children.Add(_previewChoice);
         var segment = Ui.Track(switcher);
-        segment.Margin = new Thickness(0, 0, 0, 12);
+        segment.Margin = new Thickness(0, 10, 0, 12);
 
         var about = new StackPanel();
         about.Children.Add(header);
