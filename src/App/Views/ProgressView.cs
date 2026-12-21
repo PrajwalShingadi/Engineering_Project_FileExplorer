@@ -567,10 +567,9 @@ public sealed class ProgressView : DockPanel, IProjectView, IAllProjects, ISelec
         var schedule = t.Charts.Schedule(today);
         _milestoneProjects = schedule.SelectMany(r => r.Milestones.Select(m => (m.Id, r.ProjectId))).ToDictionary(x => x.Id, x => x.ProjectId);
 
-        // A project without a plan is given its own percentage as planned: the schedule takes a number there.
         _schedule.Today = Day(today);
         _schedule.Rows = schedule.Select(r => new ScheduleRow(r.ProjectId, r.Name, byId[r.ProjectId].ProjectType, hues[r.ProjectId],
-            Day(r.Start), r.End is { } end ? Day(end) : null, r.Percent, r.Planned ?? r.Percent,
+            Day(r.Start), r.End is { } end ? Day(end) : null, r.Percent, r.Planned,
             r.Milestones.Where(m => (m.ReachedDate ?? m.TargetDate) is not null).Select(m =>
             {
                 var mark = MarkOf(m.State);

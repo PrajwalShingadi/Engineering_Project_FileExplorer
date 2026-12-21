@@ -5,9 +5,9 @@ namespace ProjectFileTracker.Desktop;
 /// <param name="ColourKey">The project's colour key (Project1 to Project5).</param>
 /// <param name="End">The last milestone's target date; null for a project with no end date (drawn to the edge, fading).</param>
 /// <param name="Done">Percentage done.</param>
-/// <param name="Planned">Percentage planned by today.</param>
+/// <param name="Planned">Percentage planned by today; null when the project has no plan.</param>
 public sealed record ScheduleRow(long Id, string Name, string Type, string ColourKey, DateTime Start, DateTime? End,
-    double Done, double Planned, IReadOnlyList<ChartMilestone> Milestones);
+    double Done, double? Planned, IReadOnlyList<ChartMilestone> Milestones);
 
 /// <summary>
 /// The schedule of all projects (a Gantt chart). Each row has the project's colour, name and type on the left; a
@@ -126,7 +126,7 @@ public sealed class ScheduleChart : ChartElement
             if (x1 - x0 < BarHeight) x1 = x0 + BarHeight;
             var span = x1 - x0;
             var doneRight = r.End is null || r.Done <= 0 ? x0 : x0 + Math.Max(span * Math.Clamp(r.Done, 0, 100) / 100, BarHeight);
-            var planRight = x0 + span * Math.Clamp(r.Planned, 0, 100) / 100;
+            var planRight = r.Planned is { } planned ? x0 + span * Math.Clamp(planned, 0, 100) / 100 : x0;
             var (state, tone) = ChartText.PlanState(r.Done, r.Planned);
             var marks = r.Milestones
                 .OrderBy(m => m.State switch { MilestoneMark.Coming => 0, MilestoneMark.Reached => 1, MilestoneMark.Late => 2, _ => 3 })
@@ -237,7 +237,7 @@ public sealed class ScheduleChart : ChartElement
             if (!onBar && !onName) return null;
             var id = d.Id;
             var span = $"{ChartText.Date(d.Start)} to {(d.End is { } end ? ChartText.Date(end) : "no end date")}";
-            var detail = $"{ChartText.Percent(d.Done)} done, {ChartText.Percent(d.Planned)} planned by today. {r.State}.\n{span}";
+            var detail = $"{ChartText.Percent(d.Done)} done, {(d.Planned is { } planned ? ChartText.Percent(planned) + " planned by today" : "no plan")}. {r.State}.\n{span}";
             return new Hit(("p", id), d.Name, detail, ProjectClicked is null ? null : () => ProjectClicked?.Invoke(id));
         }
         return null;

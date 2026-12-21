@@ -43,6 +43,10 @@ public static class ChartText
         return ("On plan", PlanTone.OnPlan);
     }
 
+    /// <summary>As above; with no plan (no milestone has a target date) it says "No plan".</summary>
+    public static (string Text, PlanTone Tone) PlanState(double done, double? planned) =>
+        planned is { } p ? PlanState(done, p) : ("No plan", PlanTone.NotStarted);
+
     /// <summary>The colour key of a plan state's text: orange behind, green ahead, grey otherwise.</summary>
     public static string ToneInk(PlanTone tone) => tone switch
     {
