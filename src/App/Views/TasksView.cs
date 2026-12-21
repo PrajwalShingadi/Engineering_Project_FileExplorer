@@ -7,17 +7,16 @@ namespace ProjectFileTracker.Desktop;
 /// The task list, kept as simple as a to-do app: type a title and press Enter to add a task, tick its box when it is done,
 /// click its status to change it, and press the play button to time the work. The panel on the right changes the selected
 /// task in place: there is no separate edit window. With All projects in the project box the list holds every project's
-/// tasks and the general tasks, which belong to no project.
+/// tasks and the general tasks, which belong to no project, grouped by project first: each project under a heading with
+/// its colour, code and counts, and the general tasks last.
 /// A task that is not wanted is deleted; the deletion stays on the timeline and its logged time stays in the time log.
 /// </summary>
 public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
 {
     private const string ShowAllTasks = "All tasks", ShowOpen = "Open tasks", ShowDone = "Done", ShowImportant = "Important";
-    private const string ByDue = "Due date", ByStatus = "Status", ByGroup = "Group", ByMilestone = "Milestone", ByProject = "Project",
-        ByNone = "No groups";
+    private const string ByDue = "Due date", ByStatus = "Status", ByGroup = "Group", ByMilestone = "Milestone", ByNone = "No groups";
     private const string DoneGroup = "Done", CancelledGroup = "Cancelled";
     private const string Play = "\uE768", Stop = "\uE71A", Star = "\uE734", StarFilled = "\uE735", Cross = "\uE711";
-    private static readonly Brush StarInk = Frozen(0xD9, 0x77, 0x06);
 
     private readonly Session _session;
     private readonly TextBox _quick = new() { VerticalContentAlignment = VerticalAlignment.Center };
@@ -25,8 +24,8 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
     private readonly ComboBox _quickProject = new() { Width = 150, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Where the new task goes" };
     private readonly ComboBox _show = new() { Width = 112, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Which tasks to show" };
     private readonly ComboBox _groupBy = new() { Width = 116, ToolTip = "How the list is grouped" };
-    private readonly TextBlock _scope = new() { FontSize = 19, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _counts = Ui.Muted("", 12);
+    private readonly TextBlock _scope = new() { FontSize = 20, FontFamily = Ui.Font("UiFont"), FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _counts = new() { FontSize = 12, FontFamily = Ui.Font("MonoFont"), Foreground = Ui.Colour("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 0) };
     private readonly StackPanel _list = new() { Focusable = true, Background = Brushes.Transparent };
     private readonly StackPanel _detail = new();
     private readonly NotesPanel _notes;
@@ -39,6 +38,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
     private List<ProjectTask> _shown = new();
     private Dictionary<long, int> _minutes = new();
     private Dictionary<long, string> _projects = new();
+    private Dictionary<long, (string Hue, int Order)> _places = new(); // each project's colour and place in the project list
     private Dictionary<long, (string Name, int Order)> _milestones = new();
     private TimeEntry? _running;
     private Project? _project; // null when every project is shown
@@ -111,13 +111,6 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         TimeActions.Tick += ShowClock;
     }
 
-    private static SolidColorBrush Frozen(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
     public void Reload(Project project)
     {
         if (_everything || _project?.Id != project.Id) _toggled.Clear();
@@ -154,6 +147,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         var today = DateOnly.FromDateTime(DateTime.Today);
         var projects = t.Projects.List();
         _projects = projects.ToDictionary(p => p.Id, p => p.Name);
+        _places = projects.Select((p, i) => (p.Id, i)).ToDictionary(x => x.Id, x => (ProjectHues.Key(x.i), x.i));
         _all = _everything ? t.Tasks.All() : t.Tasks.List(_project!.Id);
         _minutes = t.Time.MinutesByTask(_project?.Id, _everything);
         _running = t.Time.Running();
@@ -167,17 +161,19 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
 
         _scope.Text = _everything ? "All projects and general tasks" : _project!.Name;
         var open = _all.Where(x => x.IsOpen).ToList();
-        _counts.Text = _all.Count == 0 ? "No tasks yet."
-            : string.Join("  ·  ", new[]
+        _counts.Inlines.Clear();
+        if (_all.Count == 0) _counts.Inlines.Add(new Run("No tasks yet."));
+        else
+            Counts(_counts, new (string?, string)[]
             {
-                $"{open.Count} open",
-                open.Count(x => x.IsOverdueOn(today)) is var late and > 0 ? $"{late} overdue" : null,
-                open.Count(x => x.DueDate == today) is var now and > 0 ? $"{now} due today" : null,
-                $"{_all.Count(x => x.Status == WorkStatus.Done)} done",
-                _minutes.Values.Sum() is var minutes and > 0 ? TimeService.Hours(minutes) + " logged" : null
-            }.Where(x => x is not null));
+                ($"{open.Count} open", "Muted"),
+                (open.Count(x => x.IsOverdueOn(today)) is var late and > 0 ? $"{late} overdue" : null, "LateInk"),
+                (open.Count(x => x.DueDate == today) is var now and > 0 ? $"{now} due today" : null, "WarnInk"),
+                ($"{_all.Count(x => x.Status == WorkStatus.Done)} done", "Muted"),
+                (_minutes.Values.Sum() is var minutes and > 0 ? TimeService.Hours(minutes) + " logged" : null, "Muted")
+            });
 
-        var ways = new[] { ByDue, ByStatus, ByGroup, _everything ? ByProject : ByMilestone, ByNone };
+        var ways = new[] { ByDue, ByStatus, ByGroup, ByMilestone, ByNone };
         var way = _groupBy.SelectedItem as string;
         if (!_groupBy.Items.Cast<string>().SequenceEqual(ways))
         {
@@ -218,8 +214,6 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
                 return task.GroupName.Length == 0 ? ("No group", 999) : (task.GroupName, 0);
             case ByMilestone:
                 return task.MilestoneId is { } m && _milestones.TryGetValue(m, out var ms) ? (ms.Name, ms.Order) : ("No milestone", 999);
-            case ByProject:
-                return task.ProjectId is { } p ? (_projects.GetValueOrDefault(p, "Removed project"), 1) : ("General", 0);
             case ByNone:
                 return ("", 0);
             default:
@@ -228,7 +222,8 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         }
     }
 
-    private bool Closed(string group) => _toggled.Contains(Way + "|" + group) ^ group is DoneGroup or CancelledGroup;
+    /// <summary>Whether a group is closed. Done and cancelled tasks start closed; a click on a heading turns it over.</summary>
+    private bool Closed(string key, string group) => _toggled.Contains(key) ^ group is DoneGroup or CancelledGroup;
 
     private void ShowList()
     {
@@ -246,14 +241,41 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         _rows.Clear();
         _listClocks.Clear();
         _shown = new();
-        var groups = wanted.GroupBy(x => GroupOf(x, today))
+        if (_everything)
+        {
+            // Every project, in the order of the project list, then the general tasks; each with its own groups inside.
+            var projects = wanted.GroupBy(x => x.ProjectId)
+                .OrderBy(g => g.Key is { } id ? _places.TryGetValue(id, out var place) ? place.Order : int.MaxValue - 1 : int.MaxValue);
+            var first = true;
+            foreach (var project in projects)
+            {
+                var scope = project.Key is { } id ? "Project " + id : "General";
+                if (_reveal && _selected is { } s && project.Any(x => x.Id == s)) _toggled.Remove(scope);
+                var closed = _toggled.Contains(scope);
+                _list.Children.Add(ProjectHeading(project.Key, scope, closed, first, today));
+                first = false;
+                if (!closed) ShowGroups(project, scope, today);
+            }
+        }
+        else ShowGroups(wanted, "", today);
+        if (wanted.Count == 0)
+            _list.Children.Add(Ui.Muted(_all.Count == 0 ? "No tasks yet. Type a title above and press Enter to add the first one."
+                : "No tasks to show. Choose All tasks above to see every task.", 12.5));
+        Mark();
+    }
+
+    /// <summary>The tasks in their groups (by due date, status, group or milestone), each group under a heading.</summary>
+    private void ShowGroups(IEnumerable<ProjectTask> tasks, string scope, DateOnly today)
+    {
+        var groups = tasks.GroupBy(x => GroupOf(x, today))
             .OrderBy(g => g.Key.Order).ThenBy(g => g.Key.Name, StringComparer.CurrentCultureIgnoreCase);
         foreach (var group in groups)
         {
             var name = group.Key.Name;
-            if (_reveal && _selected is { } s && group.Any(x => x.Id == s) && Closed(name)) _toggled.Symmetric(Way + "|" + name);
-            var closed = Closed(name);
-            if (name.Length > 0) _list.Children.Add(GroupHeading(name, group.Count(), closed));
+            var key = scope + "|" + Way + "|" + name;
+            if (_reveal && _selected is { } s && group.Any(x => x.Id == s) && Closed(key, name)) _toggled.Symmetric(key);
+            var closed = Closed(key, name);
+            if (name.Length > 0) _list.Children.Add(GroupHeading(key, name, group.Count(), closed, scope.Length > 0));
             if (closed) continue;
             foreach (var task in group)
             {
@@ -263,34 +285,104 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
                 _shown.Add(task);
             }
         }
-        if (wanted.Count == 0)
-            _list.Children.Add(Ui.Muted(_all.Count == 0 ? "No tasks yet. Type a title above and press Enter to add the first one."
-                : "No tasks to show. Choose All tasks above to see every task.", 12.5));
-        Mark();
     }
 
-    private UIElement GroupHeading(string group, int count, bool closed)
+    /// <summary>
+    /// A project's heading in the list of all projects: its colour and code, its name, and its open and overdue tasks.
+    /// A click hides or shows its tasks.
+    /// </summary>
+    private UIElement ProjectHeading(long? projectId, string scope, bool closed, bool first, DateOnly today)
+    {
+        var mine = _all.Where(x => x.ProjectId == projectId).ToList();
+        var open = mine.Count(x => x.IsOpen);
+        var overdue = mine.Count(x => x.IsOverdueOn(today));
+        var name = projectId is { } id ? _projects.GetValueOrDefault(id, "Removed project") : "General tasks";
+        var hue = projectId is { } p && _places.TryGetValue(p, out var place) ? place.Hue : "Faint";
+
+        var counts = new TextBlock { FontFamily = Ui.Font("MonoFont"), FontSize = 11.5, Foreground = Ui.Colour("Muted"), VerticalAlignment = VerticalAlignment.Center };
+        Counts(counts, new (string?, string)[]
+        {
+            ($"{open} open", "Muted"),
+            (overdue > 0 ? $"{overdue} overdue" : null, "LateInk"),
+            (open == 0 && mine.Count > 0 ? $"{mine.Count - open} closed" : null, "Faint")
+        });
+        var chevron = new TextBlock
+        {
+            Text = closed ? "▸" : "▾", Width = 16, FontSize = 12, Foreground = Ui.Colour("Muted"), VerticalAlignment = VerticalAlignment.Center
+        };
+        var swatch = new SquircleBorder
+        {
+            Width = 10, Height = 10, CornerRadius = new CornerRadius(3.6), Background = Ui.Colour(hue), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 9, 0)
+        };
+        var code = new TextBlock
+        {
+            Text = projectId is null ? "–" : ProjectHues.Code(name), Width = 28, FontFamily = Ui.Font("MonoFont"), FontSize = 11.5,
+            FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Faint"), VerticalAlignment = VerticalAlignment.Center
+        };
+        var title = new TextBlock
+        {
+            Text = name, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Ui.Colour("Ink"), TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var line = new DockPanel();
+        Ui.Dock(line, counts, System.Windows.Controls.Dock.Right);
+        Ui.Dock(line, chevron, System.Windows.Controls.Dock.Left);
+        Ui.Dock(line, swatch, System.Windows.Controls.Dock.Left);
+        Ui.Dock(line, code, System.Windows.Controls.Dock.Left);
+        line.Children.Add(title);
+        var heading = new SquircleBorder
+        {
+            Child = line, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 9, 12, 9), Margin = new Thickness(0, first ? 0 : 16, 0, 4),
+            Background = Ui.Colour("Sunk"), Cursor = Cursors.Hand,
+            ToolTip = closed ? "Click to show the tasks of " + name : "Click to hide the tasks of " + name
+        };
+        System.Windows.Automation.AutomationProperties.SetName(heading, $"{name}: {open} open" + (overdue > 0 ? $", {overdue} overdue" : ""));
+        heading.MouseEnter += (_, _) => heading.Background = Ui.Colour("Hover");
+        heading.MouseLeave += (_, _) => heading.Background = Ui.Colour("Sunk");
+        heading.MouseLeftButtonUp += (_, _) => Ui.Try(() =>
+        {
+            _toggled.Symmetric(scope);
+            ShowList();
+        });
+        return heading;
+    }
+
+    private UIElement GroupHeading(string key, string group, int count, bool closed, bool inProject)
     {
         var (ink, _) = Glance.Colours(group == "Overdue" ? "Late" : group);
         var calm = group is DoneGroup or CancelledGroup or "Later" or "No due date" or "No group" or "No milestone" or "Not started" or "On hold";
         var text = new TextBlock
         {
-            Text = $"{(closed ? "▸" : "▾")}  {group}   {count}", FontSize = 12, FontWeight = FontWeights.SemiBold,
-            Foreground = calm || Way is ByGroup or ByMilestone or ByProject ? Ui.Colour("Muted") : ink
+            FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = calm || Way is ByGroup or ByMilestone ? Ui.Colour("Muted") : ink
         };
-        var heading = new Border
+        text.Inlines.Add(new Run($"{(closed ? "▸" : "▾")}  {group}"));
+        text.Inlines.Add(new Run($"   {count}") { FontFamily = Ui.Font("MonoFont"), FontWeight = FontWeights.Medium, Foreground = Ui.Colour("Faint") });
+        var heading = new SquircleBorder
         {
-            Child = text, Padding = new Thickness(4), Margin = new Thickness(0, 8, 0, 2), Background = Brushes.Transparent,
-            Cursor = Cursors.Hand, ToolTip = closed ? "Click to show these tasks" : "Click to hide these tasks", CornerRadius = new CornerRadius(6)
+            Child = text, Capsule = true, Padding = new Thickness(8, 4, 12, 4), Margin = new Thickness(inProject ? 4 : 0, 10, 0, 2),
+            Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand,
+            ToolTip = closed ? "Click to show these tasks" : "Click to hide these tasks"
         };
         heading.MouseEnter += (_, _) => heading.Background = Ui.Colour("Hover");
         heading.MouseLeave += (_, _) => heading.Background = Brushes.Transparent;
         heading.MouseLeftButtonUp += (_, _) => Ui.Try(() =>
         {
-            _toggled.Symmetric(Way + "|" + group);
+            _toggled.Symmetric(key);
             ShowList();
         });
         return heading;
+    }
+
+    /// <summary>Counts in a line, "7 open  ·  1 overdue", each in its colour. Parts that are null are left out.</summary>
+    private static void Counts(TextBlock line, IEnumerable<(string? Text, string Key)> parts)
+    {
+        line.Inlines.Clear();
+        foreach (var (text, key) in parts.Where(p => p.Text is not null))
+        {
+            if (line.Inlines.Count > 0) line.Inlines.Add(new Run("  ·  ") { Foreground = Ui.Colour("Faint") });
+            line.Inlines.Add(new Run(text) { Foreground = Ui.Colour(key) });
+        }
     }
 
     private Border Row(ProjectTask task, DateOnly today)
@@ -314,7 +406,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(new TextBlock
         {
-            Text = task.Title, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = task.Title, FontSize = 13.5, TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = open ? Ui.Colour("Ink") : Ui.Colour("Muted"), TextDecorations = open ? null : TextDecorations.Strikethrough
         });
         var about = Facts(task);
@@ -323,7 +415,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
             var line = new TextBlock { FontSize = 11.5, Foreground = Ui.Colour("Muted"), TextTrimming = TextTrimming.CharacterEllipsis };
             if (running)
             {
-                var clock = new Run(TimeActions.Elapsed(_running!)) { Foreground = Ui.Colour("Accent"), FontWeight = FontWeights.SemiBold };
+                var clock = new Run(TimeActions.Elapsed(_running!)) { Foreground = Ui.Colour("Accent"), FontWeight = FontWeights.SemiBold, FontFamily = Ui.Font("MonoFont") };
                 line.Inlines.Add(new Run("● ") { Foreground = Ui.Colour("Accent") });
                 line.Inlines.Add(clock);
                 if (about.Length > 0) line.Inlines.Add(new Run("  ·  " + about));
@@ -351,7 +443,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
 
         var timer = Ui.IconButton(running ? Stop : Play, running ? "Stop the timer" : "Start the timer: logs the time spent on this task",
             () => { if (running) TimeActions.Stop(_session); else StartTimer(task.Id); });
-        timer.Width = timer.Height = 28;
+        timer.Width = timer.Height = 30;
         timer.Margin = new Thickness(6, 0, 0, 0);
         if (running) timer.Foreground = Ui.Colour("Accent");
         timer.Visibility = open ? Visibility.Visible : Visibility.Hidden;
@@ -360,15 +452,20 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
 
         var star = Ui.IconButton(task.Important ? StarFilled : Star, task.Important ? "Important. Click to remove the star." : "Mark as important",
             () => Change(() => _session.Tracker.Tasks.SetImportant(task.Id, !task.Important), task.Id));
-        star.Width = star.Height = 28;
-        star.Foreground = task.Important ? StarInk : Ui.Colour("Faint");
+        star.Width = star.Height = 30;
+        star.Foreground = task.Important ? Ui.Colour("Soon") : Ui.Colour("Faint");
         Grid.SetColumn(star, 5);
         grid.Children.Add(star);
 
+        // A hairline under each row; the row under the mouse or chosen lights up as a squircle inside it.
+        var face = new SquircleBorder
+        {
+            Child = grid, Padding = new Thickness(10, 6, 6, 6), CornerRadius = new CornerRadius(12), Background = Brushes.Transparent
+        };
         var row = new Border
         {
-            Child = grid, Padding = new Thickness(10, 5, 6, 5), CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 0, 2),
-            Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = task.Id,
+            Child = face, Padding = new Thickness(0, 2, 0, 2), Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = task.Id,
+            BorderBrush = Ui.Colour("LineSoft"), BorderThickness = new Thickness(0, 0, 0, 1),
             ToolTip = task.Description.Length > 0 ? task.Description : null
         };
         row.MouseLeftButtonDown += (_, e) =>
@@ -379,18 +476,18 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
             if (e.ClickCount == 2) { _titleBox?.Focus(); _titleBox?.SelectAll(); }
         };
         row.MouseRightButtonDown += (_, _) => Ui.Try(() => Choose(task.Id));
-        row.MouseEnter += (_, _) => { if (_selected != task.Id) row.Background = Ui.Colour("Hover"); };
-        row.MouseLeave += (_, _) => { if (_selected != task.Id) row.Background = Brushes.Transparent; };
+        row.MouseEnter += (_, _) => { if (_selected != task.Id) face.Background = Ui.Colour("Hover"); };
+        row.MouseLeave += (_, _) => { if (_selected != task.Id) face.Background = Brushes.Transparent; };
         row.ContextMenu = Ui.Menu();
         row.ContextMenuOpening += (_, _) => Ui.Try(() => FillMenu(row.ContextMenu, task.Id));
         return row;
     }
 
-    /// <summary>The small line under a task's title: its project, group, milestone and the time logged on it.</summary>
+    /// <summary>The small line under a task's title: its group, milestone and the time logged on it. With All projects the
+    /// project is the heading above it.</summary>
     private string Facts(ProjectTask task)
     {
         var parts = new List<string>();
-        if (_everything) parts.Add(task.ProjectId is { } p ? _projects.GetValueOrDefault(p, "Removed project") : "General");
         if (task.GroupName.Length > 0 && Way != ByGroup) parts.Add(task.GroupName);
         if (task.MilestoneId is { } m && Way != ByMilestone && _milestones.TryGetValue(m, out var ms)) parts.Add(ms.Name);
         if (_minutes.TryGetValue(task.Id, out var minutes) && minutes > 0) parts.Add(TimeService.Hours(minutes) + " logged");
@@ -398,7 +495,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
     }
 
     /// <summary>The status as a chip. One click opens the statuses to choose from.</summary>
-    private Border StatusChip(ProjectTask task)
+    private FrameworkElement StatusChip(ProjectTask task)
     {
         var chip = Glance.Chip(TaskService.Words(task.Status) + "  ▾", TaskService.Words(task.Status));
         chip.Cursor = Cursors.Hand;
@@ -449,7 +546,8 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
 
     private void Mark()
     {
-        foreach (var (id, row) in _rows) row.Background = id == _selected ? Ui.Colour("Chosen") : Brushes.Transparent;
+        foreach (var (id, row) in _rows)
+            if (row.Child is SquircleBorder face) face.Background = id == _selected ? Ui.Colour("Chosen") : Brushes.Transparent;
     }
 
     /// <summary>Up and Down move through the list, Space ticks a task off, Enter edits its title, Delete deletes it.</summary>
@@ -515,7 +613,15 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
             var t = _session.Tracker;
             var task = t.Tasks.Get(id);
             var where = task.ProjectId is { } p ? "In " + _projects.GetValueOrDefault(p, "a removed project") : "General task, in no project";
-            _detail.Children.Add(Ui.Muted(where, 11.5));
+            var place = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
+            var hue = task.ProjectId is { } q && _places.TryGetValue(q, out var at) ? at.Hue : "Faint";
+            Ui.Dock(place, new SquircleBorder
+            {
+                Width = 9, Height = 9, CornerRadius = new CornerRadius(3.4), Background = Ui.Colour(hue), VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0)
+            }, System.Windows.Controls.Dock.Left);
+            place.Children.Add(Ui.Muted(where, 11.5));
+            _detail.Children.Add(place);
             _detail.Children.Add(TitleLine(task));
             _detail.Children.Add(StatusLine(task));
             _detail.Children.Add(TimeBox(task));
@@ -555,7 +661,7 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
     {
         var box = new TextBox
         {
-            Text = task.Title, FontSize = 19, FontFamily = Ui.Font("DisplayFont"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+            Text = task.Title, FontSize = 20, FontFamily = Ui.Font("UiFont"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
             BorderBrush = Brushes.Transparent, Background = Brushes.Transparent, Padding = new Thickness(4), Margin = new Thickness(-5, 2, 0, 6),
             ToolTip = "Click to change the title"
         };
@@ -652,15 +758,15 @@ public sealed class TasksView : DockPanel, IProjectView, IAllProjects, ISelects
             var text = $"{Time.Show(e.WorkDate)}    {(e.Running ? "running" : TimeService.Hours(e.Minutes ?? 0))}    {how}" + (e.Note.Length > 0 ? "    " + e.Note : "");
             line.Children.Add(new TextBlock
             {
-                Text = text, FontSize = 11.5, Foreground = Ui.Colour("Muted"), TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = text, FontSize = 11.5, FontFamily = Ui.Font("MonoFont"), Foreground = Ui.Colour("Muted"), TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center, ToolTip = text
             });
             body.Children.Add(line);
         }
         if (entries.Count > 6) body.Children.Add(Ui.Muted($"and {entries.Count - 6} older entries", 11.5));
-        return new Border
+        return new SquircleBorder
         {
-            Child = body, Background = Ui.Colour("Canvas"), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10),
+            Child = body, Background = Ui.Colour("Sunk"), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12, 14, 12),
             Margin = new Thickness(0, 0, 0, 12)
         };
     }
