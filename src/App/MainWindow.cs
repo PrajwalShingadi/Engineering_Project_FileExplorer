@@ -95,7 +95,12 @@ public sealed class MainWindow : Window
         _results = new SearchView(_session, Reveal) { Visibility = Visibility.Collapsed };
         _timeline = new TimelineView(_session);
         _mapTab = Tab("\uE8B7", "Map", _map);
-        _overviewTab = Tab("\uE80F", "Overview", new OverviewView(_session), 700, 750);
+        // The Overview scrolls by itself, and puts its buttons in the project bar.
+        _overviewTab = Tab("\uE80F", "Overview", new OverviewView(_session)
+        {
+            NewProject = NewProject, AddExisting = AddExistingProject,
+            Settings = menu => { Ui.Entry(menu, "Template folders…", TemplateSettings); Ui.Entry(menu, "Projects folder…", ProjectsFolderSettings); }
+        });
         _emailsTab = Tab("\uE715", "Emails", new EmailsView(_session), 640, 580);
         _tasksTab = Tab("\uE73A", "Tasks", new TasksView(_session), 760, 560);
         _progressTab = Tab("\uE9D2", "Progress", new ProgressView(_session), 640, 500);
@@ -450,9 +455,14 @@ public sealed class MainWindow : Window
     {
         var onMap = OnMap();
         _tools.Show(onMap ? _map.Tools() : ToolState.None);
-        _projectBar.SetActions(onMap ? _tools : null);
+        _projectBar.SetActions(TabActions());
         ApplyPanels();
     }
+
+    /// <summary>The open tab's own buttons for the project bar: the file tools on the map, the Overview's buttons there.</summary>
+    private UIElement? TabActions() => OnMap() ? _tools
+        : _main.Visibility == Visibility.Visible && _results.Visibility != Visibility.Visible && _tabs.SelectedItem == _overviewTab
+            ? ((OverviewView)_overviewTab.Tag).Actions : null;
 
     private bool OnMap() => _main.Visibility == Visibility.Visible && _results.Visibility != Visibility.Visible && _tabs.SelectedItem == _mapTab;
 
@@ -670,7 +680,7 @@ public sealed class MainWindow : Window
         var results = _results.Visibility == Visibility.Visible;
         _tabBar.SelectedIndex = results ? -1 : _screens.IndexOf((TabItem)_tabs.SelectedItem);
         _projectBar.Full = !results && _tabs.SelectedItem == _overviewTab;
-        _projectBar.SetActions(OnMap() ? _tools : null);
+        _projectBar.SetActions(TabActions());
     }
 
     /// <summary>
