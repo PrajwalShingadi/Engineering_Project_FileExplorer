@@ -263,7 +263,7 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
             { FontSize = 11.5, FontFamily = Ui.Font("MonoFont"), Foreground = Ui.Colour("Faint") });
         _bar.Content = new BulletBar
         {
-            Done = share, FillKey = "Heat2", Behind = false, BarHeight = 6, TipTitle = "Working time",
+            Done = share, FillKey = "Meter", Behind = false, BarHeight = 6, TipTitle = "Working time",
             TipDetail = $"{share:0}% of {capacity:0.#} h logged"
         };
         _hours.Content = $"{t.HoursPerWeek:0.##} h a week…";
@@ -752,14 +752,14 @@ public sealed class TimesheetView : DockPanel, IProjectView, IAllProjects
 
     /// <summary>
     /// The tint of a day by how full it was: a quarter, half, most or all of a working day. The hour colour of the
-    /// theme (Heat2), soft in the week and the month, strong in the year and its legend.
+    /// theme (Meter, the ink of figures; hours are not good or bad news), soft in the week and the month, strong in the year and its legend.
     /// </summary>
     private Brush Heat(int minutes, bool strong)
     {
         var level = YearDays.Level(minutes, HoursPerDay * 60);
         if (level == 0) return Ui.Colour(strong ? "DotOff" : "Sunk");
         var opacity = strong ? YearDays.Strengths[level - 1] : new[] { 0.12, 0.22, 0.34, 0.5 }[level - 1];
-        var brush = new SolidColorBrush(((SolidColorBrush)Ui.Colour("Heat2")).Color) { Opacity = opacity };
+        var brush = new SolidColorBrush(((SolidColorBrush)Ui.Colour("Meter")).Color) { Opacity = opacity };
         brush.Freeze();
         return brush;
     }

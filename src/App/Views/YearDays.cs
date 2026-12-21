@@ -98,7 +98,7 @@ public sealed class YearDays : ChartElement
         foreach (var (level, group) in groups.OrderBy(g => g.Key))
         {
             group.Freeze();
-            _layers.Add(level == 0 ? ("DotOff", 1, group) : ("Heat2", Strengths[level - 1], group));
+            _layers.Add(level == 0 ? ("DotOff", 1, group) : ("Meter", Strengths[level - 1], group));
         }
 
         var thisMonth = new DateOnly(_today.Year, _today.Month, 1);
