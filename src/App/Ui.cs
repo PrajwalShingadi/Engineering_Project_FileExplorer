@@ -50,6 +50,8 @@ public static class Ui
 
     public static void Error(Exception e)
     {
+        // A plain ArgumentException is the app asking to check what was typed. Anything else is worth keeping.
+        if (e.GetType() != typeof(ArgumentException)) ErrorLog.Write("Shown to the user", e);
         if (ErrorHook is { } hook) hook(e);
         else MessageBox.Show(e.Message, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -489,7 +491,7 @@ public static class Ui
     public static void ShowInExplorer(string path)
     {
         if (!File.Exists(path) && !Directory.Exists(path)) throw new FileNotFoundException("This item is not on disk any more:\n" + path);
-        Process.Start("explorer.exe", $"/select,\"{path}\"");
+        Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{path}\"");
     }
 
     public static string Size(long bytes) =>

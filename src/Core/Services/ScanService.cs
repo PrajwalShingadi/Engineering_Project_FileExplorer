@@ -67,7 +67,7 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
             }
             // A fingerprint is only a help for recognising files later: a problem here must not stop the app.
             try { Fingerprint(projectId, true); }
-            catch (Exception) { }
+            catch (Exception e) { ErrorLog.Write("Fingerprints", e); }
         }
     }
 

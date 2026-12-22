@@ -184,21 +184,26 @@ public static class MailReader
             if (data.Length < 512 || BitConverter.ToUInt64(data, 0) != 0xE11AB1A1E011CFD0) throw new InvalidDataException("Not a compound file.");
             _sector = 1 << BitConverter.ToUInt16(data, 0x1E);
             _miniSector = 1 << BitConverter.ToUInt16(data, 0x20);
-            if (_sector is not (512 or 4096)) throw new InvalidDataException("Unknown sector size.");
+            if (_sector is not (512 or 4096) || _miniSector != 64) throw new InvalidDataException("Unknown sector size.");
             _miniCutoff = BitConverter.ToUInt32(data, 0x38);
 
             // Where the allocation table is: the first 109 places are in the header, the rest in a chain of sectors.
             var fatSectors = new List<uint>();
             for (var i = 0; i < 109; i++) fatSectors.Add(BitConverter.ToUInt32(data, 0x4C + i * 4));
             var difat = BitConverter.ToUInt32(data, 0x44);
-            for (var guard = 0; difat < EndOfChain && guard < 10000; guard++)
+            var passed = new HashSet<uint>();
+            while (difat < EndOfChain)
             {
+                if (!passed.Add(difat)) throw new InvalidDataException("The table of the file goes round in a circle.");
                 var at = Offset(difat);
                 for (var i = 0; i < _sector / 4 - 1; i++) fatSectors.Add(BitConverter.ToUInt32(data, at + i * 4));
                 difat = BitConverter.ToUInt32(data, at + _sector - 4);
             }
+            // No sector holds two parts of the table. Without this a tiny file could claim a table of gigabytes.
+            var listed = new HashSet<uint>();
             foreach (var s in fatSectors.Where(s => s < EndOfChain))
             {
+                if (!listed.Add(s)) throw new InvalidDataException("The table of the file lists a sector twice.");
                 var at = Offset(s);
                 for (var i = 0; i < _sector / 4; i++) _fat.Add(BitConverter.ToUInt32(data, at + i * 4));
             }
@@ -229,8 +234,10 @@ public static class MailReader
         private byte[] Chain(uint start, long size)
         {
             var bytes = new List<byte>();
-            for (var (s, guard) = (start, 0); s < EndOfChain && s != Free && guard <= _fat.Count; s = _fat[(int)s], guard++)
+            var most = _data.Length / _sector; // a longer chain than the file has sectors goes round in a circle
+            for (var (s, count) = (start, 0); s < EndOfChain && s != Free; s = _fat[(int)s], count++)
             {
+                if (count >= most) throw new InvalidDataException("A chain goes round in a circle.");
                 bytes.AddRange(new ArraySegment<byte>(_data, Offset(s), _sector));
                 if (bytes.Count >= size || s >= _fat.Count) break;
             }
@@ -240,8 +247,10 @@ public static class MailReader
         private byte[] MiniChain(uint start, long size)
         {
             var bytes = new List<byte>();
-            for (var (s, guard) = (start, 0); s < EndOfChain && s < _miniFat.Count && guard <= _miniFat.Count; s = _miniFat[(int)s], guard++)
+            var most = _miniStream.Length / _miniSector;
+            for (var (s, count) = (start, 0); s < EndOfChain && s < _miniFat.Count; s = _miniFat[(int)s], count++)
             {
+                if (count >= most) throw new InvalidDataException("A chain goes round in a circle.");
                 var at = (int)s * _miniSector;
                 if (at + _miniSector > _miniStream.Length) throw new InvalidDataException("A mini sector is outside the file.");
                 bytes.AddRange(new ArraySegment<byte>(_miniStream, at, _miniSector));
@@ -257,6 +266,7 @@ public static class MailReader
             var pending = new Stack<uint>();
             pending.Push(_entries[0].Child);
             var seen = new HashSet<uint>();
+            long total = 0; // streams share no sectors, so together they are never bigger than the file
             while (pending.Count > 0)
             {
                 var i = pending.Pop();
@@ -265,6 +275,7 @@ public static class MailReader
                 pending.Push(e.Left);
                 pending.Push(e.Right);
                 if (e.Type != 2) continue;
+                if ((total += e.Size) > _data.Length) throw new InvalidDataException("The parts are bigger than the file.");
                 found.TryAdd(e.Name, e.Size < _miniCutoff ? MiniChain(e.Start, e.Size) : Chain(e.Start, e.Size));
             }
             return found;

@@ -150,6 +150,25 @@ public sealed class ChartService(ProjectService projects, TaskService tasks, Mil
     }
 
     /// <summary>
+    /// The planned percent on a day of a <see cref="PlannedCurve"/>: it rises on each target date, not between them,
+    /// so it is the same figure that "ahead" and "behind" are worked out from.
+    /// </summary>
+    public static double PlannedOn(IReadOnlyList<PlanPoint> curve, DateOnly day) => curve.LastOrDefault(c => c.Date <= day)?.Percent ?? 0;
+
+    /// <summary>A planned curve as points to join with straight lines: flat until each target date, then up.</summary>
+    public static List<PlanPoint> Steps(IReadOnlyList<PlanPoint> curve, DateOnly end)
+    {
+        var points = new List<PlanPoint>();
+        for (var i = 0; i < curve.Count; i++)
+        {
+            if (i > 0) points.Add(new PlanPoint(curve[i].Date.AddDays(-1), curve[i - 1].Percent));
+            points.Add(curve[i]);
+        }
+        if (curve.Count > 0 && curve[^1].Date < end) points.Add(new PlanPoint(end, curve[^1].Percent));
+        return points;
+    }
+
+    /// <summary>
     /// The time logged on each day from <paramref name="from"/> to <paramref name="to"/>, days without time included as 0.
     /// The same entries as <see cref="TimeService.Entries"/>: one project's, general work's (<paramref name="projectId"/>
     /// null), or with <paramref name="everything"/> every project's and general work's. A running timer counts up to now.

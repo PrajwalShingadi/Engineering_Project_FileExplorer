@@ -180,7 +180,7 @@ public sealed class MainWindow : Window
         {
             if (!_map.Busy) return;
             e.Cancel = true;
-            Ui.Info("A file operation is still running. Wait for it to finish, or press Cancel in the Windows progress window.");
+            Ui.Info("A file operation is still running. Close the app when it has finished. If Windows shows a progress window, you can press Cancel there.");
         };
         _projectBar.Chosen += id =>
         {

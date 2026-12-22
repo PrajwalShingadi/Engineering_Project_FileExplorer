@@ -3,6 +3,18 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.4 (22 December 2026)
+The rest of the fixes from the code review.
+- **A damaged mail file cannot fill the memory.** A tiny broken .msg file could make the app take 2 GB or more.
+- **An error log.** What goes wrong is written to `errors.log` beside your data. It stays on your PC.
+- **Better backups.** The newest five are kept, and one for each of the last 14 days you used the app. Before, opening
+  the app 14 times in one day left only that day.
+- **Safer start of Windows parts.** The app loads Windows' own libraries and programs from Windows' folder, so a file of
+  the same name beside the app is not used instead.
+- **The planned line on the Overview** rises on each milestone's target date, so its gap to the done line matches
+  "behind" or "ahead". The small charts on All do the same.
+- **Closing during a file operation** no longer says to press Cancel in a window that may not be there.
+
 ## 3.3 (22 December 2026)
 Four fixes from a review of the whole code.
 - **A new mail is recorded once.** When the check for new mails ran at the same moment as the check of the whole
