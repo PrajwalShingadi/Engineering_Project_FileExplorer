@@ -12,7 +12,7 @@ public sealed class SqliteConnection : IDisposable
 {
     private const string Lib = "pft_sqlite";
     private const int Ok = 0, Row = 100, Done = 101;
-    private const int OpenReadWrite = 2, OpenCreate = 4, OpenFullMutex = 0x10000;
+    private const int OpenReadOnly = 1, OpenReadWrite = 2, OpenCreate = 4, OpenFullMutex = 0x10000;
     private static readonly IntPtr Transient = new(-1);
 
     static SqliteConnection()
@@ -66,8 +66,14 @@ public sealed class SqliteConnection : IDisposable
     /// <summary>Tells a running scan of this project that what it read is out of date. Use only while holding FileGate.</summary>
     internal void NoteFileChange(long projectId) => _fileChanges[projectId] = FileChanges(projectId) + 1;
 
+    private readonly string _file;
+    private IntPtr _reader; // a second connection that only reads, for the window's thread; use only while holding _readerGate
+    private readonly object _readerGate = new();
+    private int _windowThread;
+
     public SqliteConnection(string file)
     {
+        _file = file;
         var rc = sqlite3_open_v2(Utf8z(file), out _db, OpenReadWrite | OpenCreate | OpenFullMutex, IntPtr.Zero);
         if (rc != Ok) throw new InvalidOperationException($"Could not open the database: {file}");
         sqlite3_busy_timeout(_db, 5000);
@@ -86,7 +92,7 @@ public sealed class SqliteConnection : IDisposable
     {
         lock (Gate)
         {
-            var stmt = Prepare(sql, args);
+            var stmt = Prepare(_db, sql, args);
             try
             {
                 var rc = sqlite3_step(stmt);
@@ -106,28 +112,63 @@ public sealed class SqliteConnection : IDisposable
         }
     }
 
+    /// <summary>
+    /// The window's thread calls this once. From then on a read on that thread never waits for a save running on
+    /// another thread: it sees the records as they were last saved. Without this the window stops answering for as
+    /// long as a big save takes, which on a slow disk is many seconds. Reads made as part of a change (inside a
+    /// transaction, or while holding <see cref="FileGate"/>) still wait, so that they see the newest records.
+    /// </summary>
+    public void ReadWithoutWaiting()
+    {
+        lock (_readerGate)
+        {
+            if (_reader == IntPtr.Zero)
+            {
+                if (sqlite3_open_v2(Utf8z(_file), out var reader, OpenReadOnly | OpenFullMutex, IntPtr.Zero) != Ok)
+                {
+                    sqlite3_close_v2(reader);
+                    return; // the window then waits, as every other thread does
+                }
+                sqlite3_busy_timeout(reader, 5000);
+                _reader = reader;
+            }
+            _windowThread = Environment.CurrentManagedThreadId;
+        }
+    }
+
     public List<T> Query<T>(string sql, Func<DbRow, T> map, params object?[] args)
     {
-        lock (Gate)
+        if (Environment.CurrentManagedThreadId != _windowThread || Monitor.IsEntered(FileGate))
+            lock (Gate) return Read(_db, sql, map, args);
+
+        // Free, or already held by this thread (its own transaction): read as usual. Otherwise read beside the save.
+        if (Monitor.TryEnter(Gate))
         {
-            var stmt = Prepare(sql, args);
-            try
-            {
-                var names = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                var count = sqlite3_column_count(stmt);
-                for (var i = 0; i < count; i++) names[Marshal.PtrToStringUTF8(sqlite3_column_name(stmt, i))!] = i;
-                var result = new List<T>();
-                var row = new DbRow(stmt, names);
-                while (true)
-                {
-                    var rc = sqlite3_step(stmt);
-                    if (rc == Done) return result;
-                    if (rc != Row) Check(rc);
-                    result.Add(map(row));
-                }
-            }
-            finally { sqlite3_finalize(stmt); }
+            try { return Read(_db, sql, map, args); }
+            finally { Monitor.Exit(Gate); }
         }
+        lock (_readerGate) return Read(_reader, sql, map, args);
+    }
+
+    private List<T> Read<T>(IntPtr db, string sql, Func<DbRow, T> map, object?[] args)
+    {
+        var stmt = Prepare(db, sql, args);
+        try
+        {
+            var names = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var count = sqlite3_column_count(stmt);
+            for (var i = 0; i < count; i++) names[Marshal.PtrToStringUTF8(sqlite3_column_name(stmt, i))!] = i;
+            var result = new List<T>();
+            var row = new DbRow(stmt, names);
+            while (true)
+            {
+                var rc = sqlite3_step(stmt);
+                if (rc == Done) return result;
+                if (rc != Row) Check(rc, db);
+                result.Add(map(row));
+            }
+        }
+        finally { sqlite3_finalize(stmt); }
     }
 
     public void Transaction(Action action)
@@ -151,10 +192,10 @@ public sealed class SqliteConnection : IDisposable
         }
     }
 
-    private IntPtr Prepare(string sql, object?[] args)
+    private IntPtr Prepare(IntPtr db, string sql, object?[] args)
     {
         var bytes = Utf8z(sql);
-        Check(sqlite3_prepare_v2(_db, bytes, bytes.Length, out var stmt, IntPtr.Zero));
+        Check(sqlite3_prepare_v2(db, bytes, bytes.Length, out var stmt, IntPtr.Zero), db);
         for (var i = 0; i < args.Length; i++)
         {
             var n = i + 1;
@@ -170,7 +211,7 @@ public sealed class SqliteConnection : IDisposable
                 string s => BindText(stmt, n, s),
                 _ => throw new ArgumentException($"Unsupported value type {args[i]!.GetType().Name}")
             };
-            Check(rc);
+            Check(rc, db);
         }
         return stmt;
     }
@@ -184,13 +225,21 @@ public sealed class SqliteConnection : IDisposable
 
     private static byte[] Utf8z(string s) => Encoding.UTF8.GetBytes(s + "\0");
 
-    private void Check(int rc)
+    private void Check(int rc) => Check(rc, _db);
+
+    private static void Check(int rc, IntPtr db)
     {
-        if (rc != Ok) throw new InvalidOperationException("Database error: " + Marshal.PtrToStringUTF8(sqlite3_errmsg(_db)));
+        if (rc != Ok) throw new InvalidOperationException("Database error: " + Marshal.PtrToStringUTF8(sqlite3_errmsg(db)));
     }
 
     public void Dispose()
     {
+        lock (_readerGate)
+        {
+            if (_reader != IntPtr.Zero) sqlite3_close_v2(_reader);
+            _reader = IntPtr.Zero;
+            _windowThread = 0;
+        }
         lock (Gate)
         {
             if (_db != IntPtr.Zero) sqlite3_close_v2(_db);

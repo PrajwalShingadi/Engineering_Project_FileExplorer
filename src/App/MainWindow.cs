@@ -75,6 +75,7 @@ public sealed class MainWindow : Window
     {
         _tracker = tracker;
         _watch = watch;
+        tracker.Db.ReadWithoutWaiting(); // the window never waits for a save to show what it has
         _session = new Session(tracker, RefreshAll, ShowHistory, CheckNow, ReviewMatches, (p, type, id) => Ui.Try(() => Go(p, type, id)))
         {
             OpenTimesheet = () => Ui.Try(() => { ClearSearch(); _tabs.SelectedItem = _timesheetTab; })

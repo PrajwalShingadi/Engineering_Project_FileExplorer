@@ -130,6 +130,46 @@ internal static class Freeze
             if (arrived != 4000) problems.Add("Not every file arrived: " + arrived);
         });
 
+        // A slow disk can make the save of a check take many seconds. The window must go on showing and moving.
+        Measure("looking around while a check is slow to save", problems, () =>
+        {
+            var db = tracker.Db;
+            using var saving = new ManualResetEventSlim();
+            using var looked = new ManualResetEventSlim();
+            var gaveUp = false;
+            // Holds what the save of a check holds, until the window has been tried.
+            var save = new Thread(() =>
+            {
+                lock (db.FileGate)
+                    db.Transaction(() =>
+                    {
+                        db.Execute("UPDATE Project SET Name=Name");
+                        saving.Set();
+                        gaveUp = !looked.Wait(TimeSpan.FromSeconds(30));
+                    });
+            });
+            save.Start();
+            saving.Wait();
+            var tabs = Program.Field<TabControl>(window, "_tabs");
+            foreach (TabItem tab in tabs.Items)
+            {
+                tabs.SelectedItem = tab;
+                Program.Pump(200);
+            }
+            tabs.SelectedIndex = 0;
+            Program.Pump(200);
+            var map = Program.Find<MapView>(window).First();
+            map.Select(new MapKey(small.Id, TargetType.Project, small.Id), true);
+            Program.Pump(200);
+            map.Select(new MapKey(large.Id, TargetType.Project, large.Id), true);
+            Program.Pump(200);
+            Program.Call(window, "RefreshView");
+            Program.Pump(200);
+            looked.Set();
+            save.Join();
+            if (gaveUp) problems.Add("The window waited for a save before it could be used.");
+        });
+
         Speed(tracker, large, root, problems);
 
         // Everything made above must end up recorded once, and nothing marked Missing.

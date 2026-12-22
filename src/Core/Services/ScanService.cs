@@ -84,8 +84,12 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
         lock (_fingerprintGate)
         {
             var stop = _stopping.Token;
+            // The database is only used at normal priority: a quiet thread can be kept waiting by a busy disk, and
+            // would keep everyone else waiting while it holds the database.
+            if (quietly) DiskReader.ReadQuietly(false);
             var todo = files.Files(projectId).Where(f => f.Status == ItemStatus.Present && f.Sha256 is null && f.SizeBytes > 0)
                 .OrderBy(f => f.SizeBytes).ToList();
+            if (quietly) DiskReader.ReadQuietly(true);
             // Saved a batch at a time: saving each on its own made the window wait for the disk thousands of times.
             var read = new List<(TrackedFile File, DiskItem Disk, string Sha)>();
             var since = System.Diagnostics.Stopwatch.StartNew();

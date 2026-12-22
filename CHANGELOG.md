@@ -3,6 +3,13 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.5 (22 December 2026)
+- **The window no longer stops while results are saved.** After a big copy, or when a big project is first checked,
+  the window stopped answering until the save ended. On a slow or busy disk that could be many seconds. The map and
+  every tab can now be used while a save runs; they show the records as they were last saved.
+- Saving something yourself (a new folder, a note, a task) during a big save still waits until that save ends.
+- Reading file fingerprints in the background no longer holds the records at very low priority.
+
 ## 3.4 (22 December 2026)
 The rest of the fixes from the code review.
 - **A damaged mail file cannot fill the memory.** A tiny broken .msg file could make the app take 2 GB or more.
