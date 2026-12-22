@@ -3,6 +3,16 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.3 (22 December 2026)
+Four fixes from a review of the whole code.
+- **A new mail is recorded once.** When the check for new mails ran at the same moment as the check of the whole
+  project, a mail could be recorded twice.
+- **Many new mails no longer take long.** On a project with 20,000 files, recording 200 new mails went from 21 seconds
+  to under half a second. A new file or folder no longer waits while the app reads the mails.
+- **Mails in an old character set** (UTF-7) no longer stop the details window from opening.
+- **A whole drive (such as D:\) is refused as a project**, with a message. The app used to accept it and then treat
+  nothing as inside it.
+
 ## 3.2 (20 December 2026)
 - **Excel export.** On the Timesheet, **Export** saves the week, month or year shown, the day chosen, all time logged,
   or dates you choose, as an Excel workbook (.xlsx). It has a summary, every entry, the tasks by day (for up to a

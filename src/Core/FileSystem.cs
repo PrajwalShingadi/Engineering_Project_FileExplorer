@@ -15,8 +15,16 @@ public static class PathUtil
     public static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     public static bool Same(string a, string b) => string.Equals(a, b, Comparison);
 
-    public static bool IsUnder(string path, string folder) =>
-        path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, Comparison);
+    public static bool IsUnder(string path, string folder)
+    {
+        // The top of a drive keeps its separator ("D:\"), so it must not be given a second one.
+        var start = Path.TrimEndingDirectorySeparator(folder);
+        if (!Path.EndsInDirectorySeparator(start)) start += Path.DirectorySeparatorChar;
+        return path.Length > start.Length && path.StartsWith(start, Comparison);
+    }
+
+    /// <summary>Whether a path is a whole drive, such as D:\. A network share is not one.</summary>
+    public static bool IsDrive(string path) => Path.EndsInDirectorySeparator(Path.TrimEndingDirectorySeparator(path));
 
     public static string Parent(string path) => Path.GetDirectoryName(path) ?? "";
 
