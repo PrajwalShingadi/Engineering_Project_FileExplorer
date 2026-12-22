@@ -186,6 +186,7 @@ The look is described in `docs/ui_style.md`.
 It is not encrypted, so do not put passwords in notes.
 
 ## Good to know
+- A project is a folder. A whole drive (such as `D:\`) cannot be a project.
 - Programs that rename the old file to a backup on every save (for example `.bak` files) can raise a match question.
 - Renames are recognised on NTFS drives. Network and USB (FAT/exFAT) drives may be unreliable.
 - Share is not built yet.

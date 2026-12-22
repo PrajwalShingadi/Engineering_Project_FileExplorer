@@ -34,7 +34,8 @@ public static class MailReader
             if (path.EndsWith(".msg", StringComparison.OrdinalIgnoreCase)) return Msg(bytes);
             if (path.EndsWith(".eml", StringComparison.OrdinalIgnoreCase)) return Eml(bytes);
         }
-        catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentOutOfRangeException or OverflowException)
+        // A mail comes from outside, so whatever goes wrong inside it ends as this message and the details can be typed.
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             throw new ArgumentException("This mail file could not be read. Enter the details by hand.");
         }
@@ -89,7 +90,8 @@ public static class MailReader
         {
             Encoding encoding;
             try { encoding = Encoding.GetEncoding(m.Groups[1].Value.Split('*')[0]); }
-            catch (ArgumentException) { encoding = Encoding.UTF8; }
+            // .NET refuses some old ones, such as UTF-7, in its own way: those are read as plain text too.
+            catch (Exception e) when (e is ArgumentException or NotSupportedException) { encoding = Encoding.UTF8; }
             var data = m.Groups[3].Value;
             try
             {

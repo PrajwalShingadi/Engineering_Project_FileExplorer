@@ -145,6 +145,9 @@ public sealed class ScanService(SqliteConnection db, TimelineService timeline, P
         });
     }
 
+    /// <summary>Whether the app is moving files of this project about right now. Use only while holding FileGate.</summary>
+    internal bool Held(long projectId) => _held.GetValueOrDefault(projectId) > 0;
+
     private sealed class Release(Action release) : IDisposable
     {
         private Action? _release = release;
