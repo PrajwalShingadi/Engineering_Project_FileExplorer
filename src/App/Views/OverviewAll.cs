@@ -240,7 +240,7 @@ public sealed partial class OverviewView
             var spark = new Sparkline
             {
                 Start = Parts.At(start), End = Parts.At(end), Today = Parts.At(today), Behind = tone == PlanTone.Behind, PlannedToday = p.Planned,
-                Planned = curve.Select(c => new PlanPoint(Parts.At(c.Date), c.Percent)).ToList(),
+                Planned = ChartService.Steps(curve, end).Select(c => new PlanPoint(Parts.At(c.Date), c.Percent)).ToList(),
                 Done = history.Select(h => new PlanPoint(Parts.At(h.At), h.Percent)).ToList(),
                 Margin = new Thickness(0, 10, 0, 6), Caption = project.Name
             };

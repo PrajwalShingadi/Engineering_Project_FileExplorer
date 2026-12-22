@@ -89,6 +89,7 @@ public sealed class WatchService : IDisposable
         catch (Exception e)
         {
             if (_disposed) return;
+            ErrorLog.Write("Check of files", e);
             Failed?.Invoke(projectId, e);
             Request(projectId, _retry);
         }
@@ -104,7 +105,13 @@ public sealed class WatchService : IDisposable
             if (added || before != string.Join("\n", _tracker.Actions.MailProblems(projectId)))
                 Scanned?.Invoke(projectId, new ScanResult(false, true, false));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        // This runs on a timer's own thread, where anything not caught closes the app.
+        catch (Exception e)
+        {
+            if (_disposed) return;
+            ErrorLog.Write("Check for new mails", e);
+            Failed?.Invoke(projectId, e);
+        }
     }
 
     public void Dispose()

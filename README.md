@@ -185,6 +185,12 @@ The look is described in `docs/ui_style.md`.
 `%LOCALAPPDATA%\ProjectFileTracker\tracker.db`, with backups in the `backups` folder beside it.
 It is not encrypted, so do not put passwords in notes.
 
+A backup is made at every start. The newest five are kept, and one for each of the last 14 days you used the app.
+To go back to one: close the app, move `tracker.db` somewhere else (with `tracker.db-wal` and `tracker.db-shm`, if they
+are there), then copy the backup into the folder and name it `tracker.db`.
+
+If something goes wrong, `errors.log` in the same folder says what, with file names. Nothing is sent anywhere.
+
 ## Good to know
 - A project is a folder. A whole drive (such as `D:\`) cannot be a project.
 - Programs that rename the old file to a backup on every save (for example `.bak` files) can raise a match question.

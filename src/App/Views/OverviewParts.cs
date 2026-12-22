@@ -337,21 +337,6 @@ internal static class Parts
     /// <summary>"14:30": hours and minutes, as the time tile reads.</summary>
     public static string Clock(int minutes) => $"{minutes / 60}:{minutes % 60:00}";
 
-    /// <summary>The planned percent on a day, straight between the corners of the planned line.</summary>
-    public static double? PlannedAt(IReadOnlyList<ProjectFileTracker.Core.Services.PlanPoint> curve, DateOnly day)
-    {
-        if (curve.Count == 0) return null;
-        if (day <= curve[0].Date) return curve[0].Percent;
-        for (var i = 1; i < curve.Count; i++)
-        {
-            if (day > curve[i].Date) continue;
-            var (a, b) = (curve[i - 1], curve[i]);
-            var span = b.Date.DayNumber - a.Date.DayNumber;
-            return span <= 0 ? b.Percent : a.Percent + (b.Percent - a.Percent) * (day.DayNumber - a.Date.DayNumber) / span;
-        }
-        return curve[^1].Percent;
-    }
-
     /// <summary>A milestone's state on the charts, one to one from the schedule's.</summary>
     public static MilestoneMark Mark(MilestoneState state) => state switch
     {

@@ -123,7 +123,9 @@ public sealed class Installer
     public void RemoveFilesAfterExit()
     {
         var steps = AppFiles(Folder).Select(f => $"del /f /q \"{f}\"").Append($"rmdir \"{Folder}\""); // rmdir only removes an empty folder
-        Process.Start(new ProcessStartInfo("cmd.exe", "/d /c ping -n 3 127.0.0.1 >nul & " + string.Join(" & ", steps))
+        // Full paths, so that nothing of the same name in the temporary folder runs instead.
+        var system = Environment.SystemDirectory;
+        Process.Start(new ProcessStartInfo(Path.Combine(system, "cmd.exe"), $"/d /c {Path.Combine(system, "ping.exe")} -n 3 127.0.0.1 >nul & " + string.Join(" & ", steps))
         {
             CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath()
         });

@@ -286,7 +286,7 @@ public sealed class ProgressView : DockPanel, IProjectView, IAllProjects, ISelec
 
         var history = charts.ProgressHistory(project.Id, from, to, today).ToDictionary(h => h.Monday);
         var corners = charts.PlannedCurve(project.Id);
-        double PlannedBy(DateOnly day) => corners.LastOrDefault(c => c.Date <= day)?.Percent ?? 0;
+        double PlannedBy(DateOnly day) => ChartService.PlannedOn(corners, day);
         var weeks = new List<ProgressWeek>();
         for (var monday = TimeService.Monday(from); monday <= to; monday = monday.AddDays(7))
             weeks.Add(history.TryGetValue(monday, out var h)
@@ -640,7 +640,7 @@ public sealed class ProgressView : DockPanel, IProjectView, IAllProjects, ISelec
         {
             ChartHeight = 38, Start = Day(start), End = Day(end), Today = Day(today), PlannedToday = r.Planned,
             Behind = r.Planned is { } p0 && ChartText.PlanState(r.Percent, p0).Tone == PlanTone.Behind,
-            Planned = Steps(corners, end),
+            Planned = ChartService.Steps(corners, end).Select(c => new PlanPoint(Day(c.Date), c.Percent)).ToList(),
             Done = _session.Tracker.Charts.ProgressHistory(id, start, today, today).Select(h => new PlanPoint(Day(h.At), h.Percent)).ToList(),
             Caption = r.Name + ", progress against plan", Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
         };
@@ -696,19 +696,6 @@ public sealed class ProgressView : DockPanel, IProjectView, IAllProjects, ISelec
             Open(id);
         };
         return row;
-    }
-
-    /// <summary>The planned line as the plan counts it: each milestone's share comes due on its target date.</summary>
-    private static List<PlanPoint> Steps(List<Core.Services.PlanPoint> corners, DateOnly end)
-    {
-        var points = new List<PlanPoint>();
-        for (var i = 0; i < corners.Count; i++)
-        {
-            if (i > 0) points.Add(new PlanPoint(Day(corners[i].Date.AddDays(-1)), corners[i - 1].Percent));
-            points.Add(new PlanPoint(Day(corners[i].Date), corners[i].Percent));
-        }
-        if (corners.Count > 0 && corners[^1].Date < end) points.Add(new PlanPoint(Day(end), corners[^1].Percent));
-        return points;
     }
 
     /// <summary>Leaves out the trend, then the next milestone, then the state, when the table is too narrow for them.</summary>
