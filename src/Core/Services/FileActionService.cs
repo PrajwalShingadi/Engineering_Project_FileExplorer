@@ -175,43 +175,71 @@ public sealed class FileActionService(SqliteConnection db, TimelineService timel
             return false;
         }
 
-        var known = files.Files(projectId);
-        var places = known.Where(f => f.Status == ItemStatus.Present).Select(f => f.CurrentPath).ToHashSet(PathUtil.Comparer);
-        var fresh = onDisk.Where(f => !places.Contains(f)).ToList();
-        if (fresh.Count == 0) return false;
-        var identities = known.Select(f => new FileIdentity(f.VolumeSerial, f.FileId)).ToHashSet();
-        var added = false;
+        // The disk is read outside the file lock, so a new folder or a rename never waits for it.
+        var (places, identities) = Recorded(projectId);
+        var read = new List<(string Path, DiskItem Item, string? Sha)>();
+        foreach (var path in onDisk.Where(f => !places.Contains(f)))
+        {
+            DiskItem? item;
+            try { item = DiskReader.Read(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
+            {
+                problems.Add($"{Path.GetFileName(path)}: {e.Message}");
+                continue;
+            }
+            if (item is null || item.IsFolder || identities.Contains(item.Identity)) continue;
+            var sha = DiskReader.TryHash(item);
+            if (sha is null && !item.CloudOnly)
+            {
+                if (!DiskReader.Settled(item)) continue; // still being saved: the next look takes it
+                problems.Add($"{Path.GetFileName(path)}: it is open in another program, so its contents could not be read yet. It is shown anyway.");
+            }
+            read.Add((path, item, sha));
+        }
+        if (read.Count == 0) return false;
+
         lock (db.FileGate)
         {
-            foreach (var path in fresh)
+            // While the app is moving files about, nothing is recorded. The check asked for meanwhile comes back.
+            if (scans.Held(projectId)) return false;
+            // Ask again what is recorded: a full check or another look may have recorded these while the disk was read.
+            (places, identities) = Recorded(projectId);
+            var added = read.Where(x => !places.Contains(x.Path) && !identities.Contains(x.Item.Identity) && Unchanged(x.Item)).ToList();
+            if (added.Count == 0) return false;
+            db.NoteFileChange(projectId);
+            db.Transaction(() =>
             {
-                DiskItem? item;
-                try { item = DiskReader.Read(path); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
-                {
-                    problems.Add($"{Path.GetFileName(path)}: {e.Message}");
-                    continue;
-                }
-                if (item is null || item.IsFolder || identities.Contains(item.Identity)) continue;
-                var sha = DiskReader.TryHash(item);
-                if (sha is null && !item.CloudOnly)
-                {
-                    if (!DiskReader.Settled(item)) continue; // still being saved: the next look takes it
-                    problems.Add($"{Path.GetFileName(path)}: it is open in another program, so its contents could not be read yet. It is shown anyway.");
-                }
-                db.NoteFileChange(projectId);
-                db.Transaction(() =>
+                foreach (var (path, item, sha) in added)
                 {
                     var id = files.InsertFile(projectId, item, sha);
                     timeline.Detected(projectId, TargetType.File, id, EventKind.FileAdded, Path.GetFileName(path), "Added",
                         $"{path}\nWindows created: {Time.Show(item.CreatedUtc)}\nWindows last modified: {Time.Show(item.ModifiedUtc)}");
-                    files.RefreshParents(projectId);
-                    emails.Discover(projectId);
-                });
-                added = true;
-            }
+                }
+                // Once for the whole batch: both look at every record of the project.
+                files.RefreshParents(projectId);
+                emails.Discover(projectId);
+            });
+            return true;
         }
-        return added;
+    }
+
+    /// <summary>Where the recorded files are, and which files on disk they are.</summary>
+    private (HashSet<string> Places, HashSet<FileIdentity> Identities) Recorded(long projectId)
+    {
+        var known = files.Files(projectId);
+        return (known.Where(f => f.Status == ItemStatus.Present).Select(f => f.CurrentPath).ToHashSet(PathUtil.Comparer),
+            known.Select(f => new FileIdentity(f.VolumeSerial, f.FileId)).ToHashSet());
+    }
+
+    /// <summary>Whether a file read a moment ago is still the same file, in the same place.</summary>
+    private static bool Unchanged(DiskItem read)
+    {
+        try
+        {
+            return DiskReader.Read(read.Path) is { } now && now.Identity == read.Identity && now.Size == read.Size
+                && now.ModifiedUtc == read.ModifiedUtc;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception) { return false; }
     }
 
     /// <summary>How many files and folders on disk are recorded inside a folder.</summary>

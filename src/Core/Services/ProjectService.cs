@@ -112,6 +112,9 @@ public sealed class ProjectService(SqliteConnection db, TimelineService timeline
     }
 
     /// <summary>The name and folder of a new project, checked against the projects already there.</summary>
+    /// <summary>A whole drive holds the Recycle Bin and Windows' own folders, so it cannot be a project.</summary>
+    private const string WholeDrive = "A project cannot be a whole drive. Choose a folder on the drive.";
+
     private (string Name, string Root) CheckNew(string name, string rootPath)
     {
         name = name.Trim();
@@ -121,6 +124,7 @@ public sealed class ProjectService(SqliteConnection db, TimelineService timeline
         if (string.IsNullOrWhiteSpace(rootPath) || !Path.IsPathFullyQualified(rootPath.Trim()))
             throw new ArgumentException("Enter the full folder path, for example D:\\Projects\\MyProject.");
         var root = PathUtil.Normalize(rootPath.Trim());
+        if (PathUtil.IsDrive(root)) throw new ArgumentException(WholeDrive);
         foreach (var other in List())
             if (PathUtil.Same(other.RootPath, root) || PathUtil.IsUnder(root, other.RootPath) || PathUtil.IsUnder(other.RootPath, root))
                 throw new ArgumentException($"This folder overlaps with the project \"{other.Name}\".");
@@ -238,10 +242,12 @@ public sealed class ProjectService(SqliteConnection db, TimelineService timeline
     {
         var project = Get(projectId);
         newRoot = PathUtil.Normalize(newRoot);
+        if (PathUtil.IsDrive(newRoot)) throw new ArgumentException(WholeDrive);
         if (!Directory.Exists(newRoot)) throw new ArgumentException("That folder was not found.");
         if (List().Any(o => o.Id != projectId && (PathUtil.Same(o.RootPath, newRoot) || PathUtil.IsUnder(newRoot, o.RootPath) || PathUtil.IsUnder(o.RootPath, newRoot))))
             throw new ArgumentException("This folder overlaps with another project.");
-        string Moved(string path) => PathUtil.IsUnder(path, project.RootPath) ? newRoot + path[project.RootPath.Length..] : path;
+        string Moved(string path) => PathUtil.IsUnder(path, project.RootPath)
+            ? Path.Combine(newRoot, Path.GetRelativePath(project.RootPath, path)) : path;
         db.Transaction(() =>
         {
             db.Execute("UPDATE Project SET RootPath=? WHERE Id=?", newRoot, projectId);

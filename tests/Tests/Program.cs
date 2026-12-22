@@ -1102,6 +1102,55 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("Letters", w.T.Emails.EmailsFolder(w.Id)!.Name);
         Check.True(System.IO.File.Exists(w.P("Letters/one.eml")) && !Directory.Exists(w.P("Emails")), "nothing on disk is changed");
     }),
+    ("E5b A new mail is recorded once when a full check runs at the same moment", w =>
+    {
+        w.Scan();
+        Directory.CreateDirectory(w.P("Emails"));
+        w.Write("Emails/one.eml", "Subject: One\r\n\r\nbody");
+        System.IO.File.SetLastWriteTimeUtc(w.P("Emails/one.eml"), DateTime.UtcNow.AddMinutes(-5));
+        var look = new Thread(() => w.T.Actions.FindNewMails(w.Id));
+        lock (w.T.Db.FileGate)
+        {
+            look.Start();
+            Thread.Sleep(500); // the look has read the disk and waits to record
+            w.Scan();
+        }
+        look.Join();
+        w.Scan();
+        Check.Equal(1, w.T.Files.Files(w.Id).Count(f => f.FileName == "one.eml"));
+        Check.Equal(1, w.T.Emails.List(w.Id).Count);
+        Check.Equal(1, w.Events(EventKind.FileAdded).Count);
+    }),
+    ("E5c The new-mail look records nothing while the app is moving files", w =>
+    {
+        w.Scan();
+        Directory.CreateDirectory(w.P("Emails"));
+        w.Write("Emails/one.eml", "Subject: One\r\n\r\nbody");
+        using (w.T.Scans.Hold(w.Id)) Check.True(!w.T.Actions.FindNewMails(w.Id), "held");
+        Check.True(w.T.Actions.FindNewMails(w.Id), "recorded afterwards");
+        Check.Equal(1, w.T.Emails.List(w.Id).Count);
+    }),
+    ("E5d A mail header in a character set .NET cannot read still gives the other details", w =>
+    {
+        w.Scan();
+        Directory.CreateDirectory(w.P("Emails"));
+        w.Write("Emails/old.eml", "Subject: =?utf-7?Q?Cable_list?=\r\nFrom: a@example.com\r\n\r\nbody");
+        var mail = MailReader.Read(w.P("Emails/old.eml"));
+        Check.Equal("Cable list", mail.Subject);
+        Check.Equal("a@example.com", mail.From);
+    }),
+    ("P1 A whole drive cannot be a project, and everything on a drive is inside it", w =>
+    {
+        var drive = Path.GetPathRoot(w.Base)!;
+        Check.True(PathUtil.IsDrive(drive), "the drive");
+        Check.True(!PathUtil.IsDrive(w.Base), "a folder");
+        Check.True(PathUtil.IsUnder(w.Base, drive), "a folder is under its drive");
+        Check.True(!PathUtil.IsUnder(drive, drive), "a drive is not under itself");
+        Check.True(PathUtil.IsUnder(w.P("a"), w.Root), "a file is under its folder");
+        Check.True(!PathUtil.IsUnder(w.Root + "2", w.Root), "a neighbour with a longer name is not");
+        Check.Throws(() => w.T.Projects.AddExisting("Whole", drive));
+        Check.Throws(() => w.T.Projects.LocateRoot(w.Id, drive));
+    }),
     ("E5 New mails are recorded straight away without a full check; a moved mail is left to the check", w =>
     {
         w.Scan();
