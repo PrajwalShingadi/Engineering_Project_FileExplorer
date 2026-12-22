@@ -22,9 +22,8 @@ public sealed class SqliteConnection : IDisposable
 
     private static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? path)
     {
-        if (name != Lib) return IntPtr.Zero;
-        var file = OperatingSystem.IsWindows() ? "winsqlite3.dll" : "libsqlite3.so.0";
-        return NativeLibrary.Load(file, assembly, path);
+        if (name != Lib) return SystemLibraries.Load(name);
+        return OperatingSystem.IsWindows() ? SystemLibraries.Load("winsqlite3.dll") : NativeLibrary.Load("libsqlite3.so.0", assembly, path);
     }
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] static extern int sqlite3_open_v2(byte[] file, out IntPtr db, int flags, IntPtr vfs);

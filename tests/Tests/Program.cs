@@ -1102,6 +1102,99 @@ var tests = new List<(string Name, Action<World> Body)>
         Check.Equal("Letters", w.T.Emails.EmailsFolder(w.Id)!.Name);
         Check.True(System.IO.File.Exists(w.P("Letters/one.eml")) && !Directory.Exists(w.P("Emails")), "nothing on disk is changed");
     }),
+    ("M1 A tiny damaged .msg file is refused without using much memory", w =>
+    {
+        byte[] Outlook(int sectors)
+        {
+            var d = new byte[512 * (sectors + 1)];
+            BitConverter.GetBytes(0xE11AB1A1E011CFD0UL).CopyTo(d, 0);
+            d[0x1E] = 9; d[0x20] = 6;
+            for (var i = 0; i < 109; i++) BitConverter.GetBytes(0xFFFFFFFF).CopyTo(d, 0x4C + i * 4);
+            return d;
+        }
+        void U32(byte[] d, int at, uint value) => BitConverter.GetBytes(value).CopyTo(d, at);
+        void Refused(string name, byte[] bytes)
+        {
+            var path = w.P(name);
+            System.IO.File.WriteAllBytes(path, bytes);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Check.Throws(() => MailReader.Read(path));
+            Check.True(GC.GetAllocatedBytesForCurrentThread() - before < 5_000_000, name + " used too much memory");
+        }
+        // A list of table sectors that goes round in a circle.
+        var circle = Outlook(1);
+        U32(circle, 0x30, 0xFFFFFFFE); U32(circle, 0x3C, 0xFFFFFFFE); U32(circle, 0x44, 0);
+        Refused("circle.msg", circle);
+        // The same table sector listed many times.
+        var twice = Outlook(1);
+        U32(twice, 0x30, 0xFFFFFFFE); U32(twice, 0x3C, 0xFFFFFFFE); U32(twice, 0x44, 0xFFFFFFFE);
+        for (var i = 0; i < 109; i++) U32(twice, 0x4C + i * 4, 0);
+        Refused("twice.msg", twice);
+        // A chain of sectors that goes round in a circle.
+        var chain = Outlook(2);
+        U32(chain, 0x30, 1); U32(chain, 0x3C, 0xFFFFFFFE); U32(chain, 0x44, 0xFFFFFFFE); U32(chain, 0x4C, 0);
+        U32(chain, 512, 0xFFFFFFFD); U32(chain, 516, 1);
+        Refused("chain.msg", chain);
+    }),
+    ("L1 What goes wrong is written once to a small file beside the data", w =>
+    {
+        var folder = Path.Combine(w.Base, "log");
+        ErrorLog.Start(folder);
+        try
+        {
+            var problem = new InvalidOperationException("something broke");
+            ErrorLog.Write("Check of files", problem);
+            ErrorLog.Write("Check of files", problem);
+            var file = Path.Combine(folder, ErrorLog.FileName);
+            var text = System.IO.File.ReadAllText(file);
+            Check.Equal(1, text.Split("something broke").Length - 1);
+            Check.True(text.Contains("Check of files"), "says what was being done");
+            System.IO.File.AppendAllText(file, new string('x', 600_000));
+            ErrorLog.Write("Backup", problem);
+            Check.True(System.IO.File.Exists(Path.Combine(folder, ErrorLog.OldFileName)), "the full file is set aside");
+            Check.True(new FileInfo(file).Length < 10_000, "a new file starts");
+        }
+        finally { ErrorLog.Start(null); }
+    }),
+    ("B1 Backups keep the newest few and one for each of the last days", w =>
+    {
+        var folder = Path.Combine(w.Base, "db", "backups");
+        Directory.CreateDirectory(folder);
+        string Copy(string name)
+        {
+            var path = Path.Combine(folder, name);
+            System.IO.File.WriteAllText(path, "old");
+            return path;
+        }
+        var days = Enumerable.Range(1, 19).Select(d => Copy($"tracker-202001{d:00}-120000-000.db")).ToList();
+        var busy = Enumerable.Range(0, 16).Select(i => Copy($"tracker-20200120-1200{i:00}-000.db")).ToList();
+        var own = Copy("tracker-before-the-move.db");
+        var now = BackupService.Backup(w.T);
+        Check.True(System.IO.File.Exists(now), "the new copy");
+        Check.Equal(4, busy.Count(System.IO.File.Exists)); // the newest five are the new one and four of these
+        Check.True(System.IO.File.Exists(busy[^1]), "the last copy of that day");
+        // Fourteen days: today, 20 January, and 19 back to 8 January.
+        Check.Equal(12, days.Count(System.IO.File.Exists));
+        Check.True(System.IO.File.Exists(days[7]) && !System.IO.File.Exists(days[6]), "back to 8 January");
+        Check.True(System.IO.File.Exists(own), "a file the app did not make stays");
+    }),
+    ("P2 The planned line rises on each target date, as behind and ahead are worked out", w =>
+    {
+        var (a, b, c) = (new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1), new DateOnly(2026, 3, 1));
+        var curve = new List<PlanPoint> { new(a, 0), new(b, 40), new(c, 100) };
+        Check.Equal(0d, ChartService.PlannedOn(curve, b.AddDays(-1)));
+        Check.Equal(40d, ChartService.PlannedOn(curve, b));
+        Check.Equal(100d, ChartService.PlannedOn(curve, c.AddDays(30)));
+        var points = ChartService.Steps(curve, c.AddDays(10));
+        Check.Equal(6, points.Count);
+        Check.True(points[1] == new PlanPoint(b.AddDays(-1), 0) && points[2] == new PlanPoint(b, 40), "flat, then up");
+        Check.True(points[^1] == new PlanPoint(c.AddDays(10), 100), "carried to the end");
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        w.AddedOn(today.AddDays(-30));
+        w.T.Milestones.Add(w.Id, "One", 30, today.AddDays(-3));
+        w.T.Milestones.Add(w.Id, "Two", 70, today.AddDays(40));
+        Check.Equal(w.T.Milestones.Progress(w.Id, today).Planned!.Value, ChartService.PlannedOn(w.T.Charts.PlannedCurve(w.Id), today));
+    }),
     ("E5b A new mail is recorded once when a full check runs at the same moment", w =>
     {
         w.Scan();

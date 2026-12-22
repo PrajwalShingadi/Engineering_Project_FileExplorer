@@ -15,6 +15,10 @@ public static class Program
         app.Resources = (ResourceDictionary)Application.LoadComponent(
             new Uri("/ProjectFileTracker;component/Theme.xaml", UriKind.Relative));
         Themes.Start(ThemeChoice.Windows);
+        // What goes wrong is written to a small file beside the database.
+        ErrorLog.Start(Path.GetDirectoryName(Tracker.DefaultDatabaseFile));
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) ErrorLog.Write("The app stopped", x); };
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, e) => ErrorLog.Write("Background work", e.Exception);
         app.DispatcherUnhandledException += (_, e) => { Ui.Error(e.Exception); e.Handled = true; };
 
         var installer = new Installer();
@@ -43,7 +47,11 @@ public static class Program
             Themes.Choose(tracker.Theme);
             string? backupProblem = null;
             try { BackupService.Backup(tracker); }
-            catch (Exception e) { backupProblem = "Backup failed: " + e.Message; }
+            catch (Exception e)
+            {
+                ErrorLog.Write("Backup", e);
+                backupProblem = "Backup failed: " + e.Message;
+            }
             using var watch = new WatchService(tracker);
             app.Run(new MainWindow(tracker, watch, backupProblem));
         }

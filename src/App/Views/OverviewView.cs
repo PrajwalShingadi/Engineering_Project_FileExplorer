@@ -256,7 +256,7 @@ public sealed partial class OverviewView : DockPanel, IProjectView, IAllProjects
         {
             var known = history.TryGetValue(monday, out var h);
             var at = known ? h!.At : monday.AddDays(6);
-            weeks.Add(new ProgressWeek(Parts.At(monday), Parts.PlannedAt(_curve, at) ?? 0, known ? h!.Percent : null));
+            weeks.Add(new ProgressWeek(Parts.At(monday), ChartService.PlannedOn(_curve, at), known ? h!.Percent : null));
         }
         return weeks;
     }
