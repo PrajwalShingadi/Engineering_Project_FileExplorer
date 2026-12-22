@@ -11,18 +11,20 @@ cover V2, the mind map, and the file toolbar).
 ## Build and test
 - C# on .NET 10, WPF. UI is written in C# code, with one `src/App/Theme.xaml`. SQLite is called directly from
   winsqlite3.dll. **No NuGet packages.** Do not add one.
-- `dotnet run --project tests/Tests` runs the logic tests (92 now). They run on Windows and Linux.
+- `dotnet run --project tests/Tests` runs the logic tests (93 now). They run on Windows and Linux.
 - `build.cmd` runs the tests and builds `publish\ProjectFileTracker.exe` (Windows only). Starting that copy offers to install
   the app for the current user (`src/App/Installer.cs`: Start menu, Settings Apps entry, no admin). `--no-setup` skips it.
 - `dotnet run --project tests/Screens -c Release -- screens` opens every screen on Windows, saves a picture of each
   into `screens/`, checks the layout and uses the toolbar for real. `-- freeze-screens freeze` checks that the window
   stays responsive. GitHub Actions (`.github/workflows/windows-build.yml`) runs all of this on every push to `v2`.
 - Work is on branch `v2`. `main` and `v1` are older.
-- **Version:** set once in `Directory.Build.props` (now 3.4) and shown in the window title. Raise it by 0.1 with
+- **Version:** set once in `Directory.Build.props` (now 3.5) and shown in the window title. Raise it by 0.1 with
   every change merged into `v2` (2.2, 2.3, ...) and add a short entry to `CHANGELOG.md`.
 
 ## Layout
 - `src/Core`: all logic, no WPF. Small services in `src/Core/Services`. All file matching is in one class.
+  The window's thread reads on a second, read-only database connection while a save runs
+  (`SqliteConnection.ReadWithoutWaiting`), so do not write to the database when a screen only shows something.
 - `src/App`: WPF. The look is in `docs/ui_style.md` (the "Instrument" look; the plan behind it is `docs/ui_plan.md`):
   every colour is a key in Theme.xaml with a light and a dark value, and `Themes.cs` switches them. Never write a
   colour in a screen's code. Fonts that come with the app (Geist, Geist Mono; SIL Open Font License) are in

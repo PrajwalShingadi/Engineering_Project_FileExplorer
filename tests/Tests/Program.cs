@@ -1195,6 +1195,42 @@ var tests = new List<(string Name, Action<World> Body)>
         w.T.Milestones.Add(w.Id, "Two", 70, today.AddDays(40));
         Check.Equal(w.T.Milestones.Progress(w.Id, today).Planned!.Value, ChartService.PlannedOn(w.T.Charts.PlannedCurve(w.Id), today));
     }),
+    ("Q1 A read by the window never waits for a save running elsewhere", w =>
+    {
+        var db = w.T.Db;
+        db.ReadWithoutWaiting(); // this test's thread stands for the window's thread
+        var before = w.T.Projects.Get(w.Id).Name;
+        using var saving = new ManualResetEventSlim();
+        using var finish = new ManualResetEventSlim();
+        // A save that takes long, holding what the save of a check holds.
+        var check = new Thread(() =>
+        {
+            lock (db.FileGate)
+                db.Transaction(() =>
+                {
+                    db.Execute("UPDATE Project SET Name=? WHERE Id=?", "Saved meanwhile", w.Id);
+                    saving.Set();
+                    finish.Wait(TimeSpan.FromSeconds(15));
+                });
+        });
+        check.Start();
+        saving.Wait();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var during = w.T.Projects.Get(w.Id).Name;
+        var waited = clock.ElapsedMilliseconds;
+        finish.Set();
+        check.Join();
+        Check.True(waited < 5000, "the read waited for the save: " + waited + " ms");
+        Check.Equal(before, during); // what was last saved, nothing half done
+        Check.Equal("Saved meanwhile", w.T.Projects.Get(w.Id).Name);
+        // A read that is part of the window's own change sees that change.
+        db.Transaction(() =>
+        {
+            db.Execute("UPDATE Project SET Name=? WHERE Id=?", "Own change", w.Id);
+            Check.Equal("Own change", w.T.Projects.Get(w.Id).Name);
+        });
+        Check.Equal("Own change", w.T.Projects.Get(w.Id).Name);
+    }),
     ("E5b A new mail is recorded once when a full check runs at the same moment", w =>
     {
         w.Scan();
