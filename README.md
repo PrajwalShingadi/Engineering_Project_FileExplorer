@@ -1,4 +1,4 @@
-<img src="docs/images/logo.png" width="96" height="96" alt="The app's icon: a folder with a small map on it">
+<img src="docs/images/logo.png" width="96" height="96" alt="The app's icon: a dark glass folder with orange steps glowing through it">
 
 # Project File Tracker
 

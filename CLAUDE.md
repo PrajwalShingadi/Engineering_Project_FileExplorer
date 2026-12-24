@@ -24,7 +24,8 @@ cover V2, the mind map, and the file toolbar).
 - Pictures and films for the front page and for posts: run the Windows check by hand with `pictures` or `films` on.
   They show the real app with made-up projects (`tests/Screens/Showcase.cs`, `Film.cs`). `tools/shots.sh` starts the run and
   unpacks the result, `tools/film.py` joins the shots into 15 to 20 second videos. Dark first, light with `-light`.
-- The icon is `src/App/App.ico`, drawn by `tools/icon.mjs` (every size from 16 to 256). Change the script, not the file.
+- The icon is `src/App/App.ico`, drawn by `tools/icon.py` (every size from 16 to 256; the user chose it on 24 December 2026).
+  Change the script, not the file.
 - Work is on branch `v2`. `main` and `v1` are older.
 - **Version:** set once in `Directory.Build.props` (now 3.8) and shown in the window title. Raise it by 0.1 with
   every change merged into `v2` (2.2, 2.3, ...) and add a short entry to `CHANGELOG.md`.
