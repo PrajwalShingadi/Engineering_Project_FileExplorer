@@ -514,7 +514,7 @@ def progress(shots):
     v.point(11.0, 1500, 1000, 0.5)
     v.voice = [(0.15, "Is the project on plan? One line tells you."), (2.8, "Solid is done. Dashed is the plan."),
                (5.5, "Tick off a task, and the line moves."), (9.9, "Milestone reached. Eighty percent."), (12.5, "And nothing is late any more."),
-               (15.6, "Project File Tracker. Know, before the meeting.")]
+               (15.6, "Project File Tracker. So you know, before the meeting.")]
     return v
 
 
