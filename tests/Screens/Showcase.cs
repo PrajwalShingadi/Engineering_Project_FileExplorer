@@ -43,6 +43,13 @@ internal static class Showcase
         box.Choose(project.Id);
         Program.Pump();
         Program.Call(window, "ShowPlaces", false);
+        // The mails have their own tab: with their folders closed, the whole project fits on the map.
+        var canvas = Program.Find<MapCanvas>(window).First();
+        foreach (var name in new[] { "Customer to us", "Us to customer", "Vendors", "Site photos" })
+        {
+            Program.Call(map, "Click", canvas.Map.Nodes.FindIndex(n => n.Branch.Entry.IsFolder && n.Branch.Entry.Name == name), 1, true);
+            Program.Pump(200);
+        }
         var schedule = tracker.Files.Files(project.Id).First(f => f.FileName == "Cable schedule rev C.xlsx");
         map.Select(new MapKey(project.Id, TargetType.File, schedule.Id));
         Program.Pump(1200);
@@ -52,6 +59,15 @@ internal static class Showcase
             tabs.SelectedIndex = tab;
             Program.Pump(900);
             if (tab == 3 && ((TabItem)tabs.SelectedItem).Tag is TasksView tasks) tasks.Select(tracker.Time.Running()!.TaskId!.Value);
+            if (tab == 2 && ((TabItem)tabs.SelectedItem).Tag is EmailsView mails)
+            {
+                mails.Select(tracker.Emails.List(project.Id).First(m => m.Title.Contains("rev B - approved")).Id);
+                Program.Pump(300);
+                // The timeline from the mail before it, not from the first one.
+                Program.Field<ScrollViewer>(mails, "_scroll").ScrollToHorizontalOffset(4.5 * 250);
+            }
+            if (tab == 4 && ((TabItem)tabs.SelectedItem).Tag is ProgressView progress)
+                progress.Select(tracker.Milestones.List(project.Id).First(m => m.Name == "Factory test").Id);
             Program.Pump(600);
             Save(window, Path.Combine(output, name + ".png"));
         }
@@ -98,23 +114,28 @@ internal static class Showcase
         var makers = t.Emails.AddSection(p.Id, "Vendors");
         put("Inputs/Technical specification rev C.pdf", 2_410, 80);
         put("Inputs/Single line diagram.pdf", 840, 78);
+        put("Inputs/Load list.xlsx", 58, 74);
+        put("Inputs/Site photos/Bay 1.jpg", 1_310, 70);
+        put("Inputs/Site photos/Bay 2.jpg", 1_270, 70);
+        put("Inputs/Site photos/Cable trench.jpg", 1_420, 70);
         put("Outputs/Cable schedule rev C.xlsx", 96, 2);
+        put("Outputs/Control wiring diagram.dwg", 1_150, 1);
         put("Outputs/Panel layout rev B.dwg", 1_730, 9);
         put("Outputs/Protection study.docx", 610, 16);
         put("Q&A/Query log.xlsx", 44, 5);
         put("Notes/Kick-off minutes.docx", 38, 76);
 
-        var mails = new (string File, long Section, EmailDirection Direction, int Ago, int Reply, string Person)[]
+        var mails = new (string File, long Section, EmailDirection Direction, int Ago, int Reply, string Person, string Note)[]
         {
-            ("Specification rev C for review", from.Id, EmailDirection.Received, 70, -1, customer),
-            ("RE Specification rev C for review", to.Id, EmailDirection.Sent, 66, 0, us),
-            ("Panel layout rev A", to.Id, EmailDirection.Sent, 45, -1, us),
-            ("RE Panel layout rev A - comments", from.Id, EmailDirection.Received, 38, 2, customer),
-            ("Relay settings template", makers.Id, EmailDirection.Received, 30, -1, vendor),
-            ("Panel layout rev B", to.Id, EmailDirection.Sent, 9, 3, us),
-            ("RE Panel layout rev B - approved", from.Id, EmailDirection.Received, 6, 5, customer),
-            ("Cable schedule rev C", to.Id, EmailDirection.Sent, 2, -1, us),
-            ("RE Cable schedule rev C - one question", from.Id, EmailDirection.Received, 1, 7, customer)
+            ("Specification rev C for review", from.Id, EmailDirection.Received, 70, -1, customer, "Section 7 is new: earthing of the control room."),
+            ("RE Specification rev C for review", to.Id, EmailDirection.Sent, 66, 0, us, "Accepted, with two questions on section 7."),
+            ("Panel layout rev A", to.Id, EmailDirection.Sent, 45, -1, us, "First issue, for comments."),
+            ("RE Panel layout rev A - comments", from.Id, EmailDirection.Received, 38, 2, customer, "Move the terminal strip to the left side."),
+            ("Relay settings template", makers.Id, EmailDirection.Received, 30, -1, vendor, "Use this file for all three feeders."),
+            ("Panel layout rev B", to.Id, EmailDirection.Sent, 9, 3, us, "Terminal strip moved. All comments are closed."),
+            ("RE Panel layout rev B - approved", from.Id, EmailDirection.Received, 6, 5, customer, "Approved. The factory can start the panels."),
+            ("Cable schedule rev C", to.Id, EmailDirection.Sent, 2, -1, us, "Route lengths added for every cable."),
+            ("RE Cable schedule rev C - one question", from.Id, EmailDirection.Received, 1, 7, customer, "They ask about spare cores. Answer on Monday.")
         };
         foreach (var m in mails)
         {
@@ -131,6 +152,7 @@ internal static class Showcase
             var mail = t.Emails.List(p.Id).First(e => t.Files.Files(p.Id).First(f => f.Id == e.TrackedFileId).FileName == m.File + ".eml");
             t.Emails.SetDetails(mail.Id, m.Direction, Day(m.Ago), m.Section, m.Reply < 0 ? null : ids[m.Reply], Subject(m.File), m.Person,
                 m.Direction == EmailDirection.Sent ? customer : us);
+            t.Notes.Add(p.Id, TargetType.Email, mail.Id, m.Note);
             ids.Add(mail.Id);
         }
 
@@ -139,7 +161,6 @@ internal static class Showcase
         t.Notes.Add(p.Id, TargetType.File, schedule.Id, "Route lengths added for every cable, as asked on the call.");
         t.Notes.Add(p.Id, TargetType.File, schedule.Id, "Rows 40 to 52 wait for the new trench drawing.");
         t.Notes.Add(p.Id, TargetType.File, Named("Panel layout rev B.dwg").Id, "Approved by the customer. Issue it for manufacture.");
-        t.Notes.Add(p.Id, TargetType.Email, ids[^1], "Answer on Monday: they ask about spare cores.");
 
         var inputs = Milestone(t, p, "Inputs frozen", 15, 63, 62);
         var design = Milestone(t, p, "Design approved", 35, 14, 6);
@@ -160,7 +181,7 @@ internal static class Showcase
         Open(t, p, site, "As-built drawings", 55, WorkStatus.NotStarted, "Site");
         t.Dates.Add(p.Id, "Contract signed", Day(83));
 
-        Hours(t, p, new[] { "Control wiring diagram", "Cable schedule", "Protection study", "Panel layout, revision B" }, new[] { 210, 165, 240, 185, 150 });
+        Hours(t, p, new[] { "Control wiring diagram", "Write the factory test plan", "Cable schedule", "Protection study", "Panel layout, revision B" }, new[] { 210, 165, 240, 180, 150 });
         t.Time.Start(wiring.Id, DateTime.UtcNow.AddMinutes(-47));
         return p;
     }
@@ -214,6 +235,7 @@ internal static class Showcase
         return (p, (relative, kb, days, text) =>
         {
             var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             // Different contents in every file: two equal ones would be offered as a match.
             var bytes = new byte[kb * 1024];
             random.NextBytes(bytes);
@@ -247,8 +269,11 @@ internal static class Showcase
         {
             var day = Day(ago);
             if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
-            var title = titles[ago / 4 % titles.Length];
-            t.Time.Log(tasks.First(x => x.Title == title).Id, null, "", day, minutes[ago % minutes.Length]);
+            // Two tasks a day: the one of these days, and the one of the days before.
+            var all = minutes[ago % minutes.Length];
+            var first = (int)Math.Round(all * 0.65 / 15) * 15;
+            foreach (var (n, spent) in new[] { (ago / 3, first), (ago / 3 + 1, all - first) })
+                t.Time.Log(tasks.First(x => x.Title == titles[n % titles.Length]).Id, null, "", day, spent);
         }
     }
 }
