@@ -5,6 +5,7 @@ Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
 ## 3.8 (24 December 2026)
 - The front page says who maintains the code: one person, no pull requests, ideas and problems as issues.
+- A Sponsor button on the GitHub page, for people who want to support the app.
 
 ## 3.7 (24 December 2026)
 - **The front page on GitHub moves.** It opens with a short film of the app, and the pictures are in dark mode.
