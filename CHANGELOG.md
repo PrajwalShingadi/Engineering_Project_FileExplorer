@@ -4,6 +4,7 @@ The version is set once, in `Directory.Build.props`, and shown in the window tit
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
 ## 3.8 (24 December 2026)
+- The app has its own icon, in the Start menu, on the taskbar, on the desktop and in Settings: a folder with a small map on it.
 - The front page says who maintains the code: one person, no pull requests, ideas and problems as issues.
 - A Sponsor button on the GitHub page, for people who want to support the app.
 

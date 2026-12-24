@@ -7,6 +7,8 @@
     <AssemblyName>ProjectFileTracker</AssemblyName>
     <RootNamespace>ProjectFileTracker.Desktop</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Drawn by tools/icon.mjs. Windows, the shortcuts and every window take it from the program file. -->
+    <ApplicationIcon>App.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <!-- Fonts that come with the app (SIL Open Font License, see Fonts/OFL-*.txt) -->

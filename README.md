@@ -1,3 +1,5 @@
+<img src="docs/images/logo.png" width="96" height="96" alt="The app's icon: a folder with a small map on it">
+
 # Project File Tracker
 
 **See an engineering project as a map: its folders, files, mails, tasks, progress and time, in one Windows app.**
