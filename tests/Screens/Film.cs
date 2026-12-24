@@ -224,17 +224,14 @@ internal static class Film
         {
             Bar();
             foreach (var r in ranges) Mark((string)r.Content, r);
+            Mark("export", Program.Find<Button>(sheet).First(b => b.IsVisible && Program.Find<TextBlock>(b).Any(t => t.Text.Contains("Export"))));
         }
         Shoot("week", Places);
-        foreach (var r in ranges.Skip(1))
-        {
-            r.IsChecked = true;
-            Shoot((string)r.Content, Places);
-        }
+        ranges[1].IsChecked = true;
+        Shoot("month", Places);
         var box = Program.Field<ProjectBar>(_window, "_projectBar");
         box.Choose(box.Projects.First(c => c.Text == "All projects").Value);
         Program.Pump();
-        Shoot("all year", Places);
         ranges[0].IsChecked = true;
         Shoot("all week", Places);
     }

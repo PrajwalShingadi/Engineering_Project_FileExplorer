@@ -181,7 +181,7 @@ internal static class Showcase
         var schedule = Named("Cable schedule rev C.xlsx");
         t.Notes.Add(p.Id, TargetType.File, schedule.Id, "Route lengths added for every cable, as asked on the call.");
         t.Notes.Add(p.Id, TargetType.File, schedule.Id, "Rows 40 to 52 wait for the new trench drawing.");
-        t.Notes.Add(p.Id, TargetType.File, Named("Panel layout rev B.dwg").Id, "Approved by the customer. Issue it for manufacture.");
+        t.Notes.Add(p.Id, TargetType.File, Named("Panel layout rev B.dwg").Id, "Approved. Ready for manufacture.");
 
         var inputs = Milestone(t, p, "Inputs frozen", 15, 63, 62);
         var design = Milestone(t, p, "Design approved", 35, 14, 6);
