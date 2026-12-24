@@ -15,7 +15,7 @@ the mail trail and the plan next to them. It runs on your PC only: no account, n
 - **Notes and history that stay with the file.** Rename or move a file, even in File Explorer, and the app
   recognises it. If it is not sure, it asks.
 - **Mails on a timeline.** Save mails from Outlook into the project. The app reads the subject, date and sender from
-  `.msg` and `.eml` files and shows what was sent, what was received and which mail answers which.
+  `.msg` and `.eml` files for you to check, and shows the exchange as a timeline: sent, received, and what answers what.
 - **Tasks, milestones and progress.** Milestones have a share and a date, so you see how far the project is and
   whether it is ahead or behind.
 - **Time.** Start a timer on a task or log hours by hand. See your week, month or year, and export it to Excel.
@@ -43,8 +43,8 @@ the mail trail and the plan next to them. It runs on your PC only: no account, n
 The app is not signed yet, so Windows may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 If you would rather not, build it yourself: install the .NET 10 SDK and double-click `build.cmd`.
 
-**Try it on a project you already have:** choose **Open existing project folder…**. Nothing on disk is created,
-copied or changed.
+**Try it on a project you already have:** choose **New → Existing project folder…**. Nothing on disk is
+created, copied or changed.
 
 ## Tell me what is missing
 Found a problem, or does it not fit how you work? [Open an issue](https://github.com/PrajwalShingadi/Engineering_Project_FileExplorer/issues).

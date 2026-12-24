@@ -67,7 +67,11 @@ internal static class Showcase
                 Program.Field<ScrollViewer>(mails, "_scroll").ScrollToHorizontalOffset(4.5 * 250);
             }
             if (tab == 4 && ((TabItem)tabs.SelectedItem).Tag is ProgressView progress)
+            {
                 progress.Select(tracker.Milestones.List(project.Id).First(m => m.Name == "Factory test").Id);
+                Program.Pump(300);
+                Program.Find<ScrollViewer>(progress).First().ScrollToTop();
+            }
             Program.Pump(600);
             Save(window, Path.Combine(output, name + ".png"));
         }
