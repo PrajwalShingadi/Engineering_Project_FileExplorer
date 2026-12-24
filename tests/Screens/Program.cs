@@ -1219,6 +1219,10 @@ public static class Program
             if ((mail.Direction == EmailDirection.Sent) != (row == 0))
                 Problems.Add($"Mail timeline: {mail.Title} ({mail.Direction}) is on the wrong side of the line.");
         }
+        // Where the two scroll bars meet, Windows paints a square that cuts the round corner of the card.
+        var scroll = Field<ScrollViewer>(view, "_scroll");
+        if (scroll.Template.FindName("Corner", scroll) is not System.Windows.Shapes.Shape corner) Console.WriteLine("MAILS    no corner between the scroll bars");
+        else if (corner.Fill != Brushes.Transparent) Problems.Add("Mail timeline: the square between the scroll bars is painted over the corner of the card.");
         var sent = mails.First(m => m.Direction == EmailDirection.Sent);
         view.Select(sent.Id);
         Pump();

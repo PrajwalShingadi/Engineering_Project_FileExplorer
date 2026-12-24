@@ -514,10 +514,10 @@ public sealed partial class MapView : Grid
 {
     private readonly Session _session;
     private readonly MapCanvas _canvas = new();
-    private readonly ScrollViewer _scroll = new()
+    private readonly ScrollViewer _scroll = Ui.ClearCorner(new ScrollViewer
     {
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false
-    };
+    });
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly HashSet<long> _open = new();
     private readonly FoldState _fold = new();
