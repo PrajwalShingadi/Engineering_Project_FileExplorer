@@ -1,8 +1,10 @@
-"""Joins the shots of tests/Screens/Film.cs into short videos (1920 x 1080, no sound).
+"""Joins the shots of tests/Screens/Film.cs into short videos.
 
     python3 tools/film.py <folder with the shots and marks.txt> <folder for the videos> [film ...]
+    SIZE=2 python3 tools/film.py ...                    3840 x 2160 in place of 1920 x 1080
+    VOICE=<folder> SPEAKER=bm_george python3 ...        with a voice: the folder holds kokoro.onnx and voices.bin
 
-Needs Pillow, numpy and ffmpeg. Everything on screen is the real app with made-up projects; only the pointer, the
+Needs Pillow, numpy and ffmpeg; for the voice also kokoro-onnx (the Kokoro voices, Apache 2.0, made on this machine). Everything on screen is the real app with made-up projects; only the pointer, the
 captions, the "In File Explorer" card and the first and last cards are drawn here. Places are in the app's own pixels
 (1440 x 921), as printed by Film.cs, so a moved button is found again by itself.
 """
@@ -16,15 +18,16 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, "..", "src", "App", "Fonts")
-W, H, FPS = 1920, 1080, 30
-VIEW = (60, 156, 1800, 900)  # where the app shows: left, top, width, height
+Z = int(os.environ.get("SIZE", "1"))  # every place and size below is for 1920 x 1080, times this
+W, H, FPS = 1920 * Z, 1080 * Z, 30
+VIEW = (60 * Z, 156 * Z, 1800 * Z, 900 * Z)  # where the app shows: left, top, width, height
 CANVAS, SURFACE, LINE, INK, MUTED, FAINT, ACCENT = "#0A0A0B", "#131315", "#2A2A2F", "#F4F4F5", "#A1A1A8", "#7C7C85", "#FF5B1F"
 ADDRESS = "github.com/PrajwalShingadi/Engineering_Project_FileExplorer"
 
 
 def font(size, weight="SemiBold", mono=False):
     family = "GeistMono" if mono else "Geist"
-    return ImageFont.truetype(os.path.join(FONTS, family, f"{family}-{weight}.ttf"), size)
+    return ImageFont.truetype(os.path.join(FONTS, family, f"{family}-{weight}.ttf"), size * Z)
 
 
 def ease(x):
@@ -53,18 +56,8 @@ def squircle(size, box, radius, fill, sharp=4):
 
 
 def logo(size):
-    s = size * 4
-    picture = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    picture.paste(Image.new("RGBA", (s, s), INK), (0, 0), squircle((s, s), (0, 0, s, s), s * 0.36, 255, 1))
-    draw = ImageDraw.Draw(picture)
-    u = s / 34
-    stroke = max(1, round(1.5 * u))
-    body = [(10, 23.2), (10, 11.6), (15.2, 11.6), (17, 13.8), (24, 13.8), (24, 23.2), (10, 23.2), (10, 17)]
-    draw.line([(x * u, y * u) for x, y in body], fill="#0C0C0E", width=stroke, joint="curve")
-    draw.line([(10 * u, 17 * u), (24 * u, 17 * u)], fill="#0C0C0E", width=stroke)
-    dot = squircle((s, s), (22.6 * u, 5.2 * u, 6.6 * u, 6.6 * u), 2.4 * u, 255, 1)
-    picture.paste(Image.new("RGBA", (s, s), ACCENT), (0, 0), dot)
-    return picture.resize((size, size), Image.LANCZOS)
+    """The app's icon."""
+    return Image.open(os.path.join(HERE, "..", "docs", "images", "logo.png")).convert("RGBA").resize((size * Z, size * Z), Image.LANCZOS)
 
 
 class Shots:
@@ -72,6 +65,7 @@ class Shots:
 
     def __init__(self, folder, film):
         self.folder, self.film, self.names, self.pictures, self.places = folder, film, [], [], {}
+        self.sharp = 1  # how many picture points there are to one of the app's own
         now = None
         for line in open(os.path.join(folder, "marks.txt"), encoding="utf-8"):
             kind, _, rest = line.rstrip("\n").partition(" ")
@@ -85,6 +79,7 @@ class Shots:
                     now.paste(Image.open(os.path.join(folder, f"{film}.{part[1]}.png")).convert("RGB"), (x, y))
                 self.names.append(part[2])
                 self.pictures.append(now)
+                self.sharp = round(full_w / 1440)
             elif kind == "MARK":
                 self.places.setdefault(part[2], []).append((int(part[1]), tuple(map(float, part[3:7]))))
 
@@ -102,11 +97,11 @@ class Video:
     def __init__(self, shots):
         self.shots = shots
         self.screens, self.cameras, self.points, self.clicks = [], [], [], []
-        self.captions, self.cards, self.glide, self.titles = [], [], None, []
+        self.captions, self.cards, self.glide, self.titles, self.voice = [], [], None, [], []
         self.length = 0.0
         self.back = self.backdrop()
-        self.mask = squircle(VIEW[2:], (0, 0, *VIEW[2:]), 34, 255, 2)
-        rim = np.asarray(self.mask, np.int16) - np.asarray(squircle(VIEW[2:], (2, 2, VIEW[2] - 4, VIEW[3] - 4), 32, 255, 2), np.int16)
+        self.mask = squircle(VIEW[2:], (0, 0, *VIEW[2:]), 34 * Z, 255, 2)
+        rim = np.asarray(self.mask, np.int16) - np.asarray(squircle(VIEW[2:], (2 * Z, 2 * Z, VIEW[2] - 4 * Z, VIEW[3] - 4 * Z), 32 * Z, 255, 2), np.int16)
         self.rim = Image.fromarray(np.clip(rim, 0, 255).astype(np.uint8))
         self.kept = (None, None)
         self.texts = {}
@@ -136,16 +131,16 @@ class Video:
     def backdrop():
         back = Image.new("RGB", (W, H), CANVAS)
         draw = ImageDraw.Draw(back)
-        for x in range(30, W, 40):
-            for y in range(30, H, 40):
-                draw.ellipse((x - 1, y - 1, x + 1, y + 1), fill="#19191C")
+        for x in range(30 * Z, W, 40 * Z):
+            for y in range(30 * Z, H, 40 * Z):
+                draw.ellipse((x - Z, y - Z, x + Z, y + Z), fill="#19191C")
         return back
 
     def text(self, words, f, colour):
         key = (words, f.path, f.size, colour)
         if key not in self.texts:
             left, top, right, bottom = f.getbbox(words)
-            tile = Image.new("RGBA", (right + 8, f.size + f.size // 2), (0, 0, 0, 0))
+            tile = Image.new("RGBA", (right + 8 * Z, f.size + f.size // 2), (0, 0, 0, 0))
             ImageDraw.Draw(tile).text((2, 0), words, font=f, fill=colour)
             self.texts[key] = tile
         return self.texts[key]
@@ -192,7 +187,7 @@ class Video:
         return self.kept[1].copy(), self.box(cam)
 
     def box(self, cam):
-        full_w, full_h = (v / 2 for v in self.shots.pictures[0].size)
+        full_w, full_h = (v / self.shots.sharp for v in self.shots.pictures[0].size)
         x, y, w = cam
         w = min(w, full_w)
         h = w * VIEW[3] / VIEW[2]
@@ -205,19 +200,20 @@ class Video:
         picture = self.shots.pictures[shot]
         if glide is not None:
             picture = self.with_line(shot, glide)
-        return picture.resize(VIEW[2:], Image.LANCZOS, (left * 2, top * 2, (left + w) * 2, (top + h) * 2), reducing_gap=3.0)
+        k = self.shots.sharp
+        return picture.resize(VIEW[2:], Image.LANCZOS, (left * k, top * k, (left + w) * k, (top + h) * k), reducing_gap=3.0)
 
     def with_line(self, shot, offset):
         """The mail timeline, moved along: the real one, saved as one long picture."""
-        x, y, w, h = (round(v * 2) for v in self.shots.places["scroll"][0][1])
+        x, y, w, h = (round(v * self.shots.sharp) for v in self.shots.places["scroll"][0][1])
         line = Image.open(os.path.join(self.shots.folder, f"{self.shots.film}.line-{shot:03d}.png")) if (shot not in self.lines) else self.lines[shot]
         self.lines[shot] = line
         line.load()
         picture = self.shots.pictures[shot].copy()
-        start = round(offset * 2)
+        start = round(offset * self.shots.sharp)
         part = line.crop((start, 0, start + w, min(h, line.height)))
         edge = np.ones((part.height, part.width), np.float32)
-        soft = 60
+        soft = 30 * self.shots.sharp
         ramp = np.linspace(0, 1, soft, dtype=np.float32)
         if start > 0:
             edge[:, :soft] *= ramp
@@ -243,14 +239,14 @@ class Video:
         for at, cx, cy in self.clicks:
             if at <= t < at + 0.45:
                 k = (t - at) / 0.45
-                r = 12 + 46 * out(k)
-                ring = Image.new("RGBA", (160, 160), (0, 0, 0, 0))
-                ImageDraw.Draw(ring).ellipse((80 - r, 80 - r, 80 + r, 80 + r), outline=(255, 91, 31, int(255 * (1 - k))), width=5)
-                self.put(frame, ring, (cx - left) * scale - 80, (cy - top) * scale - 80)
+                r = (12 + 46 * out(k)) * Z
+                ring = Image.new("RGBA", (160 * Z, 160 * Z), (0, 0, 0, 0))
+                ImageDraw.Draw(ring).ellipse((80 * Z - r, 80 * Z - r, 80 * Z + r, 80 * Z + r), outline=(255, 91, 31, int(255 * (1 - k))), width=5 * Z)
+                self.put(frame, ring, (cx - left) * scale - 80 * Z, (cy - top) * scale - 80 * Z)
         press = 1 - 0.16 * max((1 - abs(t - at) / 0.12 for at, *_ in self.clicks if abs(t - at) < 0.12), default=0)
-        size = 50 * press
-        if -80 < px < VIEW[2] + 40 and -80 < py < VIEW[3] + 40:
-            self.put(frame, self.arrow(round(size)), px - 6, py - 4, shown)
+        size = 50 * Z * press
+        if -80 * Z < px < VIEW[2] + 40 * Z and -80 * Z < py < VIEW[3] + 40 * Z:
+            self.put(frame, self.arrow(round(size)), px - 6 * Z, py - 4 * Z, shown)
 
     def arrow(self, size):
         key = ("arrow", size)
@@ -274,13 +270,13 @@ class Video:
             if not start <= t < end:
                 continue
             leave = 1 - out((t - end + 0.2) / 0.2)
-            x = VIEW[0] + 4
-            self.put(frame, self.mark(20), x, 76, out((t - start) / 0.25) * leave)
-            x += 42
+            x = VIEW[0] + 4 * Z
+            self.put(frame, self.mark(20 * Z), x, 76 * Z, out((t - start) / 0.25) * leave)
+            x += 42 * Z
             for i, word in enumerate(words.split(" ")):
                 k = out((t - start - 0.05 * i) / 0.35)
                 tile = self.text(word, f, INK)
-                self.put(frame, tile, x, 50 + 22 * (1 - k), k * leave)
+                self.put(frame, tile, x, (50 + 22 * (1 - k)) * Z, k * leave)
                 x += f.getlength(word + " ")
 
     def mark(self, size):
@@ -294,10 +290,10 @@ class Video:
     def brand(self, frame, opacity):
         name = self.text("Project File Tracker", font(28, "Medium"), MUTED)
         x = VIEW[0] + VIEW[2] - name.width
-        self.put(frame, name, x, 74, opacity)
+        self.put(frame, name, x, 74 * Z, opacity)
         if "logo" not in self.texts:
             self.texts["logo"] = logo(46)
-        self.put(frame, self.texts["logo"], x - 62, 68, opacity)
+        self.put(frame, self.texts["logo"], x - 62 * Z, 68 * Z, opacity)
 
     def explorer(self, frame, t):
         """The card that says what happens outside the app, in File Explorer."""
@@ -306,12 +302,12 @@ class Video:
                 continue
             k = out((t - start) / 0.35) * (1 - out((t - end + 0.25) / 0.25))
             frame.paste(Image.blend(frame, Image.new("RGB", frame.size, CANVAS), 0.72 * k))
-            w, h = 1180, 250
+            w, h = 1180 * Z, 250 * Z
             card = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-            card.paste(Image.new("RGBA", (w, h), LINE), (0, 0), squircle((w, h), (0, 0, w, h), 40, 255, 2))
-            card.paste(Image.new("RGBA", (w, h), "#1B1B1F"), (0, 0), squircle((w, h), (2, 2, w - 4, h - 4), 38, 255, 2))
+            card.paste(Image.new("RGBA", (w, h), LINE), (0, 0), squircle((w, h), (0, 0, w, h), 40 * Z, 255, 2))
+            card.paste(Image.new("RGBA", (w, h), "#1B1B1F"), (0, 0), squircle((w, h), (2 * Z, 2 * Z, w - 4 * Z, h - 4 * Z), 38 * Z, 255, 2))
             draw = ImageDraw.Draw(card)
-            draw.text((56, 44), head, font=font(30, "Medium"), fill=MUTED)
+            draw.text((56 * Z, 44 * Z), head, font=font(30, "Medium"), fill=MUTED)
             typed = (t - start - 0.7) / max(0.2, end - start - 1.5)
             same = os.path.commonprefix([old, new])
             tail_old, tail_new = old[len(same):], new[len(same):]
@@ -320,13 +316,13 @@ class Video:
             else:
                 tail = tail_new[:round(len(tail_new) * min(1, (typed - 0.3) / 0.7))]
             f = font(44, "Medium", True)
-            draw.text((56, 122), same, font=f, fill=INK)
-            at = 56 + f.getlength(same)
-            draw.text((at, 122), tail, font=f, fill="#FFB599" if typed >= 0.3 else INK)
+            draw.text((56 * Z, 122 * Z), same, font=f, fill=INK)
+            at = 56 * Z + f.getlength(same)
+            draw.text((at, 122 * Z), tail, font=f, fill="#FFB599" if typed >= 0.3 else INK)
             if int(t * 2.4) % 2 == 0 or 0 < typed < 1:
-                caret = at + f.getlength(tail) + 4
-                draw.rectangle((caret, 124, caret + 4, 176), fill=ACCENT)
-            self.put(frame, card, (VIEW[2] - w) / 2, (VIEW[3] - h) / 2 + 30 * (1 - k), k)
+                caret = at + f.getlength(tail) + 4 * Z
+                draw.rectangle((caret, 124 * Z, caret + 4 * Z, 176 * Z), fill=ACCENT)
+            self.put(frame, card, (VIEW[2] - w) / 2, (VIEW[3] - h) / 2 + 30 * Z * (1 - k), k)
 
     def title(self, frame, t):
         for start, end, lines in self.titles:
@@ -334,27 +330,27 @@ class Video:
                 continue
             leave = 1 - out((t - end + 0.3) / 0.3)
             f = font(112)
-            y = H / 2 - len(lines) * 74 - 20
+            y = H / 2 - (len(lines) * 74 + 20) * Z
             at = start + 0.1
             for n, line in enumerate(lines):
-                x = 160
+                x = 160 * Z
                 for i, word in enumerate(line.split(" ")):
                     k = out((t - at - 0.07 * i) / 0.45)
-                    self.put(frame, self.text(word, f, INK if n == 0 else ACCENT), x, y + n * 148 + 44 * (1 - k) - 20 * (1 - leave), k * leave)
+                    self.put(frame, self.text(word, f, INK if n == 0 else ACCENT), x, y + (n * 148 + 44 * (1 - k) - 20 * (1 - leave)) * Z, k * leave)
                     x += f.getlength(word + " ")
                 at += 0.07 * len(line.split(" ")) + 0.35
 
     def ending(self, frame, t, start, words):
         k = out((t - start) / 0.5)
-        big = self.texts.setdefault("big", logo(132))
-        self.put(frame, big, 160, 300 + 30 * (1 - k), k)
+        big = self.texts.setdefault("big", logo(156))
+        self.put(frame, big, 150 * Z, (290 + 30 * (1 - k)) * Z, k)
         for delay, y, words, f, colour in ((0.10, 474, words, font(96), INK), (0.22, 612, "Project File Tracker for Windows", font(46, "Medium"), INK),
                                            (0.30, 680, "Free and open source. No account. No cloud.", font(46, "Medium"), MUTED),
                                            (0.42, 806, ADDRESS, font(32, "Medium", True), ACCENT)):
             p = out((t - start - delay) / 0.5)
-            self.put(frame, self.text(words, f, colour), 160, y + 26 * (1 - p), p)
+            self.put(frame, self.text(words, f, colour), 160 * Z, (y + 26 * (1 - p)) * Z, p)
         p = out((t - start - 0.6) / 0.5)
-        self.put(frame, self.text("The real app, with made-up projects", font(26, "Medium"), FAINT), 160, 960, p)
+        self.put(frame, self.text("The real app, with made-up projects", font(26, "Medium"), FAINT), 160 * Z, 960 * Z, p)
 
     def frame(self, t):
         frame = self.back.copy()
@@ -377,9 +373,34 @@ class Video:
             self.ending(frame, t, last + 0.2, self.closing)
         return frame
 
+    def speak(self):
+        """The voice, as one track: every line at its time, or right after the line before it."""
+        from kokoro_onnx import Kokoro
+        folder, speaker = os.environ["VOICE"], os.environ.get("SPEAKER", "bm_george")
+        reader = Kokoro(os.path.join(folder, "kokoro.onnx"), os.path.join(folder, "voices.bin"))
+        track, free = np.zeros(0, np.float32), 0.0
+        for at, words in self.voice:
+            sound, rate = reader.create(words, voice=speaker, speed=1.06, lang="en-gb" if speaker[0] == "b" else "en-us")
+            loud = np.flatnonzero(np.abs(sound) > 0.004)
+            sound = sound[max(0, loud[0] - rate // 50):loud[-1] + rate // 12]
+            at = max(at, free + 0.14)
+            free = at + len(sound) / rate
+            begin = round(at * rate)
+            track = np.concatenate([track, np.zeros(max(0, begin + len(sound) - len(track)), np.float32)])
+            track[begin:begin + len(sound)] += sound
+            print(f"   {at:5.2f} to {free:5.2f}  {words}")
+        self.length = max(self.length, free + 0.7)
+        return track, rate
+
     def run(self, file):
-        command = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                   "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+        sound = []
+        if "VOICE" in os.environ and self.voice:
+            track, rate = self.speak()
+            track.astype("<f4").tofile(file + ".voice")
+            sound = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", file + ".voice", "-af", "highpass=f=70,loudnorm=I=-15:TP=-1.5:LRA=7,apad",
+                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest"]
+        command = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *sound,
+                   "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high", "-level", "5.1" if Z > 1 else "4.2", "-pix_fmt", "yuv420p",
                    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                    "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-movflags", "+faststart", file]
         with subprocess.Popen(command, stdin=subprocess.PIPE) as pipe:
@@ -388,6 +409,8 @@ class Video:
             pipe.stdin.close()
             if pipe.wait() != 0:
                 raise SystemExit("ffmpeg failed")
+        if sound:
+            os.remove(file + ".voice")
         print(f"{file}  {self.length:.1f} s  {os.path.getsize(file) / 1048576:.1f} MB")
 
 
@@ -437,6 +460,9 @@ def tour(shots):
     v.look(15.9, 720, 400, 1440, 0.4)
     v.look(16.8, 455, 650, 910, 0.9)
     v.point(12.3, 1500, 1000, 0.5)
+    v.voice = [(0.15, "Projects live in folders. And folders hide what's late."), (4.0, "This shows your folders as a map."),
+               (6.9, "Write a note, and it stays with the file."), (10.5, "Every mail, sent and received."), (12.8, "Tasks that say what's late."),
+               (14.5, "Ahead of plan, or behind."), (16.3, "And every project, at once."), (18.5, "Project File Tracker. Free and open source, for Windows.")]
     return v
 
 

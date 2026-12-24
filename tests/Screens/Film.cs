@@ -12,13 +12,13 @@ using ProjectFileTracker.Desktop;
 
 /// <summary>
 /// The shots for the short videos: the real app in dark mode, used step by step on the made-up projects of
-/// <see cref="Showcase"/>. Every shot is a picture at twice the usual sharpness, holding only what changed since the shot
+/// <see cref="Showcase"/>. Every shot is a picture at four times the usual sharpness, holding only what changed since the shot
 /// before it, and the place of what is clicked. tools/film.py joins them into videos.
 /// Run with the "films" switch of the Windows build check.
 /// </summary>
 internal static class Film
 {
-    private const int Sharp = 2;
+    private const int Sharp = 4;
     private static string _output = "", _film = "";
     private static int _shot, _width, _height;
     private static byte[]? _before;
