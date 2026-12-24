@@ -112,9 +112,9 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
         _about.Children.Add(_facts);
         _about.Children.Add(_actions);
         var detail = new DockPanel();
-        var facts = new ScrollViewer { Content = _about, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var facts = new ScrollViewer { Content = _about, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 0, 14) };
         // In a low window the facts scroll, so that there is always room to read and write a note under them.
-        detail.SizeChanged += (_, e) => facts.MaxHeight = Math.Clamp(e.NewSize.Height - 240, 100, 360);
+        detail.SizeChanged += (_, e) => facts.MaxHeight = Math.Clamp(e.NewSize.Height - 254, 100, 360);
         Ui.Dock(detail, facts, System.Windows.Controls.Dock.Top);
         detail.Children.Add(_notes);
         Children.Add(Ui.Split(Ui.Card(board, 0), Ui.Card(detail, 22), 2.4, 1));
