@@ -23,12 +23,9 @@ internal static class Showcase
 
     public static void Run(string work, string output)
     {
-        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") throw new InvalidOperationException("The pictures are taken only on the build server.");
-        Directory.CreateDirectory(Home);
+        Clear();
         using var tracker = new Tracker(Path.Combine(work, "db", "tracker.db"));
-        var project = Substation(tracker);
-        PumpStation(tracker);
-        SolarPark(tracker);
+        var project = Projects(tracker, true);
 
         using var watch = new WatchService(tracker);
         var window = new MainWindow(tracker, watch, null)
@@ -66,7 +63,7 @@ internal static class Showcase
                 // The timeline from the mail before it, not from the first one.
                 Program.Field<ScrollViewer>(mails, "_scroll").ScrollToHorizontalOffset(4.5 * 250);
             }
-            if (tab == 4 && ((TabItem)tabs.SelectedItem).Tag is ProgressView progress)
+            if (tab == 4 && name.StartsWith("progress") && ((TabItem)tabs.SelectedItem).Tag is ProgressView progress)
             {
                 progress.Select(tracker.Milestones.List(project.Id).First(m => m.Name == "Factory test").Id);
                 Program.Pump(300);
@@ -75,22 +72,42 @@ internal static class Showcase
             Program.Pump(600);
             Save(window, Path.Combine(output, name + ".png"));
         }
-        Take("map", 0);
-        Take("overview", 1);
-        Take("emails", 2);
-        Take("tasks", 3);
-        Take("progress", 4);
-        Take("timesheet", 5);
-        box.Choose(box.Projects.First(c => c.Text == "All projects").Value);
-        Program.Pump();
-        Take("all-projects", 1);
-        Themes.Choose(ThemeChoice.Dark);
-        box.Choose(project.Id);
-        Program.Pump();
-        Take("overview-dark", 1);
-        map.Select(new MapKey(project.Id, TargetType.File, schedule.Id));
-        Take("map-dark", 0);
+        foreach (var (theme, end) in new[] { (ThemeChoice.Dark, ""), (ThemeChoice.Light, "-light") })
+        {
+            Themes.Choose(theme);
+            box.Choose(project.Id);
+            Program.Pump();
+            map.Select(new MapKey(project.Id, TargetType.File, schedule.Id));
+            Take("map" + end, 0);
+            Take("overview" + end, 1);
+            Take("emails" + end, 2);
+            Take("tasks" + end, 3);
+            Take("progress" + end, 4);
+            Take("timesheet" + end, 5);
+            box.Choose(box.Projects.First(c => c.Text == "All projects").Value);
+            Program.Pump();
+            Take("all-projects" + end, 1);
+            Take("all-tasks" + end, 3);
+            Take("all-progress" + end, 4);
+        }
         window.Close();
+    }
+
+    /// <summary>An empty folder for the made-up projects, on the build server only.</summary>
+    internal static void Clear()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") throw new InvalidOperationException("The pictures are taken only on the build server.");
+        if (Directory.Exists(Home)) Directory.Delete(Home, true);
+        Directory.CreateDirectory(Home);
+    }
+
+    /// <summary>The three made-up projects. Returns the one that the pictures show most.</summary>
+    internal static Project Projects(Tracker t, bool timer)
+    {
+        var project = Substation(t, timer);
+        PumpStation(t);
+        SolarPark(t);
+        return project;
     }
 
     private static void Save(Window window, string file)
@@ -109,7 +126,7 @@ internal static class Showcase
         Console.WriteLine($"saved  {Path.GetFileName(file)}  {picture.PixelWidth}x{picture.PixelHeight}");
     }
 
-    private static Project Substation(Tracker t)
+    private static Project Substation(Tracker t, bool timer)
     {
         const string us = "Project team <team@example.com>", customer = "Maya Lind <maya.lind@example.com>", vendor = "Relay vendor <support@example.org>";
         var (p, put) = Start(t, "Riverside Substation Upgrade", 84);
@@ -186,7 +203,7 @@ internal static class Showcase
         t.Dates.Add(p.Id, "Contract signed", Day(83));
 
         Hours(t, p, new[] { "Control wiring diagram", "Write the factory test plan", "Cable schedule", "Protection study", "Panel layout, revision B" }, new[] { 210, 165, 240, 180, 150 });
-        t.Time.Start(wiring.Id, DateTime.UtcNow.AddMinutes(-47));
+        if (timer) t.Time.Start(wiring.Id, DateTime.UtcNow.AddMinutes(-47));
         return p;
     }
 
