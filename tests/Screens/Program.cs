@@ -47,6 +47,7 @@ public static class Program
         try
         {
             if (args.Length > 1 && args[1] == "freeze") Freeze.Run(app, work, Problems);
+            else if (args.Length > 1 && args[1] == "showcase") Showcase.Run(work, _output);
             else
             {
                 Watchdog();
@@ -1221,6 +1222,11 @@ public static class Program
         view.Select(sent.Id);
         Pump();
         if (Field<Grid>(view, "_timeline").Children.Count == 0) Problems.Add("Mail timeline is empty.");
+        // The list of notes gets the room that is left, so when it has some, the box to write in fits above the button.
+        var notes = Field<StackPanel>(Field<NotesPanel>(view, "_notes"), "_list");
+        var room = ((FrameworkElement)notes.Parent).ActualHeight;
+        if (room < 30) Problems.Add($"There is no room for notes beside the mail timeline ({room:0} left for the list).");
+        else Console.WriteLine($"MAILS    {room:0} left for the notes of a mail");
         Dialog(app, window, "06b mail details window", () => Call(view, "EditDetails", t.Emails.List(project.Id).First(m => m.Id == sent.Id)));
         view.Select(sent.Id);
         Console.WriteLine($"MAILS    {bubbles.Count} on the timeline");
