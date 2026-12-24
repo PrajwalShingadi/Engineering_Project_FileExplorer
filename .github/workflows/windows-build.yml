@@ -14,6 +14,18 @@ permissions:
   contents: read
 
 jobs:
+  # What people download from a release: it must open on a PC that has none of the app's data yet.
+  download:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build, start and zip the app
+        shell: pwsh
+        run: ./tests/Download.ps1
   build:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -26,32 +38,6 @@ jobs:
         run: dotnet run --project tests/Tests -c Release
       - name: Build the app
         run: dotnet publish src/App/App.csproj -c Release -o publish
-      - name: Time the real app starting and closing
-        if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 6
-        shell: pwsh
-        run: |
-          git fetch --depth 1 --no-tags origin refs/tags/v3.2
-          git worktree add ../v32 FETCH_HEAD
-          dotnet publish ../v32/src/App/App.csproj -c Release -o "$env:RUNNER_TEMP/v32" | Select-String "error|->"
-          foreach ($build in @(@("3.2", "$env:RUNNER_TEMP/v32"), @("new", "publish"))) {
-            dotnet run --project tests/Screens -c Release -- seed "$env:RUNNER_TEMP/seeded"
-            foreach ($open in 15, 3, 1) {
-              $clock = [Diagnostics.Stopwatch]::StartNew()
-              $app = Start-Process (Join-Path $build[1] "ProjectFileTracker.exe") -ArgumentList "--no-setup" -PassThru
-              while ($app.MainWindowHandle -eq 0 -and -not $app.HasExited -and $clock.Elapsed.TotalSeconds -lt 90) { Start-Sleep -Milliseconds 100; $app.Refresh() }
-              "TIMING $($build[0]): window '$($app.MainWindowTitle)' after $($clock.ElapsedMilliseconds) ms"
-              Start-Sleep -Seconds $open
-              $app.Refresh()
-              "TIMING $($build[0]): answering after $open s open: $($app.Responding)"
-              $clock.Restart()
-              $null = $app.CloseMainWindow()
-              if ($app.WaitForExit(90000)) { "TIMING $($build[0]): process gone $($clock.ElapsedMilliseconds) ms after closing" }
-              else { "TIMING $($build[0]): STILL RUNNING 90 s after closing"; $app.Kill() }
-            }
-          }
-          $log = "$env:LOCALAPPDATA/ProjectFileTracker/errors.log"
-          if (Test-Path $log) { "TIMING errors.log:"; Get-Content $log -TotalCount 40 } else { "TIMING no errors.log" }
       - name: Use a larger screen
         continue-on-error: true
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force

@@ -26,8 +26,6 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length > 1 && args[0] == "seed") { Seed.Run(args[1]); return 0; }
-
         _output = Path.GetFullPath(args.Length > 0 ? args[0] : "screens");
         Directory.CreateDirectory(_output);
 

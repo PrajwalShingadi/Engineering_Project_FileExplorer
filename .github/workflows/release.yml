@@ -1,0 +1,32 @@
+name: Add the download to a release
+
+# Publishing a release on GitHub starts this. It builds the app from the release's tag and attaches it as a .zip.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  download:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Logic tests
+        run: dotnet run --project tests/Tests -c Release
+      - name: Build, start and zip the app
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: ./tests/Download.ps1 -Tag $env:TAG
+      - name: Attach it to the release
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload $env:TAG (Get-Item Project-File-Tracker-*.zip).FullName
