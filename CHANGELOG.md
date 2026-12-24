@@ -7,6 +7,7 @@ Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 - **A ready-to-run download.** Each release now carries a .zip with one program in it. Nothing has to be installed first
   and nothing has to be built.
 - **A new front page on GitHub**, with pictures. The full manual moved to `docs/guide.md`.
+- **The code is under the MIT licence.** The Geist fonts keep their own, the SIL Open Font License.
 - **Mail notes always have room.** In a low window, the details of a mail pushed the note box out of sight.
 - A release whose name does not match the version of the code gets no download, and GitHub says why.
 

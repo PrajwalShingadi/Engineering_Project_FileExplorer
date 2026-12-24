@@ -57,3 +57,7 @@ C# and WPF on .NET 10, with no packages from anyone else. SQLite is the one that
 - `src/App/Theme.xaml`: colours and the look of every control.
 - `tests/Tests`: logic tests, run with `dotnet run --project tests/Tests`.
 - `tests/Screens`: opens each screen on Windows with made-up data and saves pictures. GitHub runs both on every push to `v2`.
+
+## Licence
+[MIT](LICENSE): use it, change it and share it. The Geist fonts that come with the app have their own licence, the
+[SIL Open Font License](src/App/Fonts/OFL-Geist.txt).
