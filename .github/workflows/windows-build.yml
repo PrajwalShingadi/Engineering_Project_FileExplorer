@@ -13,6 +13,10 @@ on:
         description: "Only take the pictures for the front page (docs/images) and print them into the log"
         type: boolean
         default: false
+      films:
+        description: "Only take the shots for the short videos (tools/film.py) and print them into the log"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ permissions:
 jobs:
   # What people download from a release: it must open on a PC that has none of the app's data yet.
   download:
-    if: ${{ !inputs.pictures }}
+    if: ${{ !inputs.pictures && !inputs.films }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -32,9 +36,9 @@ jobs:
         shell: pwsh
         run: ./tests/Download.ps1
   pictures:
-    if: ${{ inputs.pictures }}
+    if: ${{ inputs.pictures || inputs.films }}
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -44,19 +48,20 @@ jobs:
         continue-on-error: true
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - name: Take the pictures
-        timeout-minutes: 5
-        run: dotnet run --project tests/Screens -c Release -- pictures showcase
+        timeout-minutes: 10
+        run: dotnet run --project tests/Screens -c Release -- pictures ${{ inputs.films && 'film' || 'showcase' }}
       - name: Print them into the log
         if: always()
         shell: pwsh
         run: |
           Get-ChildItem pictures -Filter *.png | ForEach-Object {
             Write-Output "SCREEN-BEGIN $($_.Name)"
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName), 'InsertLineBreaks')
+            $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            for ($i = 0; $i -lt $text.Length; $i += 4000) { Write-Output $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
             Write-Output "SCREEN-END"
           }
   build:
-    if: ${{ !inputs.pictures }}
+    if: ${{ !inputs.pictures && !inputs.films }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:

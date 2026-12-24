@@ -5,7 +5,7 @@
 Your project folders stay where they are. The app shows them, remembers what each file is, and keeps the notes,
 the mail trail and the plan next to them. It runs on your PC only: no account, no cloud.
 
-![The map: a project with its folders and files, and the details of the selected file](docs/images/map.png)
+![A short film of the app: the map opens, a note is written, then mails, tasks, progress and all projects](docs/images/tour.webp)
 
 **[Download for Windows](https://github.com/PrajwalShingadi/Engineering_Project_FileExplorer/releases/latest)** ·
 [How to use it](docs/guide.md) · [What changed](CHANGELOG.md)
@@ -21,12 +21,15 @@ the mail trail and the plan next to them. It runs on your PC only: no account, n
 - **Time.** Start a timer on a task or log hours by hand. See your week, month or year, and export it to Excel.
 - **Every project at once.** One overview of what is late, what is next and where the hours went.
 
+## See it
 | | |
 |---|---|
-| ![Overview of a project](docs/images/overview.png) | ![Mails on a timeline](docs/images/emails.png) |
-| ![Tasks in groups](docs/images/tasks.png) | ![Timesheet of a week](docs/images/timesheet.png) |
+| **Map.** Folders and files, with the notes of the selected file.<br>![The map of a project](docs/images/map.png) | **All projects.** What is late, what is next, where the hours went.<br>![Overview of all projects](docs/images/all-projects.png) |
+| **Overview.** One project on one page.<br>![Overview of a project](docs/images/overview.png) | **Mails.** Sent above the line, received below.<br>![Mails on a timeline](docs/images/emails.png) |
+| **Tasks.** Grouped by what is due.<br>![Tasks in groups](docs/images/tasks.png) | **Progress.** Done against the plan.<br>![Progress against the plan](docs/images/progress.png) |
+| **Timesheet.** Week, month or year, to Excel.<br>![Timesheet of a week](docs/images/timesheet.png) | **Light, too.** It follows Windows, or you choose.<br>![The map in light](docs/images/map-light.png) |
 
-*The pictures show made-up projects.* Light and dark follow Windows.
+*The film and the pictures show the real app with made-up projects.*
 
 ## Careful with your files
 - It never writes over a file. A name already in use gets a new one.

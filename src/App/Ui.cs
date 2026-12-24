@@ -368,6 +368,19 @@ public static class Ui
         return element;
     }
 
+    /// <summary>
+    /// Leaves the square where two scroll bars meet unpainted. Windows fills it with the window's colour, which cut the
+    /// rounded corner of the card behind it.
+    /// </summary>
+    public static ScrollViewer ClearCorner(ScrollViewer scroll)
+    {
+        scroll.Loaded += (_, _) =>
+        {
+            if (scroll.Template?.FindName("Corner", scroll) is System.Windows.Shapes.Shape corner) corner.Fill = Brushes.Transparent;
+        };
+        return scroll;
+    }
+
     /// <summary>Fills the space it is given, and scrolls when that is smaller than the screen needs.</summary>
     public static ScrollViewer Roomy(UIElement content, double width, double height)
     {
@@ -385,7 +398,7 @@ public static class Ui
         }
         scroll.SizeChanged += (_, _) => Fit();
         scroll.ScrollChanged += (_, e) => { if (e.ViewportWidthChange != 0 || e.ViewportHeightChange != 0) Fit(); };
-        return scroll;
+        return ClearCorner(scroll);
     }
 
     /// <summary>Two resizable areas side by side.</summary>

@@ -21,8 +21,11 @@ cover V2, the mind map, and the file toolbar).
 - What people download is built with `-p:PublishProfile=Download` (one .exe with .NET inside). `tests/Download.ps1` builds,
   opens and zips it on the Windows check. `.github/workflows/release.yml` attaches it when a release is published, and
   refuses a tag that does not match the version.
+- Pictures and films for the front page and for posts: run the Windows check by hand with `pictures` or `films` on.
+  They show the real app with made-up projects (`tests/Screens/Showcase.cs`, `Film.cs`). `tools/shots.sh` starts the run and
+  unpacks the result, `tools/film.py` joins the shots into 15 to 20 second videos. Dark first, light with `-light`.
 - Work is on branch `v2`. `main` and `v1` are older.
-- **Version:** set once in `Directory.Build.props` (now 3.6) and shown in the window title. Raise it by 0.1 with
+- **Version:** set once in `Directory.Build.props` (now 3.7) and shown in the window title. Raise it by 0.1 with
   every change merged into `v2` (2.2, 2.3, ...) and add a short entry to `CHANGELOG.md`.
 
 ## Layout
