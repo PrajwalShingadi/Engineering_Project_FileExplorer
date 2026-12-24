@@ -23,7 +23,8 @@ cover V2, the mind map, and the file toolbar).
   refuses a tag that does not match the version.
 - Pictures and films for the front page and for posts: run the Windows check by hand with `pictures` or `films` on.
   They show the real app with made-up projects (`tests/Screens/Showcase.cs`, `Film.cs`). `tools/shots.sh` starts the run and
-  unpacks the result, `tools/film.py` joins the shots into 15 to 20 second videos. Dark first, light with `-light`.
+  unpacks the result, `tools/film.py` joins the shots into 15 to 25 second videos, in 4K with `SIZE=2` and with a voice
+  that is made on the same machine with `VOICE` (see the top of the file). Dark first, light with `-light`.
 - The icon is `src/App/App.ico`, drawn by `tools/icon.py` (every size from 16 to 256; the user chose it on 24 December 2026).
   Change the script, not the file.
 - Work is on branch `v2`. `main` and `v1` are older.
