@@ -1,15 +1,13 @@
 // Draws the app icon: src/App/App.ico (all Windows sizes) and docs/images/logo.png.
 //   node tools/icon.mjs            needs Playwright with Chromium, only on the machine that draws it
 //   node tools/icon.mjs sheet.png  also saves every size on dark and light, to judge it by eye
-// One drawing does not fit all sizes: 48 and up share one, 32 and 40 have a bolder map, 24 and below only the folder.
+// One drawing does not fit all sizes: 48 and up share one, 24 to 40 have a bolder map, 16 and 20 only the folder.
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-const Ink = '#18181B', Orange = '#FF5B1F', White = '#FAFAFA', Rim = '#46464E';
 
 /** A closed shape with soft corners, like Squircle.cs: the curve starts early and has no visible join. Points are [x, y, radius]. */
 function soft(points) {
@@ -23,34 +21,38 @@ function soft(points) {
   }).join('') + 'Z';
 }
 const box = (x, y, w, h, r) => soft([[x, y, r], [x + w, y, r], [x + w, y + h, r], [x, y + h, r]]);
-const fill = (d, colour) => `<path d="${d}" fill="${colour}"/>`;
+const fade = (id, from, to) => `<linearGradient id="${id}" x1="0" y1="0" x2="0.2" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient>`;
+const colours = `<defs>${fade('back', '#F0480F', '#C9340A')}${fade('front', '#FF8447', '#FF5517')}</defs>`;
+const bar = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`;
+const node = (x, y, w, h, r) => `<path d="${box(x, y, w, h, r)}" fill="#fff"/>`;
 
-/** The tile is one flat colour with an even, thin edge, so that it does not vanish on a dark taskbar. No bevel, no shine. */
-const tile = (size, edge) => fill(box(0, 0, size, size, size * 0.27), Rim) + fill(box(edge, edge, size - 2 * edge, size - 2 * edge, size * 0.27 - edge * 0.8), Ink);
-
-const big = () => tile(256, 3)
-  + fill(soft([[38, 60, 20], [103, 60, 15], [124, 83, 13], [218, 83, 20], [218, 160, 8], [38, 160, 8]]), Orange)
-  + fill(box(38, 104, 180, 94, 21), White)
-  + `<path d="M88 151H108C130 151 122 129 146 129H156M108 151C130 151 122 173 146 173H156" fill="none" stroke="${Ink}" stroke-width="9"/>`
-  + fill(box(58, 136, 36, 30, 10), Ink) + fill(box(150, 116, 50, 26, 10), Ink) + fill(box(150, 160, 50, 26, 10), Orange);
-
-// The small ones are drawn pixel by pixel on their own grid, so that every straight edge is sharp.
-const folder = (left, right, tab, top, front, bottom, r) => {
-  const step = top - tab, middle = left + Math.round((right - left) * 0.36);
-  return fill(soft([[left, tab, r], [middle, tab, r * 0.7], [middle + step, top, r * 0.6], [right, top, r], [right, front + r * 2, 0.5], [left, front + r * 2, 0.5]]), Orange)
-    + fill(box(left, front, right - left, bottom - front, r * 1.1), White);
+/** The folder: the back with its tab, a sheet of paper, the front. All numbers are places on the icon's own grid. */
+const folder = (left, right, tab, top, sheet, front, bottom, r) => {
+  const middle = left + Math.round((right - left) * 0.37), inset = Math.round((right - left) * 0.1);
+  return colours
+    + `<path d="${soft([[left, tab, r * 0.8], [middle, tab, r * 0.55], [middle + (top - tab) * 0.9, top, r * 0.5], [right, top, r * 0.85], [right, bottom, r], [left, bottom, r]])}" fill="url(#back)"/>`
+    + `<path d="${box(left + inset, sheet, right - left - 2 * inset, bottom - sheet - r, r * 0.4)}" fill="#fff"/>`
+    + `<path d="${box(left, front, right - left, bottom - front, r)}" fill="url(#front)"/>`;
 };
-const bar = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${Ink}"/>`;
+
+const big = () => folder(12, 244, 18, 48, 66, 100, 238, 34)
+  + `<path d="M56 85H142" stroke="#C6C6CE" stroke-width="8" stroke-linecap="round"/>`
+  + `<path d="M88 169H110C134 169 124 142 150 142H162M110 169C134 169 124 196 150 196H162" fill="none" stroke="#fff" stroke-width="11"/>`
+  + node(52, 150, 42, 38, 13) + node(152, 126, 54, 32, 12) + node(152, 180, 54, 32, 12);
+
+// The small ones are placed pixel by pixel, so that every straight edge is sharp.
 const small = {
-  16: () => tile(16, 0.35) + folder(2, 14, 3, 5, 7, 13, 1.3),
-  20: () => tile(20, 0.4) + folder(3, 17, 4, 6, 8, 16, 1.6),
-  24: () => tile(24, 0.45) + folder(3, 21, 5, 7, 10, 19, 1.9),
-  32: () => tile(32, 0.5) + folder(4, 28, 7, 10, 12, 24, 2.6)
-    + bar(10, 17, 4, 2) + bar(13, 15, 2, 6) + bar(14, 15, 4, 1) + bar(14, 20, 4, 1)
-    + fill(box(7, 16, 4, 4, 1), Ink) + fill(box(17, 14, 8, 3, 1), Ink) + fill(box(17, 19, 8, 3, 1), Orange),
-  40: () => tile(40, 0.6) + folder(5, 35, 9, 12, 15, 31, 3.2)
-    + bar(13, 22, 5, 2) + bar(17, 18, 2, 10) + bar(18, 18, 4, 2) + bar(18, 26, 4, 2)
-    + fill(box(9, 20, 6, 6, 1.5), Ink) + fill(box(21, 17, 11, 4, 1.4), Ink) + fill(box(21, 25, 11, 4, 1.4), Orange)
+  16: () => folder(1, 15, 1, 3, 5, 7, 15, 2.2),
+  20: () => folder(1, 19, 2, 4, 6, 9, 19, 2.8),
+  24: () => folder(1, 23, 2, 5, 7, 10, 22, 3.3)
+    + bar(8, 15, 4, 2) + bar(11, 13, 1, 6) + bar(11, 13, 4, 1) + bar(11, 18, 4, 1)
+    + node(5, 14, 4, 4, 0.8) + node(14, 12, 5, 3, 0.7) + node(14, 17, 5, 3, 0.7),
+  32: () => folder(1, 31, 2, 6, 8, 12, 30, 4.4)
+    + bar(11, 20, 5, 2) + bar(15, 16, 2, 10) + bar(16, 16, 4, 2) + bar(16, 24, 4, 2)
+    + node(6, 18, 6, 6, 1.6) + node(19, 15, 7, 4, 1.3) + node(19, 23, 7, 4, 1.3),
+  40: () => folder(2, 38, 3, 8, 10, 15, 37, 5.4)
+    + bar(14, 25, 6, 2) + bar(19, 20, 2, 12) + bar(20, 20, 5, 2) + bar(20, 30, 5, 2)
+    + node(8, 22, 7, 8, 2) + node(24, 19, 9, 4, 1.4) + node(24, 29, 9, 4, 1.4)
 };
 
 const drawing = size => size in small ? [size, small[size]()] : [256, big()];
@@ -104,7 +106,7 @@ if (process.argv[2]) {
   const img = (size, show = size) => `<img src="${shots[size]}" width="${show}" height="${show}" style="image-rendering:pixelated">`;
   const side = bg => `<div style="background:${bg};padding:26px;width:850px"><div style="display:flex;align-items:center;gap:22px;flex-wrap:wrap">${[...sizes].reverse().map(s => img(s)).join('')}</div>`
     + `<div style="display:flex;align-items:flex-end;gap:22px;margin-top:26px">${img(16, 128)}${img(20, 140)}${img(24, 144)}${img(32, 160)}${img(40, 200)}</div></div>`;
-  await page.setViewportSize({ width: 902, height: 1240 });
+  await page.setViewportSize({ width: 902, height: 1160 });
   await page.setContent(`<body style="margin:0">${side('#1c1c1e')}${side('#f3f3f3')}</body>`);
   await page.screenshot({ path: process.argv[2] });
 }
