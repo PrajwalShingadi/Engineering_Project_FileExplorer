@@ -176,7 +176,7 @@ Sentence case and short sentences, even in captions. Write "Log time…", not "C
 | Colours, fonts, control styles | `src/App/Theme.xaml` |
 | Light and dark, the title bar | `src/App/Themes.cs` |
 | Smooth corners | `src/App/Squircle.cs` |
-| App icon | `tools/icon.mjs` draws `src/App/App.ico` and `docs/images/logo.png` |
+| App icon | `tools/icon.py` draws `src/App/App.ico` and `docs/images/logo.png` |
 | Top bar and tabs | `src/App/TabBar.cs`, `src/App/MainWindow.cs` |
 | Project bar | `src/App/ProjectBar.cs` |
 | Charts | `src/App/Charts/` |
