@@ -1,3 +1,5 @@
+<img src="docs/images/logo.png" width="96" height="96" alt="The app's icon: a dark glass folder with orange steps glowing through it">
+
 # Project File Tracker
 
 **See an engineering project as a map: its folders, files, mails, tasks, progress and time, in one Windows app.**
@@ -51,7 +53,10 @@ created, copied or changed.
 
 ## Tell me what is missing
 Found a problem, or does it not fit how you work? [Open an issue](https://github.com/PrajwalShingadi/Engineering_Project_FileExplorer/issues).
-If it helps you, a star helps others find it.
+If it helps you, a star helps others find it. The app is free. If it saves you time, you can
+[support it on GitHub Sponsors](https://github.com/sponsors/PrajwalShingadi).
+
+I maintain the code alone, so I do not take pull requests. Ideas and problems are welcome as issues.
 
 ## Code
 C# and WPF on .NET 10, with no packages from anyone else. SQLite is the one that comes with Windows.

@@ -13,6 +13,14 @@ if ($LASTEXITCODE -ne 0) { throw "The build failed." }
 # Alone in a folder, as it is after unzipping.
 $folder = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/unzipped"
 Copy-Item download/ProjectFileTracker.exe $folder
+
+# Windows takes the icon from the program file. Its own plain icon has no orange in it.
+Add-Type -AssemblyName System.Drawing
+$icon = [Drawing.Icon]::ExtractAssociatedIcon("$folder/ProjectFileTracker.exe").ToBitmap()
+$front = $icon.GetPixel([int]($icon.Width * 0.5), [int]($icon.Height * 0.7))
+Write-Output "DOWNLOAD icon $($icon.Width) x $($icon.Height), folder colour $($front.R) $($front.G) $($front.B)"
+if ($front.R -lt 200 -or $front.G -gt 190 -or $front.B -gt 110) { throw "The app's icon is missing from the program file." }
+
 foreach ($start in "first", "second") {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $app = Start-Process "$folder/ProjectFileTracker.exe" -ArgumentList "--no-setup" -PassThru
