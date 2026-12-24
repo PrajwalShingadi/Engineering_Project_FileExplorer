@@ -99,7 +99,13 @@ public sealed class Installer
         key.SetValue("EstimatedSize", (int)(AppFiles(Folder).Sum(f => new FileInfo(f).Length) / 1024), RegistryValueKind.DWord);
         key.SetValue("NoModify", 1, RegistryValueKind.DWord);
         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+        SHChangeNotify(IconsChanged, 0, IntPtr.Zero, IntPtr.Zero); // or Windows may keep showing the icon of the version before
     }
+
+    private const int IconsChanged = 0x08000000; // SHCNE_ASSOCCHANGED
+
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int change, uint flags, IntPtr first, IntPtr second);
 
     /// <summary>
     /// Removes the shortcuts and the entry in Settings, Apps. The program files go with
