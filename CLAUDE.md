@@ -25,7 +25,7 @@ cover V2, the mind map, and the file toolbar).
   They show the real app with made-up projects (`tests/Screens/Showcase.cs`, `Film.cs`). `tools/shots.sh` starts the run and
   unpacks the result, `tools/film.py` joins the shots into 15 to 20 second videos. Dark first, light with `-light`.
 - Work is on branch `v2`. `main` and `v1` are older.
-- **Version:** set once in `Directory.Build.props` (now 3.7) and shown in the window title. Raise it by 0.1 with
+- **Version:** set once in `Directory.Build.props` (now 3.8) and shown in the window title. Raise it by 0.1 with
   every change merged into `v2` (2.2, 2.3, ...) and add a short entry to `CHANGELOG.md`.
 
 ## Layout
@@ -59,6 +59,8 @@ cover V2, the mind map, and the file toolbar).
 - For any open question in the spec, leave a `TODO Qn` and ask the user. Do not guess. Do not add features that are not asked for.
 - Plain UI text. Short sentences. Sentence case.
 - The repo is PUBLIC. Never commit the company's template documents or company names.
+- Open source (MIT), with one maintainer: Prajwal. No code from other people. Pull requests are for collaborators only,
+  not switched off, because changes reach `v2` and `main` through them.
 
 ## Still open
 - Share: whether to build it, and what it should do.

@@ -3,6 +3,9 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.8 (24 December 2026)
+- The front page says who maintains the code: one person, no pull requests, ideas and problems as issues.
+
 ## 3.7 (24 December 2026)
 - **The front page on GitHub moves.** It opens with a short film of the app, and the pictures are in dark mode.
 - **Round corners stay round.** On the mail timeline and the map, a square between the two scroll bars cut the corner

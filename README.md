@@ -53,6 +53,8 @@ created, copied or changed.
 Found a problem, or does it not fit how you work? [Open an issue](https://github.com/PrajwalShingadi/Engineering_Project_FileExplorer/issues).
 If it helps you, a star helps others find it.
 
+I maintain the code alone, so I do not take pull requests. Ideas and problems are welcome as issues.
+
 ## Code
 C# and WPF on .NET 10, with no packages from anyone else. SQLite is the one that comes with Windows.
 - `src/Core`: logic and database. All matching rules are in `Matcher.cs`.
