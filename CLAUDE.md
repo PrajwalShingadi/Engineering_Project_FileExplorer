@@ -5,7 +5,8 @@ Folders stay in Windows File Explorer. The app keeps notes about them, sorts pro
 with a reply timeline, shows progress as a percentage from tasks and milestones, and creates new projects
 from a folder template with folders that can be switched off.
 
-Read `README.md` for how it is used and `docs/project_file_tracker_spec_v0.4.md` for the spec (sections 24 to 26
+`README.md` is the front page for visitors (pictures in `docs/images`, made-up data only). Read `docs/guide.md` for how
+the app is used and `docs/project_file_tracker_spec_v0.4.md` for the spec (sections 24 to 26
 cover V2, the mind map, and the file toolbar).
 
 ## Build and test
@@ -17,8 +18,11 @@ cover V2, the mind map, and the file toolbar).
 - `dotnet run --project tests/Screens -c Release -- screens` opens every screen on Windows, saves a picture of each
   into `screens/`, checks the layout and uses the toolbar for real. `-- freeze-screens freeze` checks that the window
   stays responsive. GitHub Actions (`.github/workflows/windows-build.yml`) runs all of this on every push to `v2`.
+- What people download is built with `-p:PublishProfile=Download` (one .exe with .NET inside). `tests/Download.ps1` builds,
+  opens and zips it on the Windows check. `.github/workflows/release.yml` attaches it when a release is published, and
+  refuses a tag that does not match the version.
 - Work is on branch `v2`. `main` and `v1` are older.
-- **Version:** set once in `Directory.Build.props` (now 3.5) and shown in the window title. Raise it by 0.1 with
+- **Version:** set once in `Directory.Build.props` (now 3.6) and shown in the window title. Raise it by 0.1 with
   every change merged into `v2` (2.2, 2.3, ...) and add a short entry to `CHANGELOG.md`.
 
 ## Layout
