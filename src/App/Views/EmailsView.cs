@@ -18,10 +18,10 @@ public sealed class EmailsView : DockPanel, IProjectView, ISelects
     private readonly Session _session;
     private readonly ComboBox _filter = new() { Width = 200, Margin = new Thickness(0, 0, 8, 8) };
     private readonly Grid _timeline = new() { Margin = new Thickness(22, 16, 22, 18) };
-    private readonly ScrollViewer _scroll = new()
+    private readonly ScrollViewer _scroll = Ui.ClearCorner(new ScrollViewer
     {
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false
-    };
+    });
     private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24), MaxWidth = 460, TextAlignment = TextAlignment.Center,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
     private readonly TextBlock _where = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(2, 0, 0, 10) };
