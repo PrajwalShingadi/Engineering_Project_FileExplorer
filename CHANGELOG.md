@@ -3,6 +3,12 @@
 The version is set once, in `Directory.Build.props`, and shown in the window title.
 Every change merged into `v2` raises it: 2.1, 2.2, 2.3 and so on.
 
+## 3.6 (24 December 2026)
+- **A ready-to-run download.** Each release now carries a .zip with one program in it. Nothing has to be installed first
+  and nothing has to be built.
+- **A new front page on GitHub**, with pictures. The full manual moved to `docs/guide.md`.
+- A release whose name does not match the version of the code gets no download, and GitHub says why.
+
 ## 3.5 (22 December 2026)
 - **The window no longer stops while results are saved.** After a big copy, or when a big project is first checked,
   the window stopped answering until the save ended. On a slow or busy disk that could be many seconds. The map and

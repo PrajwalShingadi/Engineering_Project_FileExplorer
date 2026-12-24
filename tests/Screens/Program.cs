@@ -47,6 +47,7 @@ public static class Program
         try
         {
             if (args.Length > 1 && args[1] == "freeze") Freeze.Run(app, work, Problems);
+            else if (args.Length > 1 && args[1] == "showcase") Showcase.Run(work, _output);
             else
             {
                 Watchdog();

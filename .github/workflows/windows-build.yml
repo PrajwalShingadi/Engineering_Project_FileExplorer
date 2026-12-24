@@ -9,6 +9,10 @@ on:
         description: "Screens to print into the log, as name starts separated by commas (for example 05,27d)"
         required: false
         default: ""
+      pictures:
+        description: "Only take the pictures for the front page (docs/images) and print them into the log"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +20,7 @@ permissions:
 jobs:
   # What people download from a release: it must open on a PC that has none of the app's data yet.
   download:
+    if: ${{ !inputs.pictures }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -26,7 +31,32 @@ jobs:
       - name: Build, start and zip the app
         shell: pwsh
         run: ./tests/Download.ps1
+  pictures:
+    if: ${{ inputs.pictures }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Use a larger screen
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Take the pictures
+        timeout-minutes: 5
+        run: dotnet run --project tests/Screens -c Release -- pictures showcase
+      - name: Print them into the log
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem pictures -Filter *.png | ForEach-Object {
+            Write-Output "SCREEN-BEGIN $($_.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName), 'InsertLineBreaks')
+            Write-Output "SCREEN-END"
+          }
   build:
+    if: ${{ !inputs.pictures }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
