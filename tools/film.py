@@ -485,6 +485,9 @@ def rename(shots):
     v.look(12.4, 990, 600, 900, 0.6)
     v.say(13.7, 15.4, "Still there")
     v.point(8.4, 1160, 760, 0.4)
+    v.voice = [(0.15, "You rename a file. Where do your notes go?"), (2.9, "Here is one note, on a drawing."),
+               (5.0, "Rename it in File Explorer, outside the app."), (7.9, "New name. Same note."), (9.8, "And the app wrote it down."),
+               (11.7, "Now move it to another folder."), (13.9, "Still there."), (15.8, "Project File Tracker. Notes that follow the file.")]
     return v
 
 
@@ -509,6 +512,9 @@ def progress(shots):
     v.say(12.2, 15.2, "And nothing is late any more")
     v.look(13.0, 470, 400, 940, 1.2)
     v.point(11.0, 1500, 1000, 0.5)
+    v.voice = [(0.15, "Is the project on plan? One line tells you."), (2.8, "Solid is done. Dashed is the plan."),
+               (5.5, "Tick off a task, and the line moves."), (9.9, "Milestone reached. Eighty percent."), (12.5, "And nothing is late any more."),
+               (15.6, "Project File Tracker. Know, before the meeting.")]
     return v
 
 
@@ -534,6 +540,9 @@ def mails(shots):
     v.point(9.8, 700, 880)
     v.click(11.0, x[0] + 112 - total * 0.97, x[1] + 34)
     v.look(12.0, 1180, 510, 640, 1.1)
+    v.voice = [(0.15, "Who approved revision B? Do not search the inbox."), (3.0, "Every project mail, on one line."),
+               (5.5, "Sent above. Received below."), (8.0, "Each reply knows its mail."), (11.0, "There it is. The eighteenth of December."),
+               (15.2, "Project File Tracker. The mail trail, kept.")]
     return v
 
 
@@ -560,6 +569,9 @@ def time(shots):
     v.say(12.5, 15.0, "All projects, ready for Excel")
     v.look(12.6, 720, 560, 1440, 0.8)
     v.click(14.0, *shots.place("export"), 0.7)
+    v.voice = [(0.15, "Where did the week go? Press start once."), (2.9, "Start the clock on a task."),
+               (6.2, "It stays in sight while you work."), (8.3, "Your week, task by task."), (10.7, "Your month, day by day."),
+               (12.8, "All projects, ready for Excel."), (15.4, "Project File Tracker. Your hours, written down.")]
     return v
 
 

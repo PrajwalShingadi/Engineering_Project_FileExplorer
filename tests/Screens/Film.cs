@@ -50,6 +50,8 @@ internal static class Film
         _project = Showcase.Projects(tracker, timer);
         using var watch = new WatchService(tracker);
         _window = new MainWindow(tracker, watch, null) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Width = 1456, Height = 960 };
+        // The app fits its letters to the points of a normal screen. Filmed larger, they would only be blown up.
+        TextOptions.SetTextFormattingMode(_window, TextFormattingMode.Ideal);
         _window.Show();
         Program.Pump(2500);
         _map = Program.Find<MapView>(_window).First();
