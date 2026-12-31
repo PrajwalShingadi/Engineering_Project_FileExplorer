@@ -89,6 +89,14 @@ internal static class Showcase
             Take("all-projects" + end, 1);
             Take("all-tasks" + end, 3);
             Take("all-progress" + end, 4);
+            Take("all-map" + end, 0);
+            // Search: names and notes of every project, with the word in the box.
+            Program.Field<TextBox>(window, "_query").Text = "panel";
+            Program.Call(window, "RunSearch");
+            Program.Pump(900);
+            Save(window, Path.Combine(output, "search" + end + ".png"));
+            Program.Call(window, "ClearSearch");
+            Program.Pump();
         }
         window.Close();
     }
