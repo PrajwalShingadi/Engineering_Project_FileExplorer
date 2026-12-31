@@ -90,11 +90,15 @@ internal static class Showcase
             Take("all-tasks" + end, 3);
             Take("all-progress" + end, 4);
             Take("all-map" + end, 0);
-            // Search: names and notes of every project, with the word in the box.
-            Program.Field<TextBox>(window, "_query").Text = "panel";
+            // Search: the drawing's name does not say that it is approved, the note on it does. A smaller window, for few results.
+            window.Width = 1180;
+            window.Height = 680;
+            Program.Field<TextBox>(window, "_query").Text = "approved";
             Program.Call(window, "RunSearch");
             Program.Pump(900);
             Save(window, Path.Combine(output, "search" + end + ".png"));
+            window.Width = 1456;
+            window.Height = 860;
             Program.Call(window, "ClearSearch");
             Program.Pump();
         }
